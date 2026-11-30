@@ -62,10 +62,13 @@ export type Target = {
   categoryId: number | null;
   amount: Piasters | null;
   fromCycle: string;
+  /** Day the target was accepted (`YYYY-MM-DD`); null for older rows. */
+  createdOn: string | null;
 };
-export type NewTarget = Omit<Target, "id" | "categoryId" | "amount"> & {
+export type NewTarget = Omit<Target, "id" | "categoryId" | "amount" | "createdOn"> & {
   categoryId?: number | null;
   amount?: Piasters | null;
+  createdOn?: string | null;
 };
 
 export type FindingStateRow = { findingKey: string; status: FindingStatus; untilCycle: string | null };
@@ -421,6 +424,7 @@ export function insertTarget(db: Db, userId: number, t: NewTarget): number {
       categoryId: t.categoryId ?? null,
       amount: t.amount ?? null,
       fromCycle: t.fromCycle,
+      createdOn: t.createdOn ?? null,
     })
     .returning({ id: targets.id })
     .get().id;
@@ -435,6 +439,7 @@ export function listTargets(db: Db, userId: number): Target[] {
       categoryId: targets.categoryId,
       amount: targets.amount,
       fromCycle: targets.fromCycle,
+      createdOn: targets.createdOn,
     })
     .from(targets)
     .where(eq(targets.userId, userId))

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addDays,
   advanceCycle,
   completedCycles,
   cycleFor,
@@ -139,5 +140,18 @@ describe("advanceCycle", () => {
     const c = cycleFor("2026-01-31", 31);
     expect(advanceCycle(c, 31, 1).start).toBe("2026-02-28");
     expect(advanceCycle(c, 31, 2).start).toBe("2026-03-31");
+  });
+});
+
+describe("addDays", () => {
+  it("adds and subtracts across month, year and leap-day boundaries", () => {
+    expect(addDays("2026-11-18", 7)).toBe("2026-11-25");
+    expect(addDays("2026-12-28", 7)).toBe("2027-01-04");
+    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+    expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
+    expect(addDays("2026-03-01", 0)).toBe("2026-03-01");
+  });
+  it("rejects invalid dates", () => {
+    expect(() => addDays("2026-02-30", 1)).toThrow(/Invalid date/);
   });
 });

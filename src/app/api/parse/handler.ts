@@ -88,13 +88,27 @@ export async function handleParse(req: Request, deps: ParseDeps = defaultDeps): 
       recent: listRecentTxns(db, userId, nowMs - CONFIG.duplicateWindowMin * MINUTE_MS),
       nowMs,
     };
+    // Records whether the model call itself failed, so only quota/network/model errors can
+    // trigger the demo fallback (never input guards or reply handling).
+    let modelFailed = false;
+    const tracked: ModelClient = {
+      async generateJson(req) {
+        try {
+          return await client.generateJson(req);
+        } catch (e) {
+          modelFailed = true;
+          throw e;
+        }
+      },
+    };
     let drafts;
     try {
-      drafts = await parseEntries(input, ctx, client);
+      drafts = await parseEntries(input, ctx, tracked);
     } catch (e) {
       // Demo-only: a failed model call (quota, network) returns the cached demo parse.
-      if (e instanceof ParseError || !demoFallbackEnabled()) throw e;
-      console.warn("parse: model call failed, serving DEMO_PARSE_FALLBACK drafts");
+      if (!modelFailed || !demoFallbackEnabled()) throw e;
+      const why = e instanceof Error ? `${e.name}: ${e.message}` : typeof e;
+      console.warn(`parse: model call failed (${why.slice(0, 200)}), serving DEMO_PARSE_FALLBACK drafts`);
       return Response.json({ drafts: postProcess(demoEntries(ctx.today), ctx), demoFallback: true });
     }
     return Response.json({ drafts });

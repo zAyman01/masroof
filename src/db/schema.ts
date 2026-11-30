@@ -120,6 +120,8 @@ export const targets = sqliteTable("targets", {
   categoryId: integer("category_id").references(() => categories.id),
   amount: integer("amount"),
   fromCycle: text("from_cycle").notNull(),
+  /** Day the target was accepted, `YYYY-MM-DD` Cairo. Null for rows created before this column. */
+  createdOn: text("created_on"),
 });
 
 export const findingState = sqliteTable(

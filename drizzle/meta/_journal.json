@@ -8,6 +8,13 @@
       "when": 1796031916476,
       "tag": "0000_chilly_brother_voodoo",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796052954530,
+      "tag": "0001_lazy_mantis",
+      "breakpoints": true
     }
   ]
 }

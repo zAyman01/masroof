@@ -54,7 +54,7 @@ Walk through the breakdown:
 | المتاح (available) | 1,145 |
 | ÷ days left | 19 (date) |
 
-Say: "Code does every calculation. Fixed costs are 60% of his spending this cycle."
+Say: "Code does every calculation. Fixed costs take 53% of his income." (This matches the **الثابت ٥٣٪ من دخلك** card on `/insights`.)
 
 ### 4. Afford (25 s), on `/chat`
 
@@ -63,7 +63,7 @@ Say: "Code does every calculation. Fixed costs are 60% of his spending this cycl
    - pay now
    - wait for the next cycle
 
-   From the SPEC §8 formula on the seeded data after the voice save: available after the purchase is 1,145 − 3,000, a **shortfall of 1,855 EGP**. That delays the 1,000-a-month goal by **2 cycles**. The reply phrases these numbers and shows evidence chips that link back to records.
+   **Expected; verify live.** These numbers come from the SPEC §8 formula on the seeded data after the voice save. They have not been seen in a live reply, because the quota was exhausted. Available after the purchase is 1,145 − 3,000, a **shortfall of 1,855 EGP**. That delays the 1,000-a-month goal by **2 cycles**. The reply phrases these numbers and shows evidence chips that link back to records.
 3. Say: "Every number in that sentence comes from a tool. The model isn't allowed to type digits."
 
 ### 5. Pattern Coach (50 s), on `/insights`
@@ -82,7 +82,11 @@ Say: "Code does every calculation. Fixed costs are 60% of his spending this cycl
 
 1. Point at the electricity card. Say: "Electricity went up three cycles in a row, from 450 to 690. It's an essential, so Masroof suggests checking the bill, never cutting it." Point at the `#` chips under **البنود اللي اتحسب منها الرقم** (the records this number was computed from): every figure traces back to record IDs.
 2. On the first-week card (64%), click **اعتمد** (Accept). The dialog **اعتمد الملاحظة** offers **مصروف أسبوعي** (a weekly allowance), prefilled with **558.18**. Click **اعتمد**.
-3. Under **أهدافك من الملاحظات** (your targets from findings), the target **مصروف أسبوعي** appears: "3,500 of 558.18 a week at the current pace". Say: "That's the target. Next cycle, Masroof reports progress against it."
+3. Under **أهدافك من الملاحظات** (your targets from findings), the target **مصروف أسبوعي** appears with the basis **الأسبوع ده** (this week). Progress counts variable spending in the current cycle-aligned week (cycle days 1–7, 8–14, …), starting from the day you accept.
+   - Before the voice save, it reads **69 of 558.18** **(date)**: today's two small seeded buys.
+   - In the scripted order, the voice save (250 + 120) comes first, so expect **439 of 558.18** **(date)**.
+
+   Say: "That's the target, and Masroof tracks it week by week."
 
 > PRD §9 says "41% of variable spending in week one". The seeded ledger actually gives **64%**, so say 64%.
 
@@ -141,4 +145,5 @@ Play the backup video.
 - [ ] Rehearse the script twice on a freshly seeded database and time each segment.
 - [ ] After the Gemini quota resets, run `pnpm eval:voice` and `pnpm eval --verbose`, then put the real numbers in the README metrics table and on the metrics slide.
 - [ ] On the demo laptop: re-seed that morning, re-read the **(date)** values above, and check mic permission and that a live voice parse works (webm/opus acceptance).
+- [ ] Re-read the weekly-allowance progress (step 5) on the demo-morning seed.
 - [ ] Decide whether to run with `DEMO_PARSE_FALLBACK=1`, and remove it from `.env` afterwards.

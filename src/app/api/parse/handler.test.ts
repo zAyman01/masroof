@@ -206,6 +206,26 @@ describe("POST /api/parse", () => {
       expect(bad.status).toBe(422);
     });
 
+    it("does not cover errors outside the model call (a TypeError from an input guard)", async () => {
+      vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
+      vi.resetModules();
+      vi.doMock("@/ai/parser", async (importOriginal) => ({
+        ...(await importOriginal<typeof import("@/ai/parser")>()),
+        parseEntries: async () => {
+          throw new TypeError("parseEntries needs exactly one of text or audio");
+        },
+      }));
+      try {
+        const { handleParse: handle } = await import("./handler");
+        const res = await handle(jsonReq({ text: "anything" }), deps());
+        expect(res.status).toBe(502);
+        expect((await res.json()).demoFallback).toBeUndefined();
+      } finally {
+        vi.doUnmock("@/ai/parser");
+        vi.resetModules();
+      }
+    });
+
     it("does not cover a missing API key", async () => {
       vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
       const res = await handleParse(

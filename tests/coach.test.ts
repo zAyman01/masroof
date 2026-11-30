@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getCategories } from "../src/db/categories";
 import { getDb, migrate, type Db } from "../src/db/client";
 import { generateControl, generateKarim, loadLedger } from "../src/db/seed-data";
-import { createUser, getFeedback, getFindingStates, listTargets, setFindingState } from "../src/db/repo";
+import { createUser, getFeedback, getFindingStates, insertTarget, insertTxns, listTargets, setFindingState } from "../src/db/repo";
 import type { Finding } from "../src/domain/finding";
 import { applyFindingAction, FindingNotFoundError, getFindings, hiddenSeries, seriesOf } from "../src/services/coach";
 import { buildSnapshot } from "../src/services/ledger";
@@ -136,7 +136,7 @@ describe("accept", () => {
     });
     expect(types(r.findings)).not.toContain("CategoryTrend");
     expect(listTargets(db, userId)).toEqual([
-      { id: expect.any(Number), findingKey: key, kind: "category_cap", categoryId, amount: 90_000, fromCycle: CYCLE_START },
+      { id: expect.any(Number), findingKey: key, kind: "category_cap", categoryId, amount: 90_000, fromCycle: CYCLE_START, createdOn: TODAY },
     ]);
     expect(getFindingStates(db, userId)).toEqual([{ findingKey: key, status: "accepted", untilCycle: null }]);
     const s = buildSnapshot(db, userId, TODAY);
@@ -145,14 +145,56 @@ describe("accept", () => {
     expect(r.targets[0].progress).toEqual({ spent, limit: 90_000, basis: "cycle" });
   });
 
-  it("weekly allowance progress is the variable pace per week", () => {
-    const r = applyFindingAction(db, userId, TODAY, {
-      key: keyOf("BurnRate"),
-      action: "accept",
-      target: { kind: "weekly_allowance", amount: 100_000 },
+  describe("weekly allowance progress: variable spend this cycle-aligned week, since the target was created", () => {
+    const variableBetween = (from: string, to: string, today = TODAY) =>
+      buildSnapshot(db, userId, today)
+        .current.txns.filter((t) => t.type === "expense" && t.nature === "variable" && t.date >= from && t.date <= to)
+        .reduce((a, t) => a + t.amount, 0);
+    const addTarget = (createdOn: string | null) =>
+      insertTarget(db, userId, { findingKey: "PaydayFrontLoading:variable:x", kind: "weekly_allowance", amount: 100_000, fromCycle: CYCLE_START, createdOn });
+    const progressAt = (today: string) => getFindings(db, userId, today).targets[0].progress;
+    const spend = (date: string, amount: number) =>
+      insertTxns(db, userId, `t-${date}-${amount}`, [
+        { date, amount, type: "expense", categoryId: cat("eating_out"), merchantNorm: "x", note: "", source: "form" },
+      ]);
+
+    it("accepting counts only spending from the accept day on (not the cycle-to-date pace)", () => {
+      const r = applyFindingAction(db, userId, TODAY, {
+        key: keyOf("BurnRate"),
+        action: "accept",
+        target: { kind: "weekly_allowance", amount: 100_000 },
+      });
+      expect(listTargets(db, userId)[0].createdOn).toBe(TODAY);
+      const spent = variableBetween(TODAY, TODAY);
+      expect(spent).toBeLessThan(100_000);
+      expect(r.targets[0].progress).toEqual({ spent, limit: 100_000, basis: "week" });
     });
-    // Karim's current cycle: 600_000 variable over 12 days -> 350_000 per week
-    expect(r.targets[0].progress).toEqual({ spent: 350_000, limit: 100_000, basis: "week" });
+
+    it("excludes spending before the week start (cycle day 8 on day 12)", () => {
+      addTarget(CYCLE_START); // created on day 1
+      const spent = variableBetween("2026-11-25", TODAY); // days 8..12
+      expect(spent).toBeGreaterThan(0);
+      expect(spent).toBeLessThan(variableBetween(CYCLE_START, TODAY));
+      expect(progressAt(TODAY)).toEqual({ spent, limit: 100_000, basis: "week" });
+    });
+
+    it("excludes spending before the target was created", () => {
+      addTarget("2026-11-27"); // day 10, inside week 2
+      expect(progressAt(TODAY)).toEqual({ spent: variableBetween("2026-11-27", TODAY), limit: 100_000, basis: "week" });
+    });
+
+    it("rolls over to a fresh week on cycle day 15", () => {
+      addTarget(CYCLE_START);
+      spend("2026-12-01", 7_000); // day 14, week 2
+      spend("2026-12-02", 5_000); // day 15, week 3
+      expect(progressAt("2026-12-01")!.spent).toBe(variableBetween("2026-11-25", TODAY) + 7_000);
+      expect(progressAt("2026-12-02")).toEqual({ spent: 5_000, limit: 100_000, basis: "week" });
+    });
+
+    it("a target without a creation date counts the whole current week", () => {
+      addTarget(null);
+      expect(progressAt(TODAY)!.spent).toBe(variableBetween("2026-11-25", TODAY));
+    });
   });
 
   it("bill_review and goal_boost have no progress", () => {

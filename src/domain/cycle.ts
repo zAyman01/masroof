@@ -38,6 +38,11 @@ function fromDayNumber(n: number): string {
   return format(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
 }
 
+/** `date` plus `n` calendar days (negative goes back), `YYYY-MM-DD`. */
+export function addDays(date: string, n: number): string {
+  return fromDayNumber(toDayNumber(date) + n);
+}
+
 function assertPayDay(payDay: number): void {
   if (!Number.isInteger(payDay) || payDay < 1 || payDay > 31) {
     throw new Error(`Invalid pay day: ${payDay}`);

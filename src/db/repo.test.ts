@@ -269,7 +269,7 @@ describe("merchant memory, findings, feedback, targets", () => {
       fromCycle: "2026-03-25",
     });
     expect(listTargets(db, u1)).toEqual([
-      { id, findingKey: "f1", kind: "category_cap", categoryId: cat.eating_out, amount: 100_000, fromCycle: "2026-03-25" },
+      { id, findingKey: "f1", kind: "category_cap", categoryId: cat.eating_out, amount: 100_000, fromCycle: "2026-03-25", createdOn: null },
     ]);
     expect(listTargets(db, u2)).toEqual([]);
   });

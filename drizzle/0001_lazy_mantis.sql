@@ -1,0 +1,1 @@
+ALTER TABLE `targets` ADD `created_on` text;

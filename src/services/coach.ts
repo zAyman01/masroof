@@ -12,10 +12,9 @@ import {
   type TargetKind,
 } from "../db/repo";
 import { CONFIG } from "../domain/config";
-import { advanceCycle, daysElapsed } from "../domain/cycle";
+import { addDays, advanceCycle, daysElapsed } from "../domain/cycle";
 import { runDetectors } from "../domain/detectors";
 import { confidenceFor, type Finding } from "../domain/finding";
-import { divRoundHalfUp } from "../domain/money";
 import { rank } from "../domain/ranker";
 import type { LedgerSnapshot } from "../domain/snapshot";
 import type { Piasters } from "../domain/types";
@@ -26,8 +25,9 @@ const DAYS_PER_WEEK = 7;
 /**
  * Progress of an accepted target in the current cycle.
  * `category_cap`: `spent` = this cycle's expenses in the category, `limit` = the cap, basis `cycle`.
- * `weekly_allowance`: `spent` = this cycle's variable spend scaled to a week at the current pace
- * (variable x 7 / days elapsed, rounded half up), `limit` = the weekly allowance, basis `week`.
+ * `weekly_allowance`: `spent` = variable spend in the current cycle-aligned week (cycle days 1-7,
+ * 8-14, ...) up to today, counting only from the day the target was accepted when that is later
+ * than the week start; `limit` = the weekly allowance, basis `week`.
  * `bill_review` and `goal_boost` have no measurable progress (`null`).
  */
 export type TargetProgress = { spent: Piasters; limit: Piasters; basis: "cycle" | "week" };
@@ -93,9 +93,12 @@ function progressFor(s: LedgerSnapshot, t: Target): TargetProgress | null {
     return { spent, limit: t.amount, basis: "cycle" };
   }
   if (t.kind === "weekly_allowance") {
-    const variable = expenses.filter((x) => x.nature === "variable").reduce((a, x) => a + x.amount, 0);
-    const elapsed = daysElapsed(s.today, s.current.cycle);
-    const spent = elapsed > 0 ? divRoundHalfUp(variable * DAYS_PER_WEEK, elapsed) : 0;
+    const elapsed = Math.max(1, daysElapsed(s.today, s.current.cycle));
+    const weekStart = addDays(s.current.cycle.start, DAYS_PER_WEEK * Math.floor((elapsed - 1) / DAYS_PER_WEEK));
+    const from = t.createdOn !== null && t.createdOn > weekStart ? t.createdOn : weekStart;
+    const spent = expenses
+      .filter((x) => x.nature === "variable" && x.date >= from && x.date <= s.today)
+      .reduce((a, x) => a + x.amount, 0);
     return { spent, limit: t.amount, basis: "week" };
   }
   return null;
@@ -162,6 +165,7 @@ export function applyFindingAction(db: Db, userId: number, today: string, input:
           categoryId: target.categoryId ?? null,
           amount: target.amount ?? null,
           fromCycle: current.start,
+          createdOn: today,
         });
       });
       break;

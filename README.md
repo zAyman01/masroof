@@ -96,6 +96,8 @@ Measured on 2026-11-30 on branch `feat/mvp` (Task 16). Only numbers that were ac
 | Control ledger findings | **0** at all 18 dates | `pnpm eval:detectors` |
 | Voice parse accuracy | pending — Gemini quota exhausted on 2026-11-30; rerun `pnpm eval:voice` | 15 clips, record count / amounts / categories |
 | Agent eval pass rate | pending — Gemini quota exhausted on 2026-11-30; rerun `pnpm eval --verbose` | 15 cases, SPEC §10 |
+| Categorization accuracy (50 labeled expenses) | not measured — no 50-item labeled set exists yet | PRD §8 |
+| Grounding (100% of numbers from placeholders) | covered by `pnpm eval` (pending quota); the validator is unit-tested and rejects any digit outside `{{tN.path}}` | PRD §8 |
 
 Detector scope: 7 detectors × 3 scenarios (Karim with one planted pattern per detector; the flat control ledger; Karim cut to 2 cycles, which must be suppressed) × 18 fixed dates, matched on `type:series`. The seed ledgers were written to plant these patterns, so this shows the detectors find what they were built to find and stay quiet on healthy and short histories. It does not measure precision on real users' data.
 
