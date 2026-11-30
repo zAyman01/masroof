@@ -21,8 +21,21 @@ const bodySchema = z.strictObject({
     .array(z.strictObject({ role: z.enum(["user", "model"]), text: z.string().trim().min(1).max(MAX_TEXT) }))
     .min(1)
     .max(MAX_MESSAGES)
-    .refine((h) => h.at(-1)?.role === "user", "the last message must be from the user"),
+    .refine((h) => h[0]?.role === "user" && h.at(-1)?.role === "user", "the first and last messages must be from the user"),
 });
+
+type Message = z.infer<typeof bodySchema>["history"][number];
+
+/** Joins adjacent same-role messages so turns alternate user/model, as the model API expects. */
+function mergeTurns(history: Message[]): Message[] {
+  const out: Message[] = [];
+  for (const m of history) {
+    const last = out.at(-1);
+    if (last && last.role === m.role) out[out.length - 1] = { role: m.role, text: `${last.text}\n\n${m.text}` };
+    else out.push({ ...m });
+  }
+  return out;
+}
 
 function error(status: number, message: string): Response {
   return Response.json({ error: message }, { status });
@@ -30,7 +43,8 @@ function error(status: number, message: string): Response {
 
 /**
  * POST /api/agent `{ history: { role: 'user'|'model', text }[] }` (1..20 messages, text 1..2000
- * chars, last one from the user) -> `{ text, evidenceIds, drafts? }` from `runAgent`.
+ * chars, first and last from the user; adjacent same-role messages are merged) -> `{ text, evidenceIds,
+ * drafts? }` from `runAgent`.
  * Errors: 400 invalid body, 409 no profile, 502 model call failed, 503 GEMINI_API_KEY not set.
  */
 export async function handleAgent(req: Request, deps: AgentDeps = defaultDeps): Promise<Response> {
@@ -48,7 +62,7 @@ export async function handleAgent(req: Request, deps: AgentDeps = defaultDeps): 
     const db = deps.getDb();
     const userId = currentUserId(db);
     const now = deps.now();
-    const out = await runAgent({ db, userId, today: todayCairo(now), nowMs: now.getTime() }, parsed.data.history, client);
+    const out = await runAgent({ db, userId, today: todayCairo(now), nowMs: now.getTime() }, mergeTurns(parsed.data.history), client);
     return Response.json(out);
   } catch (e) {
     if (e instanceof MissingApiKeyError) return error(503, "GEMINI_API_KEY not set");

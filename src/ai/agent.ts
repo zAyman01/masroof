@@ -78,11 +78,22 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
   const client = model ?? getModel();
   const locale: Locale = getUser(ctx.db, ctx.userId).language;
   const systemInstruction = buildSystemPrompt(ctx.today, locale);
-  const toolCtx: ToolContext = { db: ctx.db, userId: ctx.userId, today: ctx.today, locale, model: client, nowMs: ctx.nowMs };
+  let drafts: Draft[] | undefined;
+  const toolCtx: ToolContext = {
+    db: ctx.db,
+    userId: ctx.userId,
+    today: ctx.today,
+    locale,
+    model: client,
+    nowMs: ctx.nowMs,
+    // The UI gets drafts as parsed; only the model's copy is clipped.
+    onDrafts: (d) => {
+      drafts = [...(drafts ?? []), ...d];
+    },
+  };
   const contents: ChatContent[] = history.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
   const calls: Call[] = [];
   const results: ToolResults = {};
-  let drafts: Draft[] | undefined;
 
   const ask = async (toolMode: "auto" | "none"): Promise<ChatContent> => {
     const reply = await client.chat({ systemInstruction, contents: [...contents], tools: DECLARATIONS, toolMode });
@@ -103,7 +114,6 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
       const result = await execute(name, fc.args ?? {}, toolCtx);
       calls.push({ id, name, result });
       results[id] = result;
-      if (name === "parse_entries" && Array.isArray(result.drafts)) drafts = [...(drafts ?? []), ...(result.drafts as Draft[])];
       parts.push(respond(fc, { ref: id, output: result }));
     }
     return parts;
@@ -119,8 +129,11 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
       break;
     }
     const before = calls.length;
-    const parts = await handleCalls(reply, mode === "auto");
+    const wasNone = mode === "none";
+    const parts = await handleCalls(reply, !wasNone);
     contents.push({ role: "user", parts });
+    // A text-only turn that still asked for tools: stop looping, go to the forced final answer.
+    if (wasNone) break;
     const refused = parts.length - (calls.length - before);
     if (refused > 0 || calls.length >= MAX_TOOL_CALLS) mode = "none";
   }

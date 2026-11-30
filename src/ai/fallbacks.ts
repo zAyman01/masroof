@@ -82,8 +82,15 @@ const TEMPLATES: Record<string, (r: Result, l: Locale) => string> = {
       ? "First period: {{t1.a.total}}. Second period: {{t1.b.total}}. Difference: {{t1.difference.amount}}."
       : "الفترة الأولى: {{t1.a.total}}. الفترة التانية: {{t1.b.total}}. الفرق: {{t1.difference.amount}}.",
 
-  search_records: (_r, l) =>
-    l === "en" ? "Found {{t1.count}} records totaling {{t1.total}}." : "عدد العمليات: {{t1.count}}. إجماليها: {{t1.total}}.",
+  search_records: (r, l) => {
+    // type 'all' carries separate expense and income totals instead of one mixed total.
+    if (typeof r.total !== "number" && typeof r.expense === "object" && typeof r.income === "object") {
+      return l === "en"
+        ? "Found {{t1.count}} records. Expenses: {{t1.expense.total}}. Income: {{t1.income.total}}."
+        : "عدد العمليات: {{t1.count}}. المصروفات: {{t1.expense.total}}. الدخل: {{t1.income.total}}.";
+    }
+    return l === "en" ? "Found {{t1.count}} records totaling {{t1.total}}." : "عدد العمليات: {{t1.count}}. إجماليها: {{t1.total}}.";
+  },
 };
 
 export const FALLBACK_TOOLS: readonly string[] = Object.keys(TEMPLATES);

@@ -54,10 +54,29 @@ describe("POST /api/agent", () => {
       { history: [{ role: "system", text: "x" }] },
       { history: [{ role: "user", text: "" }] },
       { history: [{ role: "user", text: "hi" }, { role: "model", text: "Hello." }] },
+      { history: [{ role: "model", text: "Hello." }, { role: "user", text: "hi" }] },
     ];
     for (const b of bad) expect((await handleAgent(post(b), deps())).status, JSON.stringify(b).slice(0, 60)).toBe(400);
     const broken = new Request(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: "{" });
     expect((await handleAgent(broken, deps())).status).toBe(400);
+  });
+
+  it("merges adjacent same-role messages before the model sees them", async () => {
+    loadLedger(db, generateKarim("2026-11-29"));
+    const history = [
+      { role: "user", text: "first" },
+      { role: "user", text: "second" },
+      { role: "model", text: "a" },
+      { role: "model", text: "b" },
+      { role: "user", text: "third" },
+    ];
+    const res = await handleAgent(post({ history }), deps());
+    expect(res.status).toBe(200);
+    expect(reqs[0].contents.map((c) => [c.role, c.parts.map((p) => p.text).join("|")])).toEqual([
+      ["user", "first\n\nsecond"],
+      ["model", "a\n\nb"],
+      ["user", "third"],
+    ]);
   });
 
   it("503 when the key is missing", async () => {

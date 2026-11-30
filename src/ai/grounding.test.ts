@@ -115,7 +115,10 @@ describe("fallbackAnswer", () => {
     month_summary: [{ total: 1200000, recordCount: 40 }],
     category_total: [{ total: 350000, count: 7 }],
     compare_periods: [{ a: { total: 100000 }, b: { total: 150000 }, difference: { amount: 50000 } }],
-    search_records: [{ count: 5, total: 75000 }],
+    search_records: [
+      { count: 5, total: 75000 },
+      { count: 6, expense: { total: 75000 }, income: { total: 1800000 } },
+    ],
   };
   const FORBIDDEN = /\b(buy|don'?t buy|because|should)\b|بسبب|اشتري|متشتريش/i;
 
@@ -141,6 +144,11 @@ describe("fallbackAnswer", () => {
 
   it("renders a concrete en example", () => {
     expect(fallbackAnswer("safe_to_spend", samples.safe_to_spend![0]!, "en")).toContain("600 EGP");
+  });
+
+  it("search_records with type 'all' reports expense and income totals, not generic text", () => {
+    const out = fallbackAnswer("search_records", samples.search_records![1]!, "en");
+    expect(out).toBe("Found 6 records. Expenses: 750 EGP. Income: 18,000 EGP.");
   });
 
   it("unknown tool gives generic text with no numbers", () => {

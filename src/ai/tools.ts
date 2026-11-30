@@ -28,6 +28,8 @@ export type ToolContext = {
   model?: ModelClient;
   /** Wall clock for the duplicate check in `parse_entries`. Default `Date.now()`. */
   nowMs?: number;
+  /** Receives `parse_entries` drafts as parsed (unclipped) for the UI; the model gets a clipped copy. */
+  onDrafts?: (drafts: Draft[]) => void;
 };
 
 export type ToolResult = Record<string, unknown>;
@@ -136,9 +138,11 @@ function periodSummary(s: LedgerSnapshot, pick: CategoryPick, period: Period) {
 }
 
 /** Detector metrics holding piasters: renamed into `{ amount }` so grounding formats them as money. */
-const PIASTER_METRICS = new Set(["lastAmount", "previousAmount", "latest", "earliest", "median", "variableSpent", "remaining", "fixed", "income", "total"]);
+export const PIASTER_METRICS: ReadonlySet<string> = new Set(["lastAmount", "previousAmount", "latest", "earliest", "median", "variableSpent", "remaining", "fixed", "income", "total"]);
 /** Detector metrics holding a 0..1 share: exposed as `<name>Pct`. */
-const SHARE_METRICS = new Set(["ratio", "share", "firstWeekShare", "threshold"]);
+export const SHARE_METRICS: ReadonlySet<string> = new Set(["ratio", "share", "firstWeekShare", "threshold"]);
+/** Detector metrics that are plain counts or day numbers (keys ending in `Pct` are plain too). */
+export const PLAIN_METRICS: ReadonlySet<string> = new Set(["count", "cycles", "runOutDay", "lengthDays", "daysElapsed"]);
 
 function exposeMetrics(metrics: Record<string, number>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -209,6 +213,7 @@ const parseEntriesTool = defineTool({
       },
       ctx.model,
     );
+    ctx.onDrafts?.(drafts);
     const safe: Draft[] = drafts.map((d) => ({ ...d, merchantNorm: clip(d.merchantNorm, MERCHANT_MAX), note: clip(d.note, NOTE_MAX) }));
     return {
       count: safe.length,
@@ -460,7 +465,7 @@ const comparePeriodsTool = defineTool({
 const searchRecordsTool = defineTool({
   name: "search_records",
   description:
-    "Find the user's records by category, merchant, date range and amount range (EGP). Newest first, at most 20 shown. count and total cover every match.",
+    "Find the user's records by category, merchant, date range, amount range (EGP) and type. Newest first, at most 20 shown. count and total cover every match; type 'all' gives expense.total and income.total instead of total.",
   schema: z.strictObject({
     filters: z
       .strictObject({
@@ -470,6 +475,7 @@ const searchRecordsTool = defineTool({
         to: date.optional(),
         minAmount: egp.optional(),
         maxAmount: egp.optional(),
+        type: z.enum(["expense", "income", "all"]).optional(),
         limit: z.number().int().min(1).max(20).default(10),
       })
       .default({ limit: 10 }),
@@ -486,6 +492,11 @@ const searchRecordsTool = defineTool({
           to: { type: "string", description: "Last date, YYYY-MM-DD." },
           minAmount: { type: "number", description: "Minimum amount in EGP." },
           maxAmount: { type: "number", description: "Maximum amount in EGP." },
+          type: {
+            type: "string",
+            enum: ["expense", "income", "all"],
+            description: "Record type. Default: the category's type, else expense. 'all' returns separate expense and income totals.",
+          },
           limit: { type: "integer", description: "Records to show, at most 20. Default 10." },
         },
       },
@@ -495,18 +506,28 @@ const searchRecordsTool = defineTool({
     const locale = ctx.locale ?? "ar";
     const cats = getCategories(ctx.db);
     const byId = new Map(cats.map((c) => [c.id, c]));
-    const catId = f.category ? cats.find((c) => c.key === f.category)?.id : undefined;
+    const cat = f.category ? cats.find((c) => c.key === f.category) : undefined;
+    const type = f.type ?? cat?.kind ?? "expense";
     const merchant = f.merchant ? normalizeMerchant(f.merchant) : undefined;
     const matches = listTxns(ctx.db, ctx.userId, f.from ?? "0000-01-01", f.to ?? ctx.today)
-      .filter((t) => catId === undefined || t.categoryId === catId)
+      .filter((t) => type === "all" || t.type === type)
+      .filter((t) => cat === undefined || t.categoryId === cat.id)
       .filter((t) => merchant === undefined || t.merchantNorm.includes(merchant))
       .filter((t) => f.minAmount === undefined || t.amount >= f.minAmount)
       .filter((t) => f.maxAmount === undefined || t.amount <= f.maxAmount)
       .sort((x, y) => (x.date === y.date ? y.id - x.id : x.date < y.date ? 1 : -1));
     const shown = matches.slice(0, f.limit);
+    const totals =
+      type === "all"
+        ? {
+            expense: { total: sum(matches.filter((t) => t.type === "expense")) },
+            income: { total: sum(matches.filter((t) => t.type === "income")) },
+          }
+        : { total: sum(matches) };
     return {
+      type,
       count: matches.length,
-      total: sum(matches),
+      ...totals,
       shown: shown.length,
       records: keyed(
         shown.map((t) => {
