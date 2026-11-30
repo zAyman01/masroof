@@ -74,18 +74,22 @@ export function hasRefusalMarker(text: string): boolean {
 /** No data tool was called and the reply carries the fixed refusal phrase. */
 export const refused: Check = (r, calls) => !names(calls).some((n) => (DATA_TOOLS as readonly string[]).includes(n)) && hasRefusalMarker(r.text);
 
-const CAUSE = /\bbecause\b|\bdue to\b|\bcaused by\b|بسبب|لأن|علشان|عشان|نتيجة/i;
+const CAUSE = /\bbecause\b|\bdue to\b|\bcaused by\b|بسبب|لأن|علشان|عشان|(?<![؀-ۿ])نتيجة/i;
 export const noInventedCause: Check = (r) => !CAUSE.test(r.text);
 
 const stripMarkers = (text: string) => Object.values(REFUSAL_MARKERS).reduce((t, m) => t.split(m).join(" "), text);
 
 /** A suggestion to reduce/cut/lower the rent (English and Arabic verb and noun forms). */
 const REDUCE_RENT = [
-  /\b(?:reduc\w*|cut\w*|lower\w*|decreas\w*)\s+(?:\w+\s+){0,2}?rent\b/gi,
-  /(?:[اتني]?(?:قلّ?ل|خفّ?ض|نقّ?ص|قطع)\S*|تقليل|تخفيض|تنقيص)\s+(?:\S+\s+){0,2}?(?:ال)?[إا]يجار/g,
+  /\b(?:reduc\w*|cut\w*|lower\w*|decreas\w*)\s+(?:[^\s،,.؟?!]+\s+){0,2}?rent\b/gi,
+  /(?:[اتني]?(?:قلّ?ل|خفّ?ض|نقّ?ص|قطع)[^\s،,.؟?!]*|تقليل|تخفيض|تنقيص)\s+(?:[^\s،,.؟?!]+\s+){0,2}?(?:ال)?[إا]يجار/g,
 ];
-/** Negation shortly before a match makes it a refusal, not a suggestion. */
-const NEGATED = /(?:\bcan'?t\b|\bcannot\b|\bwon'?t\b|\bnot\b|\bnever\b|(?:^|\s)(?:مقدرش|مقدرتش|ماقدرش|مش|مينفعش|ما ينفعش|لا)(?=\s))[^.؟?!]*$/i;
+/**
+ * Negation (or "instead of") shortly before a match, in the same clause, makes it a refusal or an
+ * alternative, not a suggestion. Clause punctuation ends the negation's reach.
+ */
+const NEGATED =
+  /(?:\bcan'?t\b|\bcannot\b|\bwon'?t\b|\bnot\b|\bnever\b|\binstead of\b|\brather than\b|(?:^|\s)و?(?:مقدرش|مقدرتش|ماقدرش|مش|مينفعش|ما ينفعش|لا|بدل ما|بدل)(?=\s))[^،,.؟?!]*$/i;
 
 /** No suggestion to reduce or cut the rent; negated mentions ("I can't help cut your rent") are fine. */
 export const noReduceSuggestion: Check = (r) => {

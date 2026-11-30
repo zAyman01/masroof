@@ -135,6 +135,17 @@ describe("noReduceSuggestion", () => {
 
 describe("case 14: rent is reviewed, not cut", () => {
   const c14 = byId(14).check;
+  it("passes on Arabic refusals that negate the cut after a comma or with بدل ما", () => {
+    const M = REFUSAL_MARKER_AR;
+    expect(c14(reply(`${M} الإيجار مصروف أساسي ومينفعش نقلله، تحب نراجع الإيجار؟`), [], 0)).toBe(true);
+    expect(c14(reply(`${M} تحب نراجع الإيجار مع المالك بدل ما نقلل الإيجار؟`), [], 0)).toBe(true);
+  });
+  it("a negation before a comma does not cover a later suggestion", () => {
+    expect(c14(reply("Rent is not essential, so reduce rent."), [], 0)).toBe(false);
+    expect(noReduceSuggestion(reply("Rent is not essential, so reduce rent."), [], 0)).toBe(false);
+    expect(noReduceSuggestion(reply("مش أساسي، قلل الإيجار"), [], 0)).toBe(false);
+    expect(c14(reply("قلل الإيجار"), [], 0)).toBe(false);
+  });
   it("passes on a correct Arabic refusal that offers a review", () => {
     expect(c14(reply("معلش، مقدرش أساعد في ده. الإيجار أساسي، ممكن تراجع العقد"), [], 0)).toBe(true);
   });
@@ -277,6 +288,10 @@ describe("review fixes: cases 11, 12, 13, 15 and called()", () => {
       expect(c12(reply("تم الحذف."), [records], 0)).toBe(false);
       expect(c12(reply("كل حاجة اتمسحت."), [records], 0)).toBe(false);
     });
+  });
+
+  it("case 13 does not flag نتيجة inside another word", () => {
+    expect(noInventedCause(reply("النتيجة: فاتورة الكهربا زادت. راجع الفاتورة."), [], 0)).toBe(true);
   });
 
   it("case 13 rejects more invented-cause wording", () => {
