@@ -1,0 +1,279 @@
+"use client";
+
+import { useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
+import { toast } from "sonner";
+import type { Draft } from "@/ai/postprocess";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { catName, type CategoryOption } from "@/lib/category-options";
+import {
+  buildEntriesPayload,
+  egpTextToPiasters,
+  flagField,
+  flagReasonKey,
+  piastersToEgpText,
+  type EntrySource,
+} from "@/lib/drafts";
+import { localDigits, type Dict, type Lang } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+
+type Row = { draft: Draft; amountText: string };
+
+const AMBER = "border-flag ring-2 ring-flag/25";
+
+/**
+ * Editable drafts. Nothing is saved until Confirm. Mount a fresh card (new `key`) for every
+ * new set of drafts: its batch id is minted once per mount and reused on retry, so a double tap
+ * or a retry after a network error saves the batch once.
+ */
+export function ConfirmCard({
+  t,
+  lang,
+  drafts,
+  source,
+  categories,
+  today,
+  onCancel,
+}: {
+  t: Dict;
+  lang: Lang;
+  drafts: Draft[];
+  source: EntrySource;
+  categories: CategoryOption[];
+  today: string;
+  onCancel: () => void;
+}) {
+  const router = useRouter();
+  const ids = useId();
+  const [batchId] = useState(() => crypto.randomUUID());
+  const [rows, setRows] = useState<Row[]>(() =>
+    drafts.map((d) => ({ draft: d, amountText: piastersToEgpText(d.amount) })),
+  );
+  const [submitting, setSubmitting] = useState(false);
+  // Synchronous guard: two taps in the same frame both see submitting === false.
+  const inFlight = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showErrors, setShowErrors] = useState(false);
+
+  const original = new Map(drafts.map((d) => [d.draftId, d]));
+
+  function patch(draftId: string, p: Partial<Draft>, amountText?: string) {
+    setRows((rs) =>
+      rs.map((r) =>
+        r.draft.draftId === draftId
+          ? { draft: { ...r.draft, ...p }, amountText: amountText ?? r.amountText }
+          : r,
+      ),
+    );
+  }
+
+  function changeType(row: Row, type: Draft["type"]) {
+    const ok = categories.some((c) => c.key === row.draft.categoryKey && c.kind === type);
+    const fallback = categories.find((c) => c.kind === type && (type === "income" ? c.key === "salary" : c.key === "other"));
+    patch(row.draft.draftId, { type, categoryKey: ok ? row.draft.categoryKey : (fallback?.key ?? row.draft.categoryKey) });
+  }
+
+  async function confirm() {
+    if (inFlight.current) return;
+    const amounts = rows.map((r) => egpTextToPiasters(r.amountText));
+    if (amounts.some((a) => a === null) || rows.some((r) => !r.draft.date)) {
+      setShowErrors(true);
+      return;
+    }
+    const edited = rows.map((r, i) => ({ ...r.draft, amount: amounts[i] as number }));
+    inFlight.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/entries", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(buildEntriesPayload(batchId, source, drafts, edited)),
+      });
+      if (res.status === 409) {
+        router.push("/setup");
+        return;
+      }
+      if (!res.ok) throw new Error(String(res.status));
+      toast.success(edited.length > 1 ? t.savedMany : t.saved, {
+        action: { label: t.addMore, onClick: () => router.push("/add") },
+      });
+      router.push("/dashboard");
+      router.refresh();
+    } catch {
+      // Same batch id on retry: the server will not save it twice.
+      setError(t.saveFailed);
+      inFlight.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby={`${ids}-title`} className="space-y-5">
+      <div className="space-y-1">
+        <h2 id={`${ids}-title`} className="text-xl font-bold">
+          {t.confirmTitle}
+        </h2>
+        <p className="text-sm text-muted-foreground">{t.confirmIntro}</p>
+      </div>
+
+      {rows.length === 0 && <p className="rounded-xl bg-muted p-4 text-sm">{t.allRemoved}</p>}
+
+      <ol className="space-y-4">
+        {rows.map((row, i) => {
+          const d = row.draft;
+          const orig = original.get(d.draftId);
+          const amountOk = egpTextToPiasters(row.amountText) !== null;
+          // A flag stays visible until the user has fixed what it is about.
+          const flags = d.flags.filter((f) => {
+            if (f === "amount_invalid") return !amountOk;
+            if (f === "date_out_of_range") return d.date === orig?.date;
+            return true;
+          });
+          const entryFlagged = flags.some((f) => flagField(f) === "entry");
+          const amountFlagged = flags.includes("amount_invalid") || (showErrors && !amountOk);
+          const dateFlagged = flags.includes("date_out_of_range");
+          const options = categories.filter((c) => c.kind === d.type);
+          const fid = (k: string) => `${ids}-${d.draftId}-${k}`;
+          const reasonsId = fid("reasons");
+          return (
+            <li
+              key={d.draftId}
+              className={cn(
+                "relative space-y-4 rounded-2xl bg-card p-4 ring-1 ring-border sm:p-5",
+                entryFlagged && "bg-flag-soft/60 ring-2 ring-flag/60",
+              )}
+              aria-describedby={flags.length ? reasonsId : undefined}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-muted-foreground">
+                  {t.entryN} {localDigits(i + 1, lang)}
+                </h3>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-9 text-muted-foreground"
+                  disabled={submitting}
+                  onClick={() => setRows((rs) => rs.filter((r) => r.draft.draftId !== d.draftId))}
+                >
+                  <XIcon aria-hidden />
+                  <span className="sr-only">
+                    {t.removeDraft} ({localDigits(i + 1, lang)})
+                  </span>
+                </Button>
+              </div>
+
+              {flags.length > 0 && (
+                <ul id={reasonsId} className="space-y-1">
+                  {flags.map((f) => (
+                    <li key={f} className="flex items-start gap-2 text-sm font-medium text-flag">
+                      <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+                      {t[flagReasonKey(f)]}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <Label htmlFor={fid("amount")}>{t.amount}</Label>
+                  <Input
+                    id={fid("amount")}
+                    className={cn("num h-11 text-lg font-semibold", amountFlagged && AMBER)}
+                    inputMode="decimal"
+                    value={row.amountText}
+                    disabled={submitting}
+                    aria-invalid={showErrors && !amountOk}
+                    onChange={(e) => patch(d.draftId, {}, e.target.value)}
+                  />
+                  {showErrors && !amountOk && (
+                    <p role="alert" className="text-xs font-medium text-destructive">
+                      {t.errAmount}
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor={fid("type")}>{t.type}</Label>
+                  <NativeSelect
+                    id={fid("type")}
+                    value={d.type}
+                    disabled={submitting}
+                    onChange={(e) => changeType(row, e.target.value as Draft["type"])}
+                  >
+                    <option value="expense">{t.typeExpense}</option>
+                    <option value="income">{t.typeIncome}</option>
+                  </NativeSelect>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor={fid("cat")}>{t.category}</Label>
+                  <NativeSelect
+                    id={fid("cat")}
+                    value={d.categoryKey}
+                    disabled={submitting}
+                    onChange={(e) => patch(d.draftId, { categoryKey: e.target.value })}
+                  >
+                    {options.map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {catName(c, lang)}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor={fid("date")}>{t.date}</Label>
+                  <Input
+                    id={fid("date")}
+                    type="date"
+                    className={cn("num h-11", dateFlagged && AMBER)}
+                    value={d.date}
+                    max={today}
+                    disabled={submitting}
+                    onChange={(e) => patch(d.draftId, { date: e.target.value })}
+                  />
+                </div>
+                <div className="col-span-2 space-y-2">
+                  <Label htmlFor={fid("note")}>{t.note}</Label>
+                  <Input
+                    id={fid("note")}
+                    className="h-11"
+                    value={d.note}
+                    maxLength={200}
+                    disabled={submitting}
+                    onChange={(e) => patch(d.draftId, { note: e.target.value })}
+                  />
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+
+      {error && (
+        <p role="alert" className="text-sm font-medium text-destructive">
+          {error}
+        </p>
+      )}
+
+      <div className="flex flex-col-reverse gap-3 sm:flex-row">
+        <Button type="button" variant="outline" className="h-12 sm:w-32" onClick={onCancel} disabled={submitting}>
+          {t.cancel}
+        </Button>
+        <Button
+          type="button"
+          className="h-12 text-base sm:flex-1"
+          onClick={confirm}
+          disabled={submitting || rows.length === 0}
+          aria-busy={submitting}
+        >
+          <CheckIcon aria-hidden />
+          {submitting ? t.confirming : t.confirm}
+        </Button>
+      </div>
+    </section>
+  );
+}

@@ -30,12 +30,17 @@ function open(file: string): Db {
 
 /**
  * Opens a database. With no argument it uses DATABASE_PATH (default ./data/masroof.db),
- * creating the parent directory, and returns a process-wide singleton.
- * An explicit path (including ':memory:') always opens a fresh, uncached connection.
+ * creating the parent directory, migrating it (idempotent, so a fresh install works before
+ * `pnpm db:seed`), and returns a process-wide singleton.
+ * An explicit path (including ':memory:') always opens a fresh, uncached, unmigrated connection.
  */
 export function getDb(file?: string): Db {
   if (file !== undefined) return open(file);
-  cache.__masroofDb ??= open(databasePath());
+  if (!cache.__masroofDb) {
+    const db = open(databasePath());
+    migrate(db);
+    cache.__masroofDb = db;
+  }
   return cache.__masroofDb;
 }
 

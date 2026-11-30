@@ -1,0 +1,275 @@
+"use client";
+
+import { useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { PlusIcon, Trash2Icon } from "lucide-react";
+import { toast } from "sonner";
+import { FieldError } from "@/components/FieldError";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { catName, type CategoryOption } from "@/lib/category-options";
+import { egpTextToPiasters } from "@/lib/drafts";
+import { localDigits, type Dict, type Lang } from "@/lib/i18n";
+import { normalizeDigits } from "@/domain/text";
+
+type ItemRow = { rowId: number; name: string; categoryKey: string; expected: string; saved: boolean };
+
+export type SetupInitial = {
+  name: string;
+  language: Lang;
+  salary: string;
+  payDay: string;
+  fixedItems: { name: string; categoryKey: string; expected: string }[];
+};
+
+type Errors = Partial<Record<"name" | "salary" | "payDay" | "items" | "form", string>>;
+
+export function SetupForm({
+  t,
+  lang,
+  initial,
+  fixedCategories,
+}: {
+  t: Dict;
+  lang: Lang;
+  initial: SetupInitial | null;
+  fixedCategories: CategoryOption[];
+}) {
+  const router = useRouter();
+  const ids = useId();
+  const firstKey = fixedCategories[0]?.key ?? "rent";
+  const [name, setName] = useState(initial?.name ?? "");
+  const [language, setLanguage] = useState<Lang>(initial?.language ?? lang);
+  const [salary, setSalary] = useState(initial?.salary ?? "");
+  const [payDay, setPayDay] = useState(initial?.payDay ?? "");
+  // Row ids are deterministic for the first render (server and client must match).
+  const [items, setItems] = useState<ItemRow[]>(() =>
+    initial && initial.fixedItems.length > 0
+      ? initial.fixedItems.map((i, n) => ({ ...i, rowId: n, saved: true }))
+      : [{ rowId: 0, name: "", categoryKey: firstKey, expected: "", saved: false }],
+  );
+  const nextRowId = useRef(Math.max(1, initial?.fixedItems.length ?? 0));
+  const [errors, setErrors] = useState<Errors>({});
+  const [busy, setBusy] = useState(false);
+
+  const update = (rowId: number, patch: Partial<ItemRow>) =>
+    setItems((xs) => xs.map((x) => (x.rowId === rowId ? { ...x, ...patch } : x)));
+
+  function validate(): Errors {
+    const e: Errors = {};
+    if (!name.trim()) e.name = t.errName;
+    if (egpTextToPiasters(salary) === null) e.salary = t.errSalary;
+    const day = Number(normalizeDigits(payDay.trim()));
+    if (!Number.isInteger(day) || day < 1 || day > 31) e.payDay = t.errPayDay;
+    const filled = items.filter((i) => i.name.trim() || i.expected.trim());
+    if (filled.some((i) => !i.name.trim() || egpTextToPiasters(i.expected) === null)) e.items = t.errFixedItem;
+    return e;
+  }
+
+  async function onSubmit(ev: React.FormEvent) {
+    ev.preventDefault();
+    const e = validate();
+    setErrors(e);
+    const firstInvalid = (["name", "salary", "payDay"] as const).find((k) => e[k]);
+    if (firstInvalid) document.getElementById(fieldId(firstInvalid))?.focus();
+    if (Object.keys(e).length > 0) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          language,
+          salary: salary.trim(),
+          payDay: Number(normalizeDigits(payDay.trim())),
+          fixedItems: items
+            .filter((i) => i.name.trim())
+            .map((i) => ({ name: i.name.trim(), categoryKey: i.categoryKey, expected: i.expected.trim() })),
+        }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      toast.success(t.setupSaved);
+      router.push("/dashboard");
+      router.refresh();
+    } catch {
+      setErrors({ form: t.errSaveFailed });
+      setBusy(false);
+    }
+  }
+
+  const fieldId = (k: string) => `${ids}-${k}`;
+  const errId = (k: string) => `${ids}-${k}-err`;
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-8">
+      <header className="space-y-2">
+        <h1 className="text-2xl font-bold leading-snug sm:text-3xl">{initial ? t.setupEditTitle : t.setupTitle}</h1>
+        <p className="max-w-prose text-muted-foreground">{t.setupIntro}</p>
+      </header>
+
+      <section className="grid gap-5 rounded-2xl bg-card p-5 ring-1 ring-border sm:grid-cols-2">
+        <div className="space-y-2 sm:col-span-2">
+          <Label htmlFor={fieldId("name")}>{t.name}</Label>
+          <Input
+            id={fieldId("name")}
+            className="h-11"
+            value={name}
+            maxLength={60}
+            autoComplete="given-name"
+            onChange={(e) => setName(e.target.value)}
+            aria-invalid={!!errors.name}
+            aria-describedby={errors.name ? errId("name") : undefined}
+          />
+          <FieldError id={errId("name")} text={errors.name} />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor={fieldId("salary")}>{t.salary}</Label>
+          <Input
+            id={fieldId("salary")}
+            className="num h-11"
+            inputMode="decimal"
+            value={salary}
+            onChange={(e) => setSalary(e.target.value)}
+            aria-invalid={!!errors.salary}
+            aria-describedby={errors.salary ? errId("salary") : undefined}
+          />
+          <FieldError id={errId("salary")} text={errors.salary} />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor={fieldId("payDay")}>{t.payDay}</Label>
+          <Input
+            id={fieldId("payDay")}
+            className="num h-11"
+            inputMode="numeric"
+            value={payDay}
+            onChange={(e) => setPayDay(e.target.value)}
+            aria-invalid={!!errors.payDay}
+            aria-describedby={`${fieldId("payDay")}-hint${errors.payDay ? ` ${errId("payDay")}` : ""}`}
+          />
+          <p id={`${fieldId("payDay")}-hint`} className="text-xs text-muted-foreground">
+            {t.payDayHint}
+          </p>
+          <FieldError id={errId("payDay")} text={errors.payDay} />
+        </div>
+
+        <fieldset className="space-y-2 sm:col-span-2">
+          <legend className="mb-2 text-sm font-medium">{t.language}</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {(["ar", "en"] as const).map((l) => (
+              <label
+                key={l}
+                className="flex h-11 cursor-pointer items-center justify-center rounded-lg border border-input text-sm font-medium transition-colors has-checked:border-primary has-checked:bg-primary/8 has-checked:text-primary has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+              >
+                <input
+                  type="radio"
+                  name="language"
+                  value={l}
+                  checked={language === l}
+                  onChange={() => setLanguage(l)}
+                  className="sr-only"
+                />
+                {l === "ar" ? t.languageAr : t.languageEn}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </section>
+
+      <section className="space-y-4" aria-labelledby={fieldId("fixed")}>
+        <div className="space-y-1">
+          <h2 id={fieldId("fixed")} className="text-lg font-semibold">
+            {t.fixedItems}
+          </h2>
+          <p className="text-sm text-muted-foreground">{t.fixedItemsHint}</p>
+        </div>
+
+        <ul className="space-y-3">
+          {items.map((item, i) => (
+            <li
+              key={item.rowId}
+              className="grid grid-cols-2 gap-3 rounded-2xl bg-card p-4 ring-1 ring-border sm:grid-cols-[1.3fr_1.2fr_1fr_auto] sm:items-end"
+            >
+              <div className="col-span-2 space-y-2 sm:col-span-1">
+                <Label htmlFor={fieldId(`in-${item.rowId}`)}>
+                  {t.fixedName} {localDigits(i + 1, lang)}
+                </Label>
+                <Input
+                  id={fieldId(`in-${item.rowId}`)}
+                  className="h-11"
+                  value={item.name}
+                  maxLength={60}
+                  readOnly={item.saved}
+                  onChange={(e) => update(item.rowId, { name: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={fieldId(`ic-${item.rowId}`)}>{t.fixedCategory}</Label>
+                <NativeSelect
+                  id={fieldId(`ic-${item.rowId}`)}
+                  value={item.categoryKey}
+                  disabled={item.saved}
+                  onChange={(e) => update(item.rowId, { categoryKey: e.target.value })}
+                >
+                  {fixedCategories.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {catName(c, lang)}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={fieldId(`ie-${item.rowId}`)}>{t.fixedExpected}</Label>
+                <Input
+                  id={fieldId(`ie-${item.rowId}`)}
+                  className="num h-11"
+                  inputMode="decimal"
+                  value={item.expected}
+                  onChange={(e) => update(item.rowId, { expected: e.target.value })}
+                />
+              </div>
+              <div className="col-span-2 flex justify-end sm:col-span-1">
+                {item.saved ? (
+                  <span className="pb-3 text-xs text-muted-foreground">{t.savedItemNote}</span>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-11 text-muted-foreground"
+                    onClick={() => setItems((xs) => xs.filter((x) => x.rowId !== item.rowId))}
+                  >
+                    <Trash2Icon aria-hidden />
+                    <span>{t.removeItem}</span>
+                  </Button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <FieldError id={errId("items")} text={errors.items} />
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 w-full border-dashed sm:w-auto"
+          onClick={() =>
+            setItems((xs) => [...xs, { rowId: nextRowId.current++, name: "", categoryKey: firstKey, expected: "", saved: false }])
+          }
+        >
+          <PlusIcon aria-hidden />
+          {t.addFixedItem}
+        </Button>
+      </section>
+
+      <div className="space-y-3">
+        <FieldError id={errId("form")} text={errors.form} />
+        <Button type="submit" disabled={busy} className="h-12 w-full text-base">
+          {busy ? t.saving : t.saveSetup}
+        </Button>
+      </div>
+    </form>
+  );
+}
