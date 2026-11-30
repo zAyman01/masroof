@@ -257,7 +257,8 @@ describe("goalPlan", () => {
     expect(r.feasible).toBe(false);
     expect(r.extendToMonths).toBeNull();
     expect(r.freeNeeded).toBe(600_000);
-    expect(r.cutFrom).toEqual([{ categoryId: OUT, amount: 600_000 }]);
+    // the cut is capped at what eating out actually costs a month (300,000); freeNeeded is unchanged
+    expect(r.cutFrom).toEqual([{ categoryId: OUT, amount: 300_000 }]);
   });
 
   it("mean surplus rounds half up, also for negatives", () => {
@@ -267,6 +268,25 @@ describe("goalPlan", () => {
     const c = pastCycle("2026-10-05", 0, [[RENT, 3]]);
     const d = pastCycle("2026-09-05", 0, [[RENT, 2]]);
     expect(goalPlan(snap({ today, past: [c, d] }), 1, 0, "2027-04-29").meanSurplus).toBe(-2); // -2.5 -> -2
+  });
+
+  it("each cut is capped at the category mean monthly spend, with no redistribution", () => {
+    // surplus 300,000 a month; 6,000,000 by one month away -> free 5,700,000, far above what OUT/SHOP cost
+    const r = goalPlan(snap({ today, past: past3 }), 6_000_000, 0, "2026-12-29");
+    expect(r.freeNeeded).toBe(5_700_000);
+    expect(r.cutFrom).toEqual([
+      { categoryId: OUT, amount: 300_000 },
+      { categoryId: SHOP, amount: 100_000 },
+    ]);
+  });
+
+  it("the cap uses the mean over the cycles (half up), not the sum", () => {
+    const p = [
+      pastCycle("2026-10-05", 100_000, [[OUT, 101], [RENT, 99_899]]),
+      pastCycle("2026-09-05", 100_000, [[OUT, 100], [RENT, 99_900]]),
+    ]; // surplus 0; OUT mean = 201 / 2 = 100.5 -> 101
+    const r = goalPlan(snap({ today, past: p }), 1_000, 0, "2026-12-29");
+    expect(r.cutFrom).toEqual([{ categoryId: OUT, amount: 101 }]);
   });
 
   it("cutFrom amounts sum exactly to freeNeeded, remainder to the largest", () => {

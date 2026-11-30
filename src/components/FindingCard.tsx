@@ -51,6 +51,15 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
   const [busy, setBusy] = useState(false);
   const [amount, setAmount] = useState(() => (f.accept.suggested ? piastersToEgpText(f.accept.suggested) : ""));
   const [amountError, setAmountError] = useState(false);
+  /** A failed accept, shown inside the open dialog (a toast would sit behind the modal). */
+  const [acceptError, setAcceptError] = useState(false);
+
+  function openAccept() {
+    setAmount(f.accept.suggested ? piastersToEgpText(f.accept.suggested) : "");
+    setAmountError(false);
+    setAcceptError(false);
+    dialogRef.current?.showModal();
+  }
 
   const needsAmount = f.accept.kind !== "bill_review";
   const acceptText =
@@ -64,6 +73,7 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
+    if (action === "accept") setAcceptError(false);
     try {
       const res = await fetch("/api/findings", {
         method: "POST",
@@ -84,7 +94,8 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
       toast.success(t[DONE[action]]);
       router.refresh();
     } catch {
-      toast.error(t.actFailed);
+      if (action === "accept") setAcceptError(true);
+      else toast.error(t.actFailed);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -140,7 +151,7 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
       <EvidenceChips ids={f.evidenceIds} t={t} lang={lang} />
 
       <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-        <Button type="button" className="h-10" disabled={busy} onClick={() => dialogRef.current?.showModal()}>
+        <Button type="button" className="h-10" disabled={busy} onClick={openAccept}>
           <CheckIcon aria-hidden />
           {t.actAccept}
         </Button>
@@ -170,11 +181,23 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
         className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl bg-card p-0 text-foreground shadow-xl ring-1 ring-border backdrop:bg-foreground/30"
       >
         <form onSubmit={confirmAccept} className="space-y-4 p-5">
-          <div className="space-y-1">
-            <h4 id={`${ids}-dlg`} className="text-lg font-semibold">
-              {t.acceptTitle}
-            </h4>
-            <p className="text-sm text-muted-foreground">{f.title}</p>
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <h4 id={`${ids}-dlg`} className="text-lg font-semibold">
+                {t.acceptTitle}
+              </h4>
+              <p className="text-sm text-muted-foreground">{f.title}</p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="-me-2 -mt-1 size-9 shrink-0 text-muted-foreground"
+              onClick={() => dialogRef.current?.close()}
+            >
+              <XIcon aria-hidden />
+              <span className="sr-only">{t.dialogClose}</span>
+            </Button>
           </div>
           <p className="text-sm font-medium">{acceptText}</p>
           {needsAmount && (
@@ -196,6 +219,11 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
                 </p>
               )}
             </div>
+          )}
+          {acceptError && (
+            <p role="alert" className="text-sm font-medium text-destructive">
+              {t.actFailed}
+            </p>
           )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" className="h-11" onClick={() => dialogRef.current?.close()} disabled={busy}>

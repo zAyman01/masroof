@@ -3,7 +3,7 @@ import type { Finding } from "@/domain/finding";
 import { buildHistory, MAX_HISTORY, MAX_TEXT, type ChatMessage } from "./chat";
 import { monthsToTarget, progressPct } from "./goals";
 import { DICTS } from "./i18n";
-import { acceptSpecFor, fill, findingCopy, findingSubject, sharePct, weeklySuggestion } from "./insights";
+import { acceptSpecFor, displayMerchant, fill, findingCopy, findingSubject, sharePct, weeklySuggestion } from "./insights";
 
 const msg = (role: ChatMessage["role"], text: string, failed = false): ChatMessage => ({
   id: `${role}-${text}`,
@@ -128,6 +128,17 @@ describe("insights helpers", () => {
   });
 });
 
+describe("displayMerchant", () => {
+  it("title-cases Latin words and leaves Arabic and digits alone", () => {
+    expect(displayMerchant("shahid")).toBe("Shahid");
+    expect(displayMerchant("home internet")).toBe("Home Internet");
+    expect(displayMerchant("cafe nour 2")).toBe("Cafe Nour 2");
+    expect(displayMerchant("كارفور")).toBe("كارفور");
+    expect(displayMerchant("مخبز el amal")).toBe("مخبز El Amal");
+    expect(displayMerchant("")).toBe("");
+  });
+});
+
 describe("findingCopy", () => {
   const cats = { electricity: { nameAr: "الكهرباء", nameEn: "Electricity" }, eating_out: { nameAr: "الأكل بره", nameEn: "Eating Out" } };
 
@@ -142,7 +153,7 @@ describe("findingCopy", () => {
   it("uses Arabic digits and the Arabic decimal mark in ar", () => {
     const f = finding({ type: "PriceIncrease", key: "PriceIncrease:shahid:2026-10-18", metrics: { previousAmount: 9_900, lastAmount: 12_400, stepPct: 25.3 } });
     const { title, body } = findingCopy(f, cats, DICTS.ar, "ar");
-    expect(title).toBe("سعر shahid زاد");
+    expect(title).toBe("سعر Shahid زاد");
     expect(body).toContain("٢٥٫٣");
     expect(body).toContain("٩٩ ج.م");
     expect(body).not.toMatch(/[0-9]/);

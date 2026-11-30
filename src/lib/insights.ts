@@ -61,6 +61,14 @@ export function acceptSpecFor(
   }
 }
 
+/**
+ * A merchant key for display: Latin words title-cased ("home internet" -> "Home Internet"),
+ * anything else (Arabic, digits) left as it is.
+ */
+export function displayMerchant(merchant: string): string {
+  return merchant.replace(/(^|\s)([a-z])/g, (_all, space: string, c: string) => space + c.toUpperCase());
+}
+
 type CategoryNames = Record<string, { nameAr: string; nameEn: string }>;
 
 /** A small number (percent, count, day) in the language's digits; Arabic uses the Arabic decimal mark. */
@@ -88,7 +96,7 @@ export function findingCopy(f: Finding, categories: CategoryNames, t: Dict, lang
       return both(t.fFixedDriftTitle, t.fFixedDriftBody, { category, earliest: money(m.earliest), latest: money(m.latest), pct: pct(m.risePct) });
     case "PriceIncrease":
       return both(t.fPriceIncreaseTitle, t.fPriceIncreaseBody, {
-        merchant: subject,
+        merchant: displayMerchant(subject),
         previous: money(m.previousAmount),
         latest: money(m.lastAmount),
         pct: pct(m.stepPct),

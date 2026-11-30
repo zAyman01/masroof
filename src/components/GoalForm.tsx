@@ -22,6 +22,11 @@ const EMPTY: Fields = { name: "", target: "", saved: "", deadline: "", monthly: 
 /** Normalized EGP text ("1250.5") for the API, or 0. Call only after validate() passed. */
 const egpOut = (s: string): string | number => (isZero(s) ? 0 : piastersToEgpText(egpTextToPiasters(s) ?? 0));
 
+/** The day after `date` (YYYY-MM-DD): the earliest deadline the API accepts. */
+function nextDay(date: string): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
 /** Client-side checks mirroring /api/goals, so errors show inline before a round trip. */
 function validate(f: Fields, today: string): Errors {
   const e: Errors = {};
@@ -122,7 +127,7 @@ export function GoalForm({ t, today }: { t: Dict; today: string }) {
       <form ref={formRef} noValidate onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">{field("name", t.goalName, { maxLength: 60, placeholder: t.goalNamePlaceholder })}</div>
         {field("target", t.goalTarget, { inputMode: "decimal", className: "num h-11" })}
-        {field("deadline", t.goalDeadline, { type: "date", min: today, className: "num h-11" })}
+        {field("deadline", t.goalDeadline, { type: "date", min: nextDay(today), className: "num h-11" })}
         {field("saved", t.goalSaved, { inputMode: "decimal", className: "num h-11" })}
         {field("monthly", t.goalMonthly, { inputMode: "decimal", className: "num h-11" }, t.goalMonthlyHint)}
         {error && (

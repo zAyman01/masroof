@@ -9,7 +9,7 @@ import { detectRecurring } from "@/domain/recurring";
 import { catName } from "@/lib/category-options";
 import { progressPct } from "@/lib/goals";
 import { localDigits, dict, type Dict, type Lang } from "@/lib/i18n";
-import { acceptSpecFor, fill, findingCopy, weeklySuggestion } from "@/lib/insights";
+import { acceptSpecFor, displayMerchant, fill, findingCopy, weeklySuggestion } from "@/lib/insights";
 import { loadProfile } from "@/lib/profile";
 import { todayCairo } from "@/lib/today";
 import { cn } from "@/lib/utils";
@@ -163,7 +163,7 @@ export default function InsightsPage() {
                   <RepeatIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                   <div className="min-w-0 flex-1">
                     <p dir="auto" className="truncate font-medium">
-                      {r.merchantNorm}
+                      {displayMerchant(r.merchantNorm)}
                     </p>
                     <p className="num text-xs text-muted-foreground">{fill(t.subsCharges, { n: localDigits(r.amounts.length, lang) })}</p>
                   </div>

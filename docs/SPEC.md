@@ -185,7 +185,8 @@ feasible        = required ≤ mean_surplus
 if not feasible:
   extend_to_months = mean_surplus > 0 ? ceil((target − saved) / mean_surplus) : null
   free_needed      = required − mean_surplus, split across the top 2 non-essential
-                     variable categories in proportion to their spend
+                     variable categories in proportion to their spend, each capped at
+                     the category's mean monthly spend (no redistribution)
 ```
 
 With 0 completed cycles, feasibility is `unknown`.

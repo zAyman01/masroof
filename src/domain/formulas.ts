@@ -128,7 +128,7 @@ const surplus = (c: CycleData): Piasters =>
   sum(c.txns.filter((t) => t.type === "income").map((t) => t.amount)) -
   sum(c.txns.filter((t) => t.type === "expense").map((t) => t.amount));
 
-/** Non-essential variable expenses of the given cycles, summed per category. */
+/** Non-essential variable expenses per category: the mean per cycle over the given cycles, rounded half up. */
 function discretionarySpend(cycles: CycleData[]): Map<number, Piasters> {
   const out = new Map<number, Piasters>();
   const all: Txn[] = cycles.flatMap((c) => c.txns);
@@ -137,13 +137,15 @@ function discretionarySpend(cycles: CycleData[]): Map<number, Piasters> {
       out.set(t.categoryId, (out.get(t.categoryId) ?? 0) + t.amount);
     }
   }
+  for (const [id, total] of out) out.set(id, divRoundHalfUp(total, cycles.length));
   return out;
 }
 
 /**
  * Split `total` across the top CUT_CATEGORIES discretionary categories in proportion to their
- * spend. Floors each share, then gives the remainder to the largest, so the parts sum to `total`.
- * Ties on spend go to the lower category id.
+ * mean monthly spend. Floors each share and gives the remainder to the largest, then caps each part at
+ * that category's mean monthly spend (a cut can never exceed what the category costs). The cap is not
+ * redistributed, so the parts can sum to less than `total`. Ties on spend go to the lower category id.
  */
 function splitCuts(total: Piasters, spend: Map<number, Piasters>): GoalPlan["cutFrom"] {
   const top = [...spend.entries()]
@@ -154,7 +156,10 @@ function splitCuts(total: Piasters, spend: Map<number, Piasters>): GoalPlan["cut
   if (total <= 0 || spendSum <= 0) return [];
   const parts = top.map(([categoryId, v]) => ({ categoryId, amount: Math.floor((total * v) / spendSum) }));
   parts[0].amount += total - sum(parts.map((p) => p.amount));
-  return parts.filter((p) => p.amount > 0);
+  const mean = new Map(top);
+  return parts
+    .map((p) => ({ categoryId: p.categoryId, amount: Math.min(p.amount, mean.get(p.categoryId) ?? 0) }))
+    .filter((p) => p.amount > 0);
 }
 
 /**

@@ -183,13 +183,16 @@ export function ChatThread({
             </li>
           ),
         )}
+      </ol>
+      {/* Outside the aria-live list, so the status is announced once and not as a list addition. */}
+      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden">
         {pending && (
-          <li role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <>
             <Loader2Icon className="size-4 animate-spin" aria-hidden />
             {t.chatThinking}
-          </li>
+          </>
         )}
-      </ol>
+      </p>
       <div ref={endRef} />
 
       <form
