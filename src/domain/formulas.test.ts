@@ -289,7 +289,7 @@ describe("goalPlan", () => {
     expect(r.cutFrom).toEqual([{ categoryId: OUT, amount: 101 }]);
   });
 
-  it("cutFrom amounts sum exactly to freeNeeded, remainder to the largest", () => {
+  it("cutFrom amounts sum exactly to freeNeeded, remainder to the largest (when under the caps)", () => {
     const p = [pastCycle("2026-10-05", 1_000_000, [[OUT, 200_000], [SHOP, 100_000], [RENT, 700_000]])]; // surplus 0
     const r = goalPlan(snap({ today, past: p }), 100, 0, "2026-12-29"); // 1 month: required 100, free 100
     expect(r.freeNeeded).toBe(100);
