@@ -1,7 +1,7 @@
 import { CONFIG, type Config } from "./config";
 import type { LedgerSnapshot } from "./snapshot";
 
-/** All Pattern Coach detector names (SPEC §9). Only the core three are registered so far. */
+/** All Pattern Coach detector names (SPEC §9). */
 export type DetectorType =
   | "FixedDrift"
   | "PriceIncrease"
@@ -24,6 +24,9 @@ export type Finding = {
   /** `review` for essential/fixed categories, never `reduce`. */
   card: "reduce" | "review";
 };
+
+/** Max evidence ids carried on one finding. */
+export const MAX_EVIDENCE = 50;
 
 export type Detector = (s: LedgerSnapshot, cfg: Config) => Finding[];
 

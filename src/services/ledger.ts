@@ -1,12 +1,10 @@
 import { getCategories } from "../db/categories";
 import type { Db } from "../db/client";
 import { ensureSalary, getUser, listFixedItems, listGoals, listTxns } from "../db/repo";
+import { CONFIG } from "../domain/config";
 import { completedCycles, cycleFor } from "../domain/cycle";
 import type { CycleData, LedgerSnapshot } from "../domain/snapshot";
 import type { Cycle } from "../domain/types";
-
-/** Completed cycles included in a snapshot. */
-const PAST_CYCLES = 6;
 
 /**
  * Build the user's ledger snapshot at `today`. Idempotently adds the current cycle's
@@ -18,7 +16,7 @@ export function buildSnapshot(db: Db, userId: number, today: string): LedgerSnap
   const cycle = cycleFor(today, user.payDay);
   ensureSalary(db, userId, cycle);
   const load = (c: Cycle): CycleData => ({ cycle: c, txns: listTxns(db, userId, c.start, c.end) });
-  const past = completedCycles(today, user.payDay, PAST_CYCLES).map(load);
+  const past = completedCycles(today, user.payDay, CONFIG.lookbackCycles).map(load);
   // Drop empty cycles older than the user's oldest real history; empty cycles in between stay.
   const oldest = past.findLastIndex((c) => c.txns.length > 0);
   return {

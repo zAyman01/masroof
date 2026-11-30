@@ -59,8 +59,17 @@ export const CONFIG = {
   lowConfidence: 0.7,
   /** Same amount and category within this many minutes flags a possible duplicate. */
   duplicateWindowMin: 10,
-  /** Purchases at or under this many piasters count as small (50 EGP). */
+  /** Purchases strictly under this many piasters count as small (50 EGP). */
   smallPurchaseMax: 5_000,
+  /** Completed cycles included in a ledger snapshot. */
+  lookbackCycles: 6,
+  ranking: {
+    /** Score weight by confidence. */
+    highWeight: 1,
+    mediumWeight: 0.6,
+    /** Score is multiplied by this once per "not helpful" vote on the finding type. */
+    notHelpfulDecay: 0.5,
+  },
   /** Cycles a dismissed finding stays hidden. */
   dismissCycles: 2,
   /** Cycles a snoozed finding stays hidden. */

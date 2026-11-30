@@ -66,15 +66,16 @@ function perDay(available: Piasters, days: number): Piasters {
  *    already applies nature_override, so a 'fixed' txn in a variable category counts toward
  *    that category's fixed actual and a 'variable' txn in a fixed category does not.
  * Income txns never count (the salary category has nature 'fixed' but is income).
+ * `txns` defaults to the current cycle; pass a completed cycle's txns to get that cycle's fixed total.
  */
-function fixedTotal(s: LedgerSnapshot): Piasters {
+export function fixedTotal(s: LedgerSnapshot, txns: Txn[] = s.current.txns): Piasters {
   const expected = new Map<number, Piasters>();
   for (const f of s.fixedItems) {
     if (s.categories[f.categoryId]?.nature !== "fixed") continue;
     expected.set(f.categoryId, (expected.get(f.categoryId) ?? 0) + f.expected);
   }
   const actual = new Map<number, Piasters>();
-  for (const t of s.current.txns) {
+  for (const t of txns) {
     if (t.type === "expense" && t.nature === "fixed") {
       actual.set(t.categoryId, (actual.get(t.categoryId) ?? 0) + t.amount);
     }

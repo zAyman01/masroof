@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  advanceCycle,
   completedCycles,
   cycleFor,
   daysElapsed,
@@ -121,5 +122,22 @@ describe("monthsBetween", () => {
   });
   it("end-of-month counts as full month", () => {
     expect(monthsBetween("2026-01-31", "2026-02-28")).toBe(1);
+  });
+});
+
+describe("advanceCycle", () => {
+  it("n = 0 returns the same cycle", () => {
+    const c = cycleFor("2026-11-29", 25);
+    expect(advanceCycle(c, 25, 0)).toEqual(c);
+  });
+  it("moves forward n cycles, never skipping or overlapping", () => {
+    const c = cycleFor("2026-11-29", 25);
+    expect(advanceCycle(c, 25, 1)).toEqual(cycleFor("2026-12-25", 25));
+    expect(advanceCycle(c, 25, 2).start).toBe("2027-01-25");
+  });
+  it("clamps pay day 31 in short months", () => {
+    const c = cycleFor("2026-01-31", 31);
+    expect(advanceCycle(c, 31, 1).start).toBe("2026-02-28");
+    expect(advanceCycle(c, 31, 2).start).toBe("2026-03-31");
   });
 });

@@ -98,6 +98,13 @@ export function completedCycles(today: string, payDay: number, n: number): Cycle
   return out;
 }
 
+/** The cycle `n` cycles after `c` (n >= 0; 0 returns `c`). */
+export function advanceCycle(c: Cycle, payDay: number, n: number): Cycle {
+  let cursor = c;
+  for (let i = 0; i < n; i++) cursor = cycleFor(fromDayNumber(toDayNumber(cursor.end) + 1), payDay);
+  return cursor;
+}
+
 /**
  * Whole calendar months from `from` to `to`, minimum 1. A month counts once
  * `to`'s day-of-month reaches `from`'s (clamped to the target month's length).

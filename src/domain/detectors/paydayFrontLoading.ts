@@ -1,12 +1,10 @@
 import type { Config } from "../config";
-import { confidenceFor, type Detector, type Finding } from "../finding";
+import { confidenceFor, MAX_EVIDENCE, type Detector, type Finding } from "../finding";
 import type { LedgerSnapshot } from "../snapshot";
 
 const MS_PER_DAY = 86_400_000;
 /** Float guard for exact-boundary comparisons. */
 const EPS = 1e-9;
-/** Max evidence ids on one finding. */
-const MAX_EVIDENCE = 50;
 
 const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / MS_PER_DAY);
 

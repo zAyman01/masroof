@@ -22,6 +22,8 @@ describe("CONFIG (SPEC §9 values)", () => {
     expect(CONFIG.smallPurchaseMax).toBe(5000);
     expect(CONFIG.dismissCycles).toBe(2);
     expect(CONFIG.snoozeCycles).toBe(1);
+    expect(CONFIG.lookbackCycles).toBe(6);
+    expect(CONFIG.ranking).toEqual({ highWeight: 1, mediumWeight: 0.6, notHelpfulDecay: 0.5 });
   });
   it("is assignable to the widened Config type", () => {
     const cfg: Config = CONFIG;

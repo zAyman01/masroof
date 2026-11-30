@@ -1,0 +1,190 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { getCategories } from "../src/db/categories";
+import { getDb, migrate, type Db } from "../src/db/client";
+import { generateControl, generateKarim, loadLedger } from "../src/db/seed-data";
+import { createUser, getFeedback, getFindingStates, listTargets, setFindingState } from "../src/db/repo";
+import type { Finding } from "../src/domain/finding";
+import { applyFindingAction, FindingNotFoundError, getFindings, hiddenSeries, seriesOf } from "../src/services/coach";
+import { buildSnapshot } from "../src/services/ledger";
+
+const TODAY = "2026-11-29"; // Karim: payDay 18, current cycle 2026-11-18..2026-12-17, 12 days elapsed
+const CYCLE_START = "2026-11-18";
+
+let db: Db;
+let userId: number;
+
+function load(gen: typeof generateKarim, today = TODAY) {
+  db = getDb(":memory:");
+  migrate(db);
+  userId = loadLedger(db, gen(today));
+}
+
+const types = (fs: Finding[]) => fs.map((f) => f.type);
+const keyOf = (type: string) => getFindings(db, userId, TODAY).findings.find((f) => f.type === type)!.key;
+
+describe("getFindings", () => {
+  beforeEach(() => load(generateKarim));
+
+  it("Karim: all 7 findings, ranked by impact x confidence; impact-less last in detector order", () => {
+    const r = getFindings(db, userId, TODAY);
+    expect(r.suppressed).toBe(false);
+    expect(types(r.findings)).toEqual([
+      "SmallPurchaseCluster", // 108_200
+      "CommitmentRatio", // 48_500
+      "CategoryTrend", // 45_000
+      "FixedDrift", // 24_000
+      "PriceIncrease", // 2_500
+      "PaydayFrontLoading", // null
+      "BurnRate", // null
+    ]);
+    expect(r.targets).toEqual([]);
+  });
+
+  it("not_helpful votes decay a type's rank", () => {
+    applyFindingAction(db, userId, TODAY, { key: keyOf("SmallPurchaseCluster"), action: "not_helpful" });
+    expect(types(getFindings(db, userId, TODAY).findings).slice(0, 2)).toEqual(["SmallPurchaseCluster", "CommitmentRatio"]); // 54_100
+    applyFindingAction(db, userId, TODAY, { key: keyOf("SmallPurchaseCluster"), action: "not_helpful" });
+    expect(types(getFindings(db, userId, TODAY).findings).slice(0, 3)).toEqual([
+      "CommitmentRatio",
+      "CategoryTrend",
+      "SmallPurchaseCluster", // 27_050
+    ]);
+    expect(getFeedback(db, userId)).toEqual({ SmallPurchaseCluster: 2 });
+  });
+
+  it("control: no findings and not suppressed", () => {
+    load(generateControl);
+    expect(getFindings(db, userId, TODAY)).toEqual({ suppressed: false, findings: [], targets: [] });
+  });
+
+  it("a brand-new user: suppressed, nothing else, no crash", () => {
+    db = getDb(":memory:");
+    migrate(db);
+    userId = createUser(db, { name: "Mona", language: "ar", salary: 1_000_000, payDay: 25 });
+    expect(getFindings(db, userId, TODAY)).toEqual({ suppressed: true, findings: [], targets: [] });
+  });
+});
+
+describe("dismiss and snooze", () => {
+  beforeEach(() => load(generateKarim));
+
+  it("dismiss hides the finding and stores until_cycle = current start advanced 2 cycles", () => {
+    const key = keyOf("FixedDrift");
+    const r = applyFindingAction(db, userId, TODAY, { key, action: "dismiss" });
+    expect(types(r.findings)).not.toContain("FixedDrift");
+    expect(types(r.findings)).toHaveLength(6);
+    expect(getFindingStates(db, userId)).toEqual([{ findingKey: key, status: "dismissed", untilCycle: "2027-01-18" }]);
+  });
+
+  it("snooze hides the finding and stores until_cycle = current start advanced 1 cycle", () => {
+    const key = keyOf("CategoryTrend");
+    const r = applyFindingAction(db, userId, TODAY, { key, action: "snooze" });
+    expect(types(r.findings)).not.toContain("CategoryTrend");
+    expect(getFindingStates(db, userId)).toEqual([{ findingKey: key, status: "snoozed", untilCycle: "2026-12-18" }]);
+  });
+
+  it("a hidden finding reappears once the current cycle start reaches until_cycle", () => {
+    const key = keyOf("FixedDrift");
+    setFindingState(db, userId, { findingKey: key, status: "dismissed", untilCycle: "2026-12-18" });
+    expect(types(getFindings(db, userId, TODAY).findings)).not.toContain("FixedDrift");
+    setFindingState(db, userId, { findingKey: key, status: "dismissed", untilCycle: CYCLE_START });
+    expect(types(getFindings(db, userId, TODAY).findings)).toContain("FixedDrift");
+  });
+
+  it("acting on a hidden or unknown key is not found", () => {
+    const key = keyOf("FixedDrift");
+    applyFindingAction(db, userId, TODAY, { key, action: "dismiss" });
+    expect(() => applyFindingAction(db, userId, TODAY, { key, action: "dismiss" })).toThrow(FindingNotFoundError);
+    expect(() => applyFindingAction(db, userId, TODAY, { key: "FixedDrift:nope:2026-01-01", action: "snooze" })).toThrow(
+      FindingNotFoundError,
+    );
+  });
+});
+
+describe("hiddenSeries (pure)", () => {
+  it("series id drops the trailing cycle start", () => {
+    expect(seriesOf("PriceIncrease:shahid:2026-10-18")).toBe("PriceIncrease:shahid");
+    expect(seriesOf("PriceIncrease:odd:name:2026-10-18")).toBe("PriceIncrease:odd:name");
+  });
+  it("a state hides later cycles' keys of the same series, only until its until_cycle", () => {
+    const states = [
+      { findingKey: "FixedDrift:electricity:2026-10-18", status: "dismissed" as const, untilCycle: "2027-01-18" },
+      { findingKey: "BurnRate:pace:2026-11-18", status: "snoozed" as const, untilCycle: "2026-12-18" },
+      { findingKey: "PriceIncrease:shahid:2026-10-18", status: "accepted" as const, untilCycle: null },
+    ];
+    expect([...hiddenSeries(states, "2026-11-18")].sort()).toEqual([
+      "BurnRate:pace",
+      "FixedDrift:electricity",
+      "PriceIncrease:shahid",
+    ]);
+    expect([...hiddenSeries(states, "2026-12-18")].sort()).toEqual(["FixedDrift:electricity", "PriceIncrease:shahid"]);
+    expect([...hiddenSeries(states, "2027-01-18")].sort()).toEqual(["PriceIncrease:shahid"]);
+  });
+});
+
+describe("accept", () => {
+  const cat = (key: string) => getCategories(db).find((c) => c.key === key)!.id;
+  beforeEach(() => load(generateKarim));
+
+  it("writes the target and accepted state, hides the finding, reports the target", () => {
+    const key = keyOf("CategoryTrend");
+    const categoryId = cat("eating_out");
+    const r = applyFindingAction(db, userId, TODAY, {
+      key,
+      action: "accept",
+      target: { kind: "category_cap", categoryId, amount: 90_000 },
+    });
+    expect(types(r.findings)).not.toContain("CategoryTrend");
+    expect(listTargets(db, userId)).toEqual([
+      { id: expect.any(Number), findingKey: key, kind: "category_cap", categoryId, amount: 90_000, fromCycle: CYCLE_START },
+    ]);
+    expect(getFindingStates(db, userId)).toEqual([{ findingKey: key, status: "accepted", untilCycle: null }]);
+    const s = buildSnapshot(db, userId, TODAY);
+    const spent = s.current.txns.filter((t) => t.type === "expense" && t.categoryId === categoryId).reduce((a, t) => a + t.amount, 0);
+    expect(r.targets).toHaveLength(1);
+    expect(r.targets[0].progress).toEqual({ spent, limit: 90_000, basis: "cycle" });
+  });
+
+  it("weekly allowance progress is the variable pace per week", () => {
+    const r = applyFindingAction(db, userId, TODAY, {
+      key: keyOf("BurnRate"),
+      action: "accept",
+      target: { kind: "weekly_allowance", amount: 100_000 },
+    });
+    // Karim's current cycle: 600_000 variable over 12 days -> 350_000 per week
+    expect(r.targets[0].progress).toEqual({ spent: 350_000, limit: 100_000, basis: "week" });
+  });
+
+  it("bill_review and goal_boost have no progress", () => {
+    const a = applyFindingAction(db, userId, TODAY, { key: keyOf("FixedDrift"), action: "accept", target: { kind: "bill_review" } });
+    expect(a.targets[0].progress).toBeNull();
+    const b = applyFindingAction(db, userId, TODAY, {
+      key: keyOf("CommitmentRatio"),
+      action: "accept",
+      target: { kind: "goal_boost", amount: 50_000 },
+    });
+    expect(b.targets.map((t) => t.progress)).toEqual([null, null]);
+  });
+
+  it("an accepted series stays hidden in the next cycle while its target keeps reporting", () => {
+    const key = keyOf("FixedDrift");
+    applyFindingAction(db, userId, TODAY, { key, action: "accept", target: { kind: "bill_review" } });
+    const states = getFindingStates(db, userId);
+    expect(hiddenSeries(states, "2027-05-18").has(seriesOf(key))).toBe(true);
+  });
+
+  it("is atomic: a failing target insert leaves no accepted state", () => {
+    const key = keyOf("CategoryTrend");
+    expect(() =>
+      applyFindingAction(db, userId, TODAY, { key, action: "accept", target: { kind: "category_cap", categoryId: 9999, amount: 1 } }),
+    ).toThrow();
+    expect(getFindingStates(db, userId)).toEqual([]);
+    expect(listTargets(db, userId)).toEqual([]);
+    expect(types(getFindings(db, userId, TODAY).findings)).toContain("CategoryTrend");
+  });
+
+  it("accept without a target is rejected", () => {
+    expect(() => applyFindingAction(db, userId, TODAY, { key: keyOf("FixedDrift"), action: "accept" })).toThrow();
+    expect(getFindingStates(db, userId)).toEqual([]);
+  });
+});
