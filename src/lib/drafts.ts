@@ -50,6 +50,37 @@ export function flagField(flag: Flag): "amount" | "date" | "entry" {
   return "entry";
 }
 
+const DATE_RANGE_DAYS = 60;
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function dayNumber(date: string): number | undefined {
+  const m = DATE_RE.exec(date);
+  if (!m) return undefined;
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const back = new Date(ms);
+  if (back.getUTCDate() !== Number(m[3]) || back.getUTCMonth() !== Number(m[2]) - 1) return undefined;
+  return Math.floor(ms / 86_400_000);
+}
+
+/** Same rule as the parser: a real date between today - 60 days and today, inclusive. */
+export function dateInRange(date: string, today: string): boolean {
+  const d = dayNumber(date);
+  const t = dayNumber(today);
+  return d !== undefined && t !== undefined && d <= t && d >= t - DATE_RANGE_DAYS;
+}
+
+/**
+ * Flags to show for a draft being edited. `amount_invalid` and `date_out_of_range` are
+ * recomputed from the current values; the parser's entry-level flags are kept as given.
+ */
+export function liveFlags(d: Draft, amountOk: boolean, today: string): Flag[] {
+  const out: Flag[] = [];
+  if (!amountOk) out.push("amount_invalid");
+  if (!dateInRange(d.date, today)) out.push("date_out_of_range");
+  for (const f of d.flags) if (flagField(f) === "entry" && !out.includes(f)) out.push(f);
+  return out;
+}
+
 /** /api/parse error status -> what the UI does: a message key, or go to setup. */
 export function parseErrorAction(status: number): { kind: "setup" } | { kind: "message"; key: DictKey } {
   switch (status) {

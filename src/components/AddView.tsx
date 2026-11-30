@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2Icon } from "lucide-react";
 import type { Draft } from "@/ai/postprocess";
@@ -37,18 +37,23 @@ export function AddView({
   const [tab, setTab] = useState<Tab>("voice");
   const [text, setText] = useState("");
   const [processing, setProcessing] = useState(false);
+  // Synchronous guard: a second submit in the same frame still sees processing === false.
+  const parsingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<Review | null>(null);
+  const firstOf = (kind: FormFields["type"]) => categories.find((c) => c.kind === kind)?.key ?? "";
   const [form, setForm] = useState<FormFields>({
     amount: "",
     type: "expense",
-    categoryKey: "groceries",
+    categoryKey: firstOf("expense"),
     date: today,
     note: "",
   });
   const [formError, setFormError] = useState<string | null>(null);
 
   async function parse(body: FormData | { text: string }, source: EntrySource) {
+    if (parsingRef.current) return;
+    parsingRef.current = true;
     setProcessing(true);
     setError(null);
     try {
@@ -78,6 +83,7 @@ export function AddView({
     } catch {
       setError(t.errNetwork);
     } finally {
+      parsingRef.current = false;
       setProcessing(false);
     }
   }
@@ -98,7 +104,7 @@ export function AddView({
 
   function submitText(e: React.FormEvent) {
     e.preventDefault();
-    if (!text.trim() || processing) return;
+    if (!text.trim() || parsingRef.current) return;
     void parse({ text: text.trim() }, "text");
   }
 
@@ -194,7 +200,7 @@ export function AddView({
                 value={form.type}
                 onChange={(e) => {
                   const type = e.target.value as FormFields["type"];
-                  setForm({ ...form, type, categoryKey: type === "income" ? "salary" : "groceries" });
+                  setForm({ ...form, type, categoryKey: firstOf(type) });
                 }}
               >
                 <option value="expense">{t.typeExpense}</option>

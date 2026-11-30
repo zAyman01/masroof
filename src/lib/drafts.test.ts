@@ -3,6 +3,8 @@ import type { Draft } from "@/ai/postprocess";
 import {
   buildEntriesPayload,
   computeCorrected,
+  dateInRange,
+  liveFlags,
   egpTextToPiasters,
   flagField,
   flagReasonKey,
@@ -134,5 +136,32 @@ describe("formToDraft", () => {
   });
   it("returns null for an invalid amount", () => {
     expect(formToDraft({ amount: "", type: "expense", categoryKey: "other", date: "2026-11-30", note: "" })).toBeNull();
+  });
+});
+
+describe("dateInRange", () => {
+  it("accepts today back to 60 days, rejects future, older and invalid dates", () => {
+    expect(dateInRange("2026-11-30", "2026-11-30")).toBe(true);
+    expect(dateInRange("2026-10-01", "2026-11-30")).toBe(true);
+    expect(dateInRange("2026-09-30", "2026-11-30")).toBe(false);
+    expect(dateInRange("2026-12-01", "2026-11-30")).toBe(false);
+    expect(dateInRange("2026-02-30", "2026-03-01")).toBe(false);
+    expect(dateInRange("", "2026-11-30")).toBe(false);
+  });
+});
+
+describe("liveFlags", () => {
+  const today = "2026-11-30";
+  it("recomputes field flags from current values and keeps entry flags", () => {
+    const d = draft({ flags: ["amount_invalid", "date_out_of_range", "low_confidence"], date: "2026-11-29" });
+    expect(liveFlags(d, true, today)).toEqual(["low_confidence"]);
+    expect(liveFlags({ ...d, date: "2027-01-01" }, false, today)).toEqual([
+      "amount_invalid",
+      "date_out_of_range",
+      "low_confidence",
+    ]);
+  });
+  it("flags a date edited out of range even if the parser did not", () => {
+    expect(liveFlags(draft({ date: "2026-01-01" }), true, today)).toEqual(["date_out_of_range"]);
   });
 });

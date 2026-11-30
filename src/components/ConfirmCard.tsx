@@ -15,6 +15,7 @@ import {
   egpTextToPiasters,
   flagField,
   flagReasonKey,
+  liveFlags,
   piastersToEgpText,
   type EntrySource,
 } from "@/lib/drafts";
@@ -59,8 +60,6 @@ export function ConfirmCard({
   const [error, setError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
 
-  const original = new Map(drafts.map((d) => [d.draftId, d]));
-
   function patch(draftId: string, p: Partial<Draft>, amountText?: string) {
     setRows((rs) =>
       rs.map((r) =>
@@ -73,7 +72,9 @@ export function ConfirmCard({
 
   function changeType(row: Row, type: Draft["type"]) {
     const ok = categories.some((c) => c.key === row.draft.categoryKey && c.kind === type);
-    const fallback = categories.find((c) => c.kind === type && (type === "income" ? c.key === "salary" : c.key === "other"));
+    const fallback =
+      categories.find((c) => c.kind === type && (type === "income" ? c.key === "salary" : c.key === "other")) ??
+      categories.find((c) => c.kind === type);
     patch(row.draft.draftId, { type, categoryKey: ok ? row.draft.categoryKey : (fallback?.key ?? row.draft.categoryKey) });
   }
 
@@ -126,14 +127,10 @@ export function ConfirmCard({
       <ol className="space-y-4">
         {rows.map((row, i) => {
           const d = row.draft;
-          const orig = original.get(d.draftId);
           const amountOk = egpTextToPiasters(row.amountText) !== null;
-          // A flag stays visible until the user has fixed what it is about.
-          const flags = d.flags.filter((f) => {
-            if (f === "amount_invalid") return !amountOk;
-            if (f === "date_out_of_range") return d.date === orig?.date;
-            return true;
-          });
+          // Field flags follow the current values (re-checked on every edit, same rules as the
+          // server); entry-level flags from the parser stay for the life of the card.
+          const flags = liveFlags(d, amountOk, today);
           const entryFlagged = flags.some((f) => flagField(f) === "entry");
           const amountFlagged = flags.includes("amount_invalid") || (showErrors && !amountOk);
           const dateFlagged = flags.includes("date_out_of_range");

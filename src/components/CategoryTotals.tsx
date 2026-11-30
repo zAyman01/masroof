@@ -1,6 +1,6 @@
 import { formatMoney } from "@/domain/money";
 import { catName } from "@/lib/category-options";
-import type { CategoryTotal } from "@/lib/dashboard";
+import type { CategoryTotal } from "@/domain/aggregates";
 import type { Dict, Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +17,7 @@ export function CategoryTotals({ totals, t, lang }: { totals: CategoryTotal[]; t
       ) : (
         <ul className="space-y-3">
           {totals.map((c) => (
-            <li key={c.key} className="space-y-1.5">
+            <li key={`${c.key}:${c.nature}`} className="space-y-1.5">
               <div className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="flex items-center gap-2">
                   <span aria-hidden className={cn("size-2 rounded-full", c.nature === "fixed" ? "bg-fixed" : "bg-variable")} />

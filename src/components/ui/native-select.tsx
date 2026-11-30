@@ -1,6 +1,6 @@
 import * as React from "react";
 import { ChevronDownIcon } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 /** A styled native <select>: accessible and touch-friendly on phones. */
 function NativeSelect({ className, children, ...props }: React.ComponentProps<"select">) {

@@ -19,6 +19,7 @@ type SpeechRecognitionLike = {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort: () => void;
 };
 type SpeechCtor = new () => SpeechRecognitionLike;
 
@@ -52,6 +53,7 @@ export function Recorder({
 }) {
   const [mode, setMode] = useState<Mode>("checking");
   const [recording, setRecording] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [listening, setListening] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
@@ -59,16 +61,41 @@ export function Recorder({
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
+  /** True while getUserMedia is pending: a second tap must not open a second stream. */
+  const startingRef = useRef(false);
+  /** Set on unmount: nothing may submit or touch state afterwards. */
+  const cancelledRef = useRef(false);
 
   useEffect(() => {
+    cancelledRef.current = false;
     // Feature detection must run in the browser, after hydration.
     const canRecord = typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
     const next: Mode = canRecord ? "record" : speechCtor() ? "speech" : "none";
-    queueMicrotask(() => setMode(next));
+    queueMicrotask(() => {
+      if (!cancelledRef.current) setMode(next);
+    });
     return () => {
+      // Unmount (e.g. tab switch): discard the recording instead of submitting it.
+      cancelledRef.current = true;
       if (timerRef.current) window.clearInterval(timerRef.current);
+      timerRef.current = null;
+      const rec = recorderRef.current;
+      if (rec) {
+        rec.onstop = null;
+        rec.ondataavailable = null;
+        if (rec.state !== "inactive") rec.stop();
+      }
+      recorderRef.current = null;
       streamRef.current?.getTracks().forEach((tr) => tr.stop());
-      speechRef.current?.stop();
+      streamRef.current = null;
+      const sr = speechRef.current;
+      if (sr) {
+        sr.onresult = null;
+        sr.onerror = null;
+        sr.onend = null;
+        sr.abort();
+      }
+      speechRef.current = null;
     };
   }, []);
 
@@ -78,16 +105,28 @@ export function Recorder({
   }
 
   async function start() {
+    if (startingRef.current || recorderRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
     setMessage(null);
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
+      startingRef.current = false;
+      if (cancelledRef.current) return;
+      setStarting(false);
       const denied = e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");
       setMessage(denied ? t.micDenied : t.micUnavailable);
       if (!denied && speechCtor()) setMode("speech");
       return;
     }
+    startingRef.current = false;
+    if (cancelledRef.current) {
+      stream.getTracks().forEach((tr) => tr.stop());
+      return;
+    }
+    setStarting(false);
     streamRef.current = stream;
     const mime = pickMime();
     const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
@@ -109,6 +148,7 @@ export function Recorder({
       stream.getTracks().forEach((tr) => tr.stop());
       streamRef.current = null;
       recorderRef.current = null;
+      if (cancelledRef.current) return;
       setRecording(false);
       if (tooLarge) {
         setMessage(t.audioTooLarge);
@@ -136,6 +176,7 @@ export function Recorder({
   }
 
   function listen() {
+    if (speechRef.current) return;
     const Ctor = speechCtor();
     if (!Ctor) {
       setMode("none");
@@ -154,7 +195,10 @@ export function Recorder({
       if (text) onTranscript(text);
     };
     r.onerror = (e) => setMessage(e.error === "not-allowed" ? t.micDenied : t.speechUnavailable);
-    r.onend = () => setListening(false);
+    r.onend = () => {
+      speechRef.current = null;
+      setListening(false);
+    };
     speechRef.current = r;
     setListening(true);
     r.start();
@@ -171,7 +215,7 @@ export function Recorder({
           <button
             type="button"
             onClick={recording ? stop : start}
-            disabled={disabled}
+            disabled={disabled || starting}
             aria-pressed={recording}
             className={cn(
               "relative grid size-28 place-items-center rounded-full text-primary-foreground shadow-[0_10px_30px_-12px_var(--primary)] outline-none transition-transform focus-visible:ring-4 focus-visible:ring-ring/40 active:scale-95 disabled:opacity-50",

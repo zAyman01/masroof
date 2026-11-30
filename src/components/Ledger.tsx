@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
@@ -15,14 +15,19 @@ import { cn } from "@/lib/utils";
 export function Ledger({ rows, t, lang }: { rows: LedgerRow[]; t: Dict; lang: Lang }) {
   const router = useRouter();
   const [pending, setPending] = useState<Set<number>>(new Set());
+  // Synchronous guard against a double tap before `pending` re-renders.
+  const busyRef = useRef(new Set<number>());
 
-  const setBusy = (id: number, busy: boolean) =>
+  const setBusy = (id: number, busy: boolean) => {
+    if (busy) busyRef.current.add(id);
+    else busyRef.current.delete(id);
     setPending((p) => {
       const next = new Set(p);
       if (busy) next.add(id);
       else next.delete(id);
       return next;
     });
+  };
 
   async function restore(id: number) {
     try {
@@ -40,6 +45,7 @@ export function Ledger({ rows, t, lang }: { rows: LedgerRow[]; t: Dict; lang: La
   }
 
   async function remove(id: number) {
+    if (busyRef.current.has(id)) return;
     setBusy(id, true);
     try {
       const res = await fetch(`/api/entries/${id}`, { method: "DELETE" });

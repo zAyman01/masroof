@@ -1,6 +1,6 @@
 import { formatMoney } from "@/domain/money";
 import type { Piasters } from "@/domain/types";
-import { sharePercent } from "@/lib/dashboard";
+import { sharePercent } from "@/domain/aggregates";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 
 /** Fixed vs variable spending of the current cycle, as one split bar. */
