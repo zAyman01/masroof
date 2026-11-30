@@ -13,15 +13,18 @@ export function normalizeDigits(s: string): string {
 
 const MERCHANT_MAX = 60;
 
-/** trim, lowercase, collapse whitespace, unify Arabic letter variants, cap at 60 chars. */
-export function normalizeMerchant(s: string): string {
+/** lowercase, collapse whitespace, trim, unify Arabic letter variants. No length cap. */
+export function foldText(s: string): string {
   return s
     .toLowerCase()
     .replace(/\s+/g, " ")
     .trim()
     .replace(/[أإآ]/g, "ا")
     .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .slice(0, MERCHANT_MAX)
-    .trimEnd();
+    .replace(/ى/g, "ي");
+}
+
+/** trim, lowercase, collapse whitespace, unify Arabic letter variants, cap at 60 chars. */
+export function normalizeMerchant(s: string): string {
+  return foldText(s).slice(0, MERCHANT_MAX).trimEnd();
 }
