@@ -14,6 +14,22 @@ describe("validateAnswer", () => {
   it("rejects raw Arabic-Indic digits", () => {
     expect(validateAnswer("You can spend ٦٠٠ today", {}).ok).toBe(false);
   });
+  it("rejects Persian and full-width digits", () => {
+    expect(validateAnswer("You can spend ۶۰۰ today", {}).ok).toBe(false);
+    expect(validateAnswer("You can spend ６００ today", {}).ok).toBe(false);
+  });
+  it("rejects malformed placeholder braces", () => {
+    expect(validateAnswer("{{t1.x}", { t1: { x: 1 } }).ok).toBe(false);
+    expect(validateAnswer("{t1.x}}", { t1: { x: 1 } }).ok).toBe(false);
+  });
+  it("rejects nested placeholders", () => {
+    expect(validateAnswer("{{t1.{{t1.x}}}}", { t1: { x: 1 } }).ok).toBe(false);
+  });
+  it("rejects __proto__ paths", () => {
+    expect(validateAnswer("{{t1.__proto__}}", { t1: {} }).ok).toBe(false);
+    expect(validateAnswer("{{t1.__proto__.x}}", { t1: {} }).ok).toBe(false);
+    expect(validateAnswer("{{__proto__.x}}", { t1: {} }).ok).toBe(false);
+  });
   it("rejects unknown tool id", () => {
     expect(validateAnswer("{{t9.x}}", { t1: {} }).ok).toBe(false);
   });
@@ -112,7 +128,7 @@ describe("fallbackAnswer", () => {
       it(`${tool}/${locale}: grounded by construction`, () => {
         for (const result of cases) {
           const tpl = fallbackTemplate(tool, result, locale);
-          expect(tpl.replace(/\{\{[^}]*\}\}/g, "")).not.toMatch(/[0-9٠-٩]/);
+          expect(tpl.replace(/\{\{[^}]*\}\}/g, "")).not.toMatch(/\p{Nd}/u);
           expect(validateAnswer(tpl, { t1: result })).toEqual({ ok: true });
           expect(tpl).not.toMatch(FORBIDDEN);
           const out = fallbackAnswer(tool, result, locale);
@@ -131,7 +147,7 @@ describe("fallbackAnswer", () => {
     expect(fallbackAnswer("nope", { x: 1 }, "en")).toBe("Here are the results.");
     const ar = fallbackAnswer("nope", { x: 1 }, "ar");
     expect(ar.length).toBeGreaterThan(0);
-    expect(ar).not.toMatch(/[0-9٠-٩]/);
+    expect(ar).not.toMatch(/\p{Nd}/u);
   });
 
   it("falls back to generic text when result lacks expected fields", () => {

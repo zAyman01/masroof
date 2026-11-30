@@ -30,7 +30,9 @@ export const MONEY_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 const PLACEHOLDER_RE = /\{\{(t\d+)\.([a-zA-Z_.]+)\}\}/g;
-const DIGIT_RE = /[0-9٠-٩]/;
+/** Any Unicode decimal digit: Latin, Arabic-Indic, Persian, full-width, etc. */
+const DIGIT_RE = /\p{Nd}/u;
+const STRAY_BRACE_RE = /\{\{|\}\}/;
 const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 
 type Resolved = { ok: true; value: number; money: boolean } | { ok: false; error: string };
@@ -65,8 +67,12 @@ export function validateAnswer(text: string, results: ToolResults): { ok: true }
     const r = resolve(m[1] as string, m[2] as string, results);
     if (!r.ok) return r;
   }
-  if (DIGIT_RE.test(text.replace(PLACEHOLDER_RE, ""))) {
+  const rest = text.replace(PLACEHOLDER_RE, "");
+  if (DIGIT_RE.test(rest)) {
     return { ok: false, error: "Text contains digits outside {{tN.path}} placeholders. Write every number as a placeholder." };
+  }
+  if (STRAY_BRACE_RE.test(rest)) {
+    return { ok: false, error: "Text contains a malformed placeholder. Use exactly {{tN.path}}." };
   }
   return { ok: true };
 }

@@ -15,7 +15,7 @@ const GENERIC: Record<Locale, string> = {
  */
 const TEMPLATES: Record<string, (r: Result, l: Locale) => string> = {
   parse_entries: (_r, l) =>
-    l === "en" ? "I found {{t1.count}} entries. Review them below." : "لقيت {{t1.count}} عمليات. راجعها تحت.",
+    l === "en" ? "I found {{t1.count}} entries. Review them below." : "عدد العمليات: {{t1.count}}. راجعها تحت.",
 
   safe_to_spend: (r, l) => {
     if (r.reason === "overspent") {
@@ -72,10 +72,10 @@ const TEMPLATES: Record<string, (r: Result, l: Locale) => string> = {
   month_summary: (_r, l) =>
     l === "en"
       ? "Total for the cycle: {{t1.total}} across {{t1.recordCount}} records."
-      : "إجمالي الدورة: {{t1.total}} في {{t1.recordCount}} عمليات.",
+      : "إجمالي الدورة: {{t1.total}}. عدد العمليات: {{t1.recordCount}}.",
 
   category_total: (_r, l) =>
-    l === "en" ? "Total: {{t1.total}} across {{t1.count}} records." : "الإجمالي: {{t1.total}} في {{t1.count}} عمليات.",
+    l === "en" ? "Total: {{t1.total}} across {{t1.count}} records." : "الإجمالي: {{t1.total}}. عدد العمليات: {{t1.count}}.",
 
   compare_periods: (_r, l) =>
     l === "en"
@@ -83,7 +83,7 @@ const TEMPLATES: Record<string, (r: Result, l: Locale) => string> = {
       : "الفترة الأولى: {{t1.a.total}}. الفترة التانية: {{t1.b.total}}. الفرق: {{t1.difference.amount}}.",
 
   search_records: (_r, l) =>
-    l === "en" ? "Found {{t1.count}} records totaling {{t1.total}}." : "لقيت {{t1.count}} عمليات إجماليها {{t1.total}}.",
+    l === "en" ? "Found {{t1.count}} records totaling {{t1.total}}." : "عدد العمليات: {{t1.count}}. إجماليها: {{t1.total}}.",
 };
 
 export const FALLBACK_TOOLS: readonly string[] = Object.keys(TEMPLATES);
