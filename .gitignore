@@ -7,6 +7,5 @@ data/
 .env
 *.tsbuildinfo
 next-env.d.ts
-tests/voice/*.webm
 __pycache__/
 .DS_Store

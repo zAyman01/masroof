@@ -32,7 +32,7 @@ What to build and how. This spec covers the requirements in [PRD.md](PRD.md). Wh
 | Run / demo | Local `pnpm dev` with seed data. Optional Railway deploy with a volume for SQLite. Record a backup demo video. |
 | CI | GitHub Actions: `typecheck`, `lint`, `test` |
 
-**Env (`.env.example`):** `GEMINI_API_KEY`, `GEMINI_MODEL`, `DATABASE_PATH=./data/masroof.db`
+**Env (`.env.example`):** `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-flash-latest`, `DATABASE_PATH=./data/masroof.db`
 
 ## 4. Architecture
 
@@ -194,7 +194,7 @@ With 0 completed cycles, feasibility is `unknown`.
 
 A recurring series needs all of:
 - 3 or more transactions with the same `merchant_norm`
-- each amount within 10% of the series median
+- every amount except the latest within 10% of the median of those earlier amounts; the latest may differ by up to 50% (that step is a price change)
 - 28–32 days between consecutive charges
 
 A series is flagged **unreviewed** until the user marks it keep, cancel, or review later.
