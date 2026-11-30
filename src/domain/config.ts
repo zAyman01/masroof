@@ -65,6 +65,14 @@ export const CONFIG = {
   dismissCycles: 2,
   /** Cycles a snoozed finding stays hidden. */
   snoozeCycles: 1,
+  capture: {
+    /** Max audio upload to /api/parse (5 MB). */
+    maxAudioBytes: 5 * 1024 * 1024,
+    /** Max recording length the client allows. */
+    maxAudioSeconds: 60,
+    /** Max text input to /api/parse. */
+    maxTextChars: 1000,
+  },
 } as const;
 
 type Widen<T> = { -readonly [K in keyof T]: T[K] extends number ? number : Widen<T[K]> };

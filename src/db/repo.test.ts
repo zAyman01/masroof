@@ -14,6 +14,8 @@ import {
   insertTxns,
   listFixedItems,
   listGoals,
+  listMerchantMemoryKeys,
+  listRecentTxns,
   listTargets,
   listTxns,
   restoreTxn,
@@ -251,5 +253,27 @@ describe("merchant memory, findings, feedback, targets", () => {
       { id, findingKey: "f1", kind: "category_cap", categoryId: cat.eating_out, amount: 100_000, fromCycle: "2026-03-25" },
     ]);
     expect(listTargets(db, u2)).toEqual([]);
+  });
+});
+
+describe("parse context reads", () => {
+  it("lists merchant memory as merchantNorm -> category key, per user", () => {
+    setMerchantMemory(db, u1, "uber", cat.transport_fuel);
+    setMerchantMemory(db, u1, "carrefour", cat.shopping);
+    setMerchantMemory(db, u2, "zara", cat.shopping);
+    expect(listMerchantMemoryKeys(db, u1)).toEqual({ uber: "transport_fuel", carrefour: "shopping" });
+    expect(listMerchantMemoryKeys(db, u2)).toEqual({ zara: "shopping" });
+  });
+
+  it("lists recent txns with category key and created time, excluding deleted and other users", () => {
+    const before = Date.now() - 2_000;
+    const [, b] = insertTxns(db, u1, "b1", [row({ amount: 1000 }), row({ amount: 2000, categoryId: cat.eating_out })]);
+    insertTxns(db, u2, "b2", [row({ amount: 3000 })]);
+    softDeleteTxn(db, u1, b);
+    const recent = listRecentTxns(db, u1, before);
+    expect(recent.map((r) => [r.amount, r.categoryKey])).toEqual([[1000, "groceries"]]);
+    expect(recent[0].createdAtMs).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000);
+    expect(recent[0].createdAtMs % 1000).toBe(0);
+    expect(listRecentTxns(db, u1, Date.now() + 60_000)).toEqual([]);
   });
 });

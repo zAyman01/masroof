@@ -132,6 +132,27 @@ export function listTxns(db: Db, userId: number, from: string, to: string): Txn[
     .all();
 }
 
+/** A saved txn as the duplicate check needs it. `createdAtMs` has second precision. */
+export type RecentTxnRow = { amount: Piasters; categoryKey: string; createdAtMs: number };
+
+/** Non-deleted txns created at or after `sinceMs` (epoch ms), oldest first. */
+export function listRecentTxns(db: Db, userId: number, sinceMs: number): RecentTxnRow[] {
+  const sinceSec = Math.floor(sinceMs / 1000);
+  return db
+    .select({
+      amount: transactions.amount,
+      categoryKey: categories.key,
+      createdAtMs: sql<number>`${transactions.createdAt} * 1000`,
+    })
+    .from(transactions)
+    .innerJoin(categories, eq(categories.id, transactions.categoryId))
+    .where(
+      and(eq(transactions.userId, userId), isNull(transactions.deletedAt), gte(transactions.createdAt, sinceSec)),
+    )
+    .orderBy(asc(transactions.createdAt), asc(transactions.id))
+    .all();
+}
+
 function assertValid(t: NewTxn): void {
   if (!Number.isSafeInteger(t.amount) || t.amount <= 0) {
     throw new Error(`Invalid amount (positive integer piasters required): ${t.amount}`);
@@ -298,6 +319,19 @@ export function getMerchantMemory(db: Db, userId: number, merchantNorm: string):
     .where(and(eq(merchantMemory.userId, userId), eq(merchantMemory.merchantNorm, merchantNorm)))
     .get();
   return row?.categoryId ?? null;
+}
+
+/** All of the user's merchant memory as merchantNorm -> category key (the shape the categorizer reads). */
+export function listMerchantMemoryKeys(db: Db, userId: number): Record<string, string> {
+  const rows = db
+    .select({ merchantNorm: merchantMemory.merchantNorm, key: categories.key })
+    .from(merchantMemory)
+    .innerJoin(categories, eq(categories.id, merchantMemory.categoryId))
+    .where(eq(merchantMemory.userId, userId))
+    .all();
+  const out: Record<string, string> = {};
+  for (const r of rows) out[r.merchantNorm] = r.key;
+  return out;
 }
 
 export function setMerchantMemory(db: Db, userId: number, merchantNorm: string, categoryId: number): void {

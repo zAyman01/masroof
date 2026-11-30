@@ -1,0 +1,96 @@
+import { z } from "zod";
+import { getModel, MissingApiKeyError, type ModelClient } from "@/ai/gemini";
+import { parseEntries, ParseError, type ParseInput } from "@/ai/parser";
+import { getDb, type Db } from "@/db/client";
+import { listMerchantMemoryKeys, listRecentTxns } from "@/db/repo";
+import { CONFIG } from "@/domain/config";
+import { currentUserId, NoProfileError } from "@/lib/session";
+import { todayCairo } from "@/lib/today";
+
+export type ParseDeps = {
+  getClient: () => ModelClient;
+  getDb: () => Db;
+  now: () => Date;
+};
+
+const defaultDeps: ParseDeps = { getClient: () => getModel(), getDb: () => getDb(), now: () => new Date() };
+
+const { maxAudioBytes, maxTextChars } = CONFIG.capture;
+/** Multipart framing on top of the audio bytes; a declared length above cap + this is rejected unread. */
+const MULTIPART_SLACK = 64 * 1024;
+const MINUTE_MS = 60_000;
+
+const textBody = z.strictObject({ text: z.string().trim().min(1).max(maxTextChars) });
+
+function error(status: number, message: string): Response {
+  return Response.json({ error: message }, { status });
+}
+
+/** Reads the request into a `ParseInput`, or returns the error response. Audio stays in memory. */
+async function readInput(req: Request): Promise<ParseInput | Response> {
+  const contentType = (req.headers.get("content-type") ?? "").toLowerCase();
+
+  if (contentType.startsWith("application/json")) {
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return error(400, "invalid JSON");
+    }
+    const parsed = textBody.safeParse(body);
+    if (!parsed.success) return error(400, `text must be 1..${maxTextChars} characters`);
+    return { text: parsed.data.text };
+  }
+
+  if (contentType.startsWith("multipart/form-data")) {
+    const declared = Number(req.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > maxAudioBytes + MULTIPART_SLACK) return error(413, "audio too large");
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch {
+      return error(400, "invalid multipart body");
+    }
+    const audio = form.get("audio");
+    if (!(audio instanceof Blob)) return error(400, "missing audio field");
+    if (audio.size > maxAudioBytes) return error(413, "audio too large");
+    const mimeType = audio.type.split(";")[0].trim().toLowerCase();
+    if (!mimeType.startsWith("audio/")) return error(415, "audio/* upload required");
+    if (audio.size === 0) return error(400, "empty audio");
+    return { audio: { data: Buffer.from(await audio.arrayBuffer()), mimeType } };
+  }
+
+  return error(415, "use application/json or multipart/form-data");
+}
+
+/**
+ * POST /api/parse. JSON `{ text }` (1..1000 chars) or multipart `audio` (audio/*, <= 5 MB)
+ * -> `{ drafts }`. Errors: 400 bad input, 409 no profile, 413 too large, 415 wrong type,
+ * 422 model reply invalid, 502 model call failed, 503 GEMINI_API_KEY not set.
+ */
+export async function handleParse(req: Request, deps: ParseDeps = defaultDeps): Promise<Response> {
+  const input = await readInput(req);
+  if (input instanceof Response) return input;
+
+  try {
+    const client = deps.getClient();
+    const db = deps.getDb();
+    const userId = currentUserId(db);
+    const now = deps.now();
+    const nowMs = now.getTime();
+    const ctx = {
+      today: todayCairo(now),
+      memory: listMerchantMemoryKeys(db, userId),
+      recent: listRecentTxns(db, userId, nowMs - CONFIG.duplicateWindowMin * MINUTE_MS),
+      nowMs,
+    };
+    const drafts = await parseEntries(input, ctx, client);
+    return Response.json({ drafts });
+  } catch (e) {
+    if (e instanceof MissingApiKeyError) return error(503, "GEMINI_API_KEY not set");
+    if (e instanceof NoProfileError) return error(409, "no profile");
+    if (e instanceof ParseError) return error(422, "could not understand the model reply");
+    console.error("parse failed", e instanceof Error ? e.name : typeof e);
+    return error(502, "model unavailable");
+  }
+}
