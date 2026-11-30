@@ -6,12 +6,15 @@ import { migrate as runMigrations } from "drizzle-orm/better-sqlite3/migrator";
 import { seedCategories } from "./categories";
 import * as schema from "./schema";
 
-export type Db = BetterSQLite3Database<typeof schema>;
+export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
 
 const MEMORY = ":memory:";
-let defaultDb: Db | undefined;
 
-function defaultPath(): string {
+/** Cached on globalThis so the singleton survives Next dev hot reloads. */
+const cache = globalThis as typeof globalThis & { __masroofDb?: Db };
+
+/** DATABASE_PATH, or ./data/masroof.db. */
+export function databasePath(): string {
   return process.env.DATABASE_PATH ?? "./data/masroof.db";
 }
 
@@ -19,6 +22,8 @@ function open(file: string): Db {
   if (file !== MEMORY) fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   const sqlite = new Database(file);
   sqlite.pragma("foreign_keys = ON");
+  // The seed script and the dev server may hold the file at the same time.
+  sqlite.pragma("busy_timeout = 5000");
   if (file !== MEMORY) sqlite.pragma("journal_mode = WAL");
   return drizzle(sqlite, { schema });
 }
@@ -30,8 +35,8 @@ function open(file: string): Db {
  */
 export function getDb(file?: string): Db {
   if (file !== undefined) return open(file);
-  defaultDb ??= open(defaultPath());
-  return defaultDb;
+  cache.__masroofDb ??= open(databasePath());
+  return cache.__masroofDb;
 }
 
 /**
