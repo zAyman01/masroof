@@ -25,11 +25,11 @@ export class MissingApiKeyError extends Error {
   }
 }
 
-const DEFAULT_MODEL = "gemini-flash-latest";
+const DEFAULT_MODEL = "gemini-3.5-flash";
 
 /**
  * A Gemini-backed `ModelClient`, configured from `GEMINI_API_KEY` and `GEMINI_MODEL`
- * (default `gemini-flash-latest`). Throws `MissingApiKeyError` when the key is empty.
+ * (default `gemini-3.5-flash`). Throws `MissingApiKeyError` when the key is empty.
  * Replies are JSON (`responseMimeType: application/json`) constrained by the request's schema.
  */
 export function getModel(env: NodeJS.ProcessEnv = process.env): ModelClient {

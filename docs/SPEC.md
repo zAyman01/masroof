@@ -32,7 +32,7 @@ What to build and how. This spec covers the requirements in [PRD.md](PRD.md). Wh
 | Run / demo | Local `pnpm dev` with seed data. Optional Railway deploy with a volume for SQLite. Record a backup demo video. |
 | CI | GitHub Actions: `typecheck`, `lint`, `test` |
 
-**Env (`.env.example`):** `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-flash-latest`, `DATABASE_PATH=./data/masroof.db`
+**Env (`.env.example`):** `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash`, `DATABASE_PATH=./data/masroof.db`
 
 ## 4. Architecture
 

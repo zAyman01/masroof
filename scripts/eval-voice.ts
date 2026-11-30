@@ -5,6 +5,11 @@
  *
  *   pnpm eval:voice            audio clips
  *   pnpm eval:voice --text     also runs each case's text through the text path
+ *   --delay=MS                 pause between cases (default 2000)
+ *
+ * Transient failures (429, 5xx, network) are retried 3 times with exponential backoff,
+ * honouring the server's retryDelay. A missing clip or a failed case scores as a miss;
+ * "evaluated X of N" counts the cases that got a model reply.
  *
  * Exits 0 with "SKIPPED: GEMINI_API_KEY not set" when the key is empty.
  */
@@ -15,11 +20,15 @@ import { getModel } from "../src/ai/gemini";
 import { parseEntries, type ParseInput } from "../src/ai/parser";
 import type { Draft } from "../src/ai/postprocess";
 import { todayCairo } from "../src/lib/today";
+import { sleep, withRetry } from "./eval-retry";
 import { pct, scoreCase, totals, type CaseScore, type Expected } from "./voice-score";
 
 type Case = { id: string; text: string; expected: Expected[] };
 
 const VOICE_DIR = path.resolve(process.cwd(), "tests", "voice");
+const RETRIES = 3;
+const BACKOFF_MS = 2000;
+const DELAY_MS = Number(process.argv.find((a) => a.startsWith("--delay="))?.slice(8) ?? 2000);
 const MIME: Record<string, string> = { ".webm": "audio/webm", ".mp3": "audio/mp3" };
 
 function clipFor(id: string): { file: string; mimeType: string } | undefined {
@@ -37,23 +46,31 @@ function show(drafts: Draft[]): string {
 async function run(label: string, cases: Case[], inputFor: (c: Case) => Promise<ParseInput | undefined>) {
   const client = getModel();
   const scores: CaseScore[] = [];
-  let errors = 0;
+  let evaluated = 0;
   console.log(`\n== ${label} ==`);
   console.log("id | count | amounts | categories | expected | got");
-  for (const c of cases) {
+  for (const [i, c] of cases.entries()) {
+    if (i > 0 && DELAY_MS > 0) await sleep(DELAY_MS);
     const input = await inputFor(c);
-    if (!input) {
-      console.log(`${c.id} | missing clip`);
-      continue;
-    }
     let drafts: Draft[] = [];
     let err = "";
-    try {
-      const nowMs = Date.now();
-      drafts = await parseEntries(input, { today: todayCairo(), memory: {}, recent: [], nowMs }, client);
-    } catch (e) {
-      err = e instanceof Error ? `${e.name}: ${e.message.slice(0, 80)}` : String(e);
-      errors++;
+    if (!input) {
+      err = "missing clip";
+    } else {
+      try {
+        drafts = await withRetry(
+          () => parseEntries(input, { today: todayCairo(), memory: {}, recent: [], nowMs: Date.now() }, client),
+          {
+            retries: RETRIES,
+            baseMs: BACKOFF_MS,
+            onRetry: (e, n, ms) =>
+              console.log(`   ${c.id} retry ${n}/${RETRIES} in ${ms} ms (${(e as { status?: number }).status ?? "network"})`),
+          },
+        );
+        evaluated++;
+      } catch (e) {
+        err = e instanceof Error ? `${e.name}: ${e.message.slice(0, 80)}` : String(e);
+      }
     }
     const s = scoreCase(c.expected, drafts);
     scores.push(s);
@@ -66,7 +83,8 @@ async function run(label: string, cases: Case[], inputFor: (c: Case) => Promise<
   console.log(`record count: ${t.countOk}/${t.cases} (${pct(t.countOk, t.cases)})`);
   console.log(`amounts:      ${t.amountHits}/${t.items} (${pct(t.amountHits, t.items)})`);
   console.log(`categories:   ${t.categoryHits}/${t.items} (${pct(t.categoryHits, t.items)})`);
-  if (errors > 0) console.log(`WARNING: ${errors}/${t.cases} cases failed with an error (scored as misses); numbers are not a valid eval`);
+  console.log(`evaluated ${evaluated} of ${t.cases}`);
+  if (evaluated < t.cases) console.log(`WARNING: ${t.cases - evaluated} case(s) missing or failed, scored as misses`);
 }
 
 async function main() {
@@ -75,7 +93,7 @@ async function main() {
     return;
   }
   const cases = JSON.parse(await readFile(path.join(VOICE_DIR, "cases.json"), "utf8")) as Case[];
-  console.log(`model: ${process.env.GEMINI_MODEL || "gemini-flash-latest"}, cases: ${cases.length}`);
+  console.log(`model: ${process.env.GEMINI_MODEL || "gemini-3.5-flash"}, cases: ${cases.length}`);
   await run("audio", cases, async (c) => {
     const clip = clipFor(c.id);
     return clip ? { audio: { data: await readFile(clip.file), mimeType: clip.mimeType } } : undefined;
