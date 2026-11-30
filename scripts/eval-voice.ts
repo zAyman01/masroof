@@ -37,6 +37,7 @@ function show(drafts: Draft[]): string {
 async function run(label: string, cases: Case[], inputFor: (c: Case) => Promise<ParseInput | undefined>) {
   const client = getModel();
   const scores: CaseScore[] = [];
+  let errors = 0;
   console.log(`\n== ${label} ==`);
   console.log("id | count | amounts | categories | expected | got");
   for (const c of cases) {
@@ -52,6 +53,7 @@ async function run(label: string, cases: Case[], inputFor: (c: Case) => Promise<
       drafts = await parseEntries(input, { today: todayCairo(), memory: {}, recent: [], nowMs }, client);
     } catch (e) {
       err = e instanceof Error ? `${e.name}: ${e.message.slice(0, 80)}` : String(e);
+      errors++;
     }
     const s = scoreCase(c.expected, drafts);
     scores.push(s);
@@ -64,6 +66,7 @@ async function run(label: string, cases: Case[], inputFor: (c: Case) => Promise<
   console.log(`record count: ${t.countOk}/${t.cases} (${pct(t.countOk, t.cases)})`);
   console.log(`amounts:      ${t.amountHits}/${t.items} (${pct(t.amountHits, t.items)})`);
   console.log(`categories:   ${t.categoryHits}/${t.items} (${pct(t.categoryHits, t.items)})`);
+  if (errors > 0) console.log(`WARNING: ${errors}/${t.cases} cases failed with an error (scored as misses); numbers are not a valid eval`);
 }
 
 async function main() {
