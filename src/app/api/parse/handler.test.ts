@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MissingApiKeyError, type ModelClient } from "@/ai/gemini";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
@@ -162,5 +162,61 @@ describe("POST /api/parse", () => {
     const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), deps({ getClient: () => failing }));
     expect(res.status).toBe(502);
     expect(JSON.stringify(await res.json())).not.toContain("network down");
+  });
+
+  describe("DEMO_PARSE_FALLBACK", () => {
+    const failing: ModelClient = {
+      async generateJson() {
+        throw new Error("429 RESOURCE_EXHAUSTED");
+      },
+    };
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("serves the cached demo drafts when the flag is set and the model call fails", async () => {
+      vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
+      const res = await handleParse(jsonReq({ text: "anything" }), deps({ getClient: () => failing }));
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.demoFallback).toBe(true);
+      expect(body.drafts).toHaveLength(2);
+      expect(body.drafts[0]).toMatchObject({ amount: 25000, categoryKey: "transport_fuel", date: "2026-03-15", flags: [] });
+      expect(body.drafts[1]).toMatchObject({ amount: 12000, categoryKey: "groceries", date: "2026-03-15", flags: [] });
+    });
+
+    it("still 502 without the flag", async () => {
+      const res = await handleParse(jsonReq({ text: "anything" }), deps({ getClient: () => failing }));
+      expect(res.status).toBe(502);
+    });
+
+    it("never in a production build", async () => {
+      vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
+      vi.stubEnv("NODE_ENV", "production");
+      const res = await handleParse(jsonReq({ text: "anything" }), deps({ getClient: () => failing }));
+      expect(res.status).toBe(502);
+    });
+
+    it("does not replace a successful parse or a bad model reply", async () => {
+      vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
+      const ok = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), deps());
+      const okBody = await ok.json();
+      expect(okBody.demoFallback).toBeUndefined();
+      expect(okBody.drafts).toHaveLength(1);
+      replies = ["not json"];
+      const bad = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), deps());
+      expect(bad.status).toBe(422);
+    });
+
+    it("does not cover a missing API key", async () => {
+      vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
+      const res = await handleParse(
+        jsonReq({ text: "anything" }),
+        deps({
+          getClient: () => {
+            throw new MissingApiKeyError();
+          },
+        }),
+      );
+      expect(res.status).toBe(503);
+    });
   });
 });

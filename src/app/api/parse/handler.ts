@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { getModel, MissingApiKeyError, type ModelClient } from "@/ai/gemini";
+import { demoEntries, demoFallbackEnabled } from "@/ai/demo-fallback";
 import { parseEntries, ParseError, type ParseInput } from "@/ai/parser";
+import { postProcess } from "@/ai/postprocess";
 import { getDb, type Db } from "@/db/client";
 import { listMerchantMemoryKeys, listRecentTxns } from "@/db/repo";
 import { CONFIG } from "@/domain/config";
@@ -67,6 +69,8 @@ async function readInput(req: Request): Promise<ParseInput | Response> {
  * POST /api/parse. JSON `{ text }` (1..1000 chars) or multipart `audio` (audio/*, <= 5 MB)
  * -> `{ drafts }`. Errors: 400 bad input, 409 no profile, 413 too large, 415 wrong type,
  * 422 model reply invalid, 502 model call failed, 503 GEMINI_API_KEY not set.
+ * With DEMO_PARSE_FALLBACK=1 (non-production), a failed model call returns the cached demo
+ * drafts plus `demoFallback: true` instead of 502 (see src/ai/demo-fallback.ts).
  */
 export async function handleParse(req: Request, deps: ParseDeps = defaultDeps): Promise<Response> {
   const input = await readInput(req);
@@ -84,7 +88,15 @@ export async function handleParse(req: Request, deps: ParseDeps = defaultDeps): 
       recent: listRecentTxns(db, userId, nowMs - CONFIG.duplicateWindowMin * MINUTE_MS),
       nowMs,
     };
-    const drafts = await parseEntries(input, ctx, client);
+    let drafts;
+    try {
+      drafts = await parseEntries(input, ctx, client);
+    } catch (e) {
+      // Demo-only: a failed model call (quota, network) returns the cached demo parse.
+      if (e instanceof ParseError || !demoFallbackEnabled()) throw e;
+      console.warn("parse: model call failed, serving DEMO_PARSE_FALLBACK drafts");
+      return Response.json({ drafts: postProcess(demoEntries(ctx.today), ctx), demoFallback: true });
+    }
     return Response.json({ drafts });
   } catch (e) {
     if (e instanceof MissingApiKeyError) return error(503, "GEMINI_API_KEY not set");
