@@ -24,7 +24,7 @@ try:  # Arial looks closer to the template's sans; fall back silently.
 except Exception:
     pass
 
-TEAM_NAME = ""  # [TO FILL]
+TEAM_NAME = "Shawarma Driven Development"
 TEAM_NO = ""  # [TO FILL]
 
 # ---------------------------------------------------------------- content
@@ -32,28 +32,27 @@ P1 = {
     "business_name": "Masroof (Arabic for \"daily spending money\")",
     "domain": "Personal finance (FinTech)",
     "value_prop": (
-        "We help salaried employees in Egypt to know what they can safely spend each day "
-        "and fix their spending habits by logging expenses with their voice and getting an "
-        "AI partner that spots patterns in their fixed bills and daily spending and suggests "
-        "what to change, with every number calculated by code from their own records."
+        "We help salaried employees in Egypt to know what they can safely spend each day by "
+        "letting them log expenses by voice. AI finds patterns in their bills and daily "
+        "spending and suggests changes. Code calculates every number from their own records."
     ),
     "persona": "Karim, 29, salaried office employee in Cairo, paid monthly",
-    "need": "Log spending in seconds, know what is safe to spend today, understand why money "
-            "runs short, and reach a savings goal.",
-    "frustration": "Typing every expense is tedious so he quits; he can't see bills creeping up "
-                   "or where daily money goes; nothing tells him what he can spend today.",
+    "need": "To log an expense in seconds, know what he can safely spend today, see why his "
+            "money runs short, and reach a savings goal.",
+    "frustration": "He quits trackers because typing every expense is tedious. He misses rising "
+                   "bills and doesn't know where his daily money goes.",
     "problem": (
         "Karim (a salaried employee in Egypt) struggles to know what he can safely spend and why "
-        "he runs short before payday because tracking by hand is tedious and nothing turns his "
-        "bills and daily spending into patterns he can act on, while prices keep rising."
+        "he runs short before payday because tracking by hand is tedious and doesn't show him "
+        "patterns in his bills and daily spending. Rising prices make this harder."
     ),
     "must": (
         "As a salaried employee, I want to:\n"
-        "1. Log expenses by voice or form so logging takes seconds (AI)\n"
-        "2. See fixed vs variable spending so I know where my salary goes\n"
-        "3. Know what's safe to spend today and if I can afford a buy (AI)\n"
-        "4. Set a savings goal and get a monthly plan (AI)\n"
-        "5. Get AI pattern alerts on bills and spending, with suggestions (AI)"
+        "1. Log expenses by voice or form so that it takes seconds (AI)\n"
+        "2. See fixed vs variable costs so that I know where my salary goes\n"
+        "3. See what's safe to spend so that I can judge a purchase (AI)\n"
+        "4. Get a monthly plan so that I reach my savings goal (AI)\n"
+        "5. See spending patterns so that I know what to change (AI)"
     ),
     "should": (
         "- Attach a receipt photo to a record as evidence\n"
@@ -86,12 +85,12 @@ P2 = {
          "the AI turns it into two categorized records.", True),
         ("He reviews the confirm card (low-confidence fields are flagged), fixes anything wrong "
          "and saves. Nothing is saved without his OK.", True),
-        ("The dashboard shows fixed vs variable costs and \"safe to spend today\", with the "
-         "AI explaining how it was calculated.", True),
-        ("He asks \"Can I afford a 3,000 EGP phone?\" and sets \"Save 20,000 EGP by June\"; "
-         "he gets the numbers, two options and a monthly plan.", True),
-        ("Insights shows patterns (\"electricity rose 3 months in a row\", \"41% spent in week 1\"). "
-         "He accepts a suggestion and it becomes a target.", True),
+        ("The dashboard shows fixed vs variable costs and \"safe to spend today\". The AI "
+         "explains the calculation.", True),
+        ("He asks \"Can I afford a 3,000 EGP phone?\" and gets the numbers and two options. "
+         "He sets \"Save 20,000 EGP by June\" and gets a monthly plan.", True),
+        ("Insights shows patterns such as \"electricity rose 3 months in a row\" or \"41% spent "
+         "in week 1\". He accepts a suggestion, which becomes a target.", True),
     ],
     "pages": [
         "Setup: language, salary, pay day, fixed costs",
@@ -101,8 +100,8 @@ P2 = {
         "AI chat: questions and \"can I afford it?\" (Must 3)",
         "Insights: Pattern Coach findings, targets (Must 5)",
     ],
-    "role": "A personal finance partner that logs, analyzes and explains the user's own money "
-            "and spots spending patterns.",
+    "role": "A personal finance assistant that records the user's expenses, explains their "
+            "numbers and points out spending patterns.",
     "users": "Salaried employees, each talking only about their own account.",
     "knowledge": "Only the user's own income, expenses, categories, goals and findings. "
                  "No outside data; all numbers come from calculation tools.",
@@ -202,7 +201,7 @@ def tick(c, x0, top):
 # ---------------------------------------------------------------- pages
 def page1(c):
     if TEAM_NAME:
-        fill(c, TEAM_NAME, 357, 494, 116, 132, max_size=10)
+        fill(c, TEAM_NAME, 357, 494, 119, 135, max_size=10)
     if TEAM_NO:
         fill(c, TEAM_NO, 513, 560, 116, 132, max_size=10)
     fill(c, P1["business_name"], 38.2, 286.5, 183, 207, lines=[204.7], max_size=9.5)
@@ -218,9 +217,9 @@ def page1(c):
 
 
 def page2(c):
-    boxes = [(36.7, 197.5, 60, 121, 37.1, 124.1), (217.2, 377.5, 60, 121, 217.9, 124.1),
-             (397.6, 558, 60, 121, 397.9, 124.1), (36.7, 197.5, 156, 217, 37.1, 220.1),
-             (217.2, 377.5, 156, 217, 217.9, 220.1), (397.6, 558, 156, 217, 397.9, 220.1)]
+    boxes = [(36.7, 197.5, 65, 121, 37.1, 124.1), (217.2, 377.5, 65, 121, 217.9, 124.1),
+             (397.6, 558, 65, 121, 397.9, 124.1), (36.7, 197.5, 161, 217, 37.1, 220.1),
+             (217.2, 377.5, 161, 217, 217.9, 220.1), (397.6, 558, 161, 217, 397.9, 220.1)]
     for (text, ai), (x0, x1, t, b, cx, ct) in zip(P2["steps"], boxes):
         fill(c, text, x0, x1, t, b, max_size=8)
         if ai:
