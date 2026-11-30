@@ -1,0 +1,140 @@
+"use client";
+
+import { useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { PlusIcon } from "lucide-react";
+import { toast } from "sonner";
+import { FieldError } from "@/components/FieldError";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
+import type { Dict, DictKey } from "@/lib/i18n";
+
+type Fields = { name: string; target: string; saved: string; deadline: string; monthly: string };
+type Errors = Partial<Record<keyof Fields, DictKey>>;
+
+/** Blank or a zero amount ("0", "٠", "0.00"), which egpTextToPiasters rejects as not positive. */
+const isZero = (s: string) => /^[0٠]*([.٫][0٠]*)?$/.test(s.trim());
+
+const EMPTY: Fields = { name: "", target: "", saved: "", deadline: "", monthly: "" };
+
+/** Normalized EGP text ("1250.5") for the API, or 0. Call only after validate() passed. */
+const egpOut = (s: string): string | number => (isZero(s) ? 0 : piastersToEgpText(egpTextToPiasters(s) ?? 0));
+
+/** Client-side checks mirroring /api/goals, so errors show inline before a round trip. */
+function validate(f: Fields, today: string): Errors {
+  const e: Errors = {};
+  if (!f.name.trim()) e.name = "goalErrName";
+  const target = egpTextToPiasters(f.target);
+  if (target === null) e.target = "goalErrTarget";
+  if (!isZero(f.saved)) {
+    const saved = egpTextToPiasters(f.saved);
+    if (saved === null || (target !== null && saved > target)) e.saved = "goalErrSaved";
+  }
+  if (!f.deadline || f.deadline <= today) e.deadline = "goalErrDeadline";
+  if (!isZero(f.monthly) && egpTextToPiasters(f.monthly) === null) e.monthly = "errAmount";
+  return e;
+}
+
+/** Create-goal form. POSTs EGP text to /api/goals (the server converts to piasters), then refreshes the list. */
+export function GoalForm({ t, today }: { t: Dict; today: string }) {
+  const router = useRouter();
+  const ids = useId();
+  const [f, setF] = useState<Fields>(EMPTY);
+  const [errors, setErrors] = useState<Errors>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const fid = (k: string) => `${ids}-${k}`;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (inFlight.current) return;
+    const found = validate(f, today);
+    setErrors(found);
+    const first = Object.keys(found)[0];
+    if (first) {
+      formRef.current?.querySelector<HTMLInputElement>(`#${CSS.escape(fid(first))}`)?.focus();
+      return;
+    }
+    inFlight.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/goals", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: f.name.trim(),
+          target: egpOut(f.target),
+          saved: egpOut(f.saved),
+          deadline: f.deadline,
+          monthlyContribution: egpOut(f.monthly),
+        }),
+      });
+      if (res.status === 409) {
+        router.push("/setup");
+        return;
+      }
+      if (!res.ok) throw new Error(String(res.status));
+      toast.success(t.goalCreated);
+      setF(EMPTY);
+      router.refresh();
+    } catch {
+      setError(t.goalErrFailed);
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  const field = (k: keyof Fields, label: string, props: React.ComponentProps<typeof Input>, hint?: string) => (
+    <div className="space-y-2">
+      <Label htmlFor={fid(k)}>{label}</Label>
+      <Input
+        id={fid(k)}
+        className="h-11"
+        value={f[k]}
+        onChange={set(k)}
+        disabled={submitting}
+        aria-invalid={errors[k] ? true : undefined}
+        aria-describedby={errors[k] ? `${fid(k)}-err` : hint ? `${fid(k)}-hint` : undefined}
+        {...props}
+      />
+      {hint && !errors[k] && (
+        <p id={`${fid(k)}-hint`} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      )}
+      <FieldError id={`${fid(k)}-err`} text={errors[k] ? t[errors[k]] : undefined} />
+    </div>
+  );
+
+  return (
+    <section aria-labelledby={`${ids}-title`} className="space-y-4 rounded-2xl bg-paper p-5 ring-1 ring-border">
+      <h2 id={`${ids}-title`} className="text-base font-semibold">
+        {t.goalNew}
+      </h2>
+      <form ref={formRef} noValidate onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">{field("name", t.goalName, { maxLength: 60, placeholder: t.goalNamePlaceholder })}</div>
+        {field("target", t.goalTarget, { inputMode: "decimal", className: "num h-11" })}
+        {field("deadline", t.goalDeadline, { type: "date", min: today, className: "num h-11" })}
+        {field("saved", t.goalSaved, { inputMode: "decimal", className: "num h-11" })}
+        {field("monthly", t.goalMonthly, { inputMode: "decimal", className: "num h-11" }, t.goalMonthlyHint)}
+        {error && (
+          <p role="alert" className="text-sm font-medium text-destructive sm:col-span-2">
+            {error}
+          </p>
+        )}
+        <Button type="submit" className="h-12 text-base sm:col-span-2" disabled={submitting} aria-busy={submitting}>
+          <PlusIcon aria-hidden />
+          {submitting ? t.goalCreating : t.goalCreate}
+        </Button>
+      </form>
+    </section>
+  );
+}

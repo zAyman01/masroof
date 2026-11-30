@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_Arabic } from "next/font/google";
 import { connection } from "next/server";
 import { Toaster } from "@/components/ui/sonner";
-import { TopNav } from "@/components/TopNav";
+import { NavBar } from "@/components/NavBar";
 import { dict, dirOf, type Lang } from "@/lib/i18n";
 import { loadProfile } from "@/lib/profile";
 import "./globals.css";
@@ -41,11 +41,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         >
           {t.skipToContent}
         </a>
-        <TopNav t={t} hasProfile={profile !== null} />
-        <main id="main" className="mx-auto w-full max-w-2xl flex-1 px-4 pt-6 pb-16 sm:px-6">
+        <NavBar t={t} hasProfile={profile !== null} />
+        <main id="main" className="mx-auto w-full max-w-2xl flex-1 px-4 pt-6 pb-28 sm:px-6 sm:pb-16">
           {children}
         </main>
-        <Toaster dir={dir} position="bottom-center" />
+        <Toaster dir={dir} position="bottom-center" mobileOffset={{ bottom: 84 }} />
       </body>
     </html>
   );

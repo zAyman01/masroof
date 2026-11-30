@@ -39,6 +39,7 @@ export function ConfirmCard({
   categories,
   today,
   onCancel,
+  onSaved,
 }: {
   t: Dict;
   lang: Lang;
@@ -47,6 +48,8 @@ export function ConfirmCard({
   categories: CategoryOption[];
   today: string;
   onCancel: () => void;
+  /** Called after a successful save instead of going to the dashboard (chat stays in place). */
+  onSaved?: () => void;
 }) {
   const router = useRouter();
   const ids = useId();
@@ -100,6 +103,12 @@ export function ConfirmCard({
         return;
       }
       if (!res.ok) throw new Error(String(res.status));
+      if (onSaved) {
+        toast.success(edited.length > 1 ? t.savedMany : t.saved);
+        router.refresh();
+        onSaved();
+        return;
+      }
       toast.success(edited.length > 1 ? t.savedMany : t.saved, {
         action: { label: t.addMore, onClick: () => router.push("/add") },
       });

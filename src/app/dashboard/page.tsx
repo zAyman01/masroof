@@ -50,6 +50,12 @@ export default function DashboardPage() {
         <CategoryTotals totals={categoryTotals(txns, snapshot.categories)} t={t} lang={lang} />
       </div>
       <Ledger rows={ledgerRows(txns, snapshot.categories)} t={t} lang={lang} />
+      <Link
+        href="/ledger"
+        className="inline-flex h-11 items-center rounded-lg px-1 text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        {t.viewAllRecords}
+      </Link>
     </div>
   );
 }

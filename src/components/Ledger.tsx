@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
@@ -11,9 +11,15 @@ import type { LedgerRow } from "@/lib/dashboard";
 import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-/** Current-cycle records, newest first. Delete soft-deletes and offers Undo (restore). */
-export function Ledger({ rows, t, lang }: { rows: LedgerRow[]; t: Dict; lang: Lang }) {
+function subscribeHash(onChange: () => void): () => void {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+/** Records, newest first, each anchored as `#txn-<id>` (the linked one is highlighted). Delete soft-deletes and offers Undo (restore). */
+export function Ledger({ rows, t, lang, title }: { rows: LedgerRow[]; t: Dict; lang: Lang; title?: string }) {
   const router = useRouter();
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
   const [pending, setPending] = useState<Set<number>>(new Set());
   // Synchronous guard against a double tap before `pending` re-renders.
   const busyRef = useRef(new Set<number>());
@@ -65,7 +71,7 @@ export function Ledger({ rows, t, lang }: { rows: LedgerRow[]; t: Dict; lang: La
   return (
     <section aria-labelledby="ledger-title" className="space-y-3">
       <h2 id="ledger-title" className="text-base font-semibold">
-        {t.ledger}
+        {title ?? t.ledger}
       </h2>
       {rows.length === 0 ? (
         <p className="rounded-2xl bg-card p-5 text-sm text-muted-foreground ring-1 ring-border">{t.ledgerEmpty}</p>
@@ -75,7 +81,15 @@ export function Ledger({ rows, t, lang }: { rows: LedgerRow[]; t: Dict; lang: La
             const income = r.type === "income";
             const tag = income ? t.tagIncome : r.nature === "fixed" ? t.tagFixed : t.tagVariable;
             return (
-              <li key={r.id} className="flex items-center gap-3 px-4 py-3">
+              // `txn-<id>` anchors: evidence chips (chat, insights) link straight to a record.
+              <li
+                key={r.id}
+                id={`txn-${r.id}`}
+                className={cn(
+                  "flex scroll-mt-20 items-center gap-3 px-4 py-3 transition-colors",
+                  hash === `#txn-${r.id}` && "bg-flag-soft shadow-[inset_3px_0_0_var(--flag)] rtl:shadow-[inset_-3px_0_0_var(--flag)]",
+                )}
+              >
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate font-medium">{catName(r, lang)}</span>
