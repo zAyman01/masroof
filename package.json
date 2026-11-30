@@ -12,9 +12,9 @@
     "typecheck": "next typegen && tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
-    "db:seed": "tsx src/db/seed.ts",
-    "eval": "tsx scripts/eval.ts",
-    "eval:voice": "tsx scripts/eval-voice.ts"
+    "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
+    "eval": "tsx --env-file-if-exists=.env scripts/eval.ts",
+    "eval:voice": "tsx --env-file-if-exists=.env scripts/eval-voice.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -34,7 +34,7 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "^20",
+    "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "drizzle-kit": "^0.31.11",
