@@ -228,3 +228,71 @@ describe("category keys", () => {
     );
   });
 });
+
+describe("categorize: short Arabic stems need a token boundary", () => {
+  it("does not match stems inside other words", () => {
+    expect(categorize("", "مشروبات غازية", "other", {})).toBe("other");
+    expect(categorize("", "دواجن", "other", {})).toBe("other");
+    expect(categorize("", "مشاكل", "other", {})).toBe("other");
+  });
+  it("bottled water is not the water bill", () => {
+    expect(categorize("", "ازازة مياه", "groceries", {})).toBe("groceries");
+    expect(categorize("", "مياه معدنية", "other", {})).toBe("other");
+  });
+  it("still matches the stem as a word, with a prefix or a suffix", () => {
+    expect(categorize("", "انبوبة الغاز", "other", {})).toBe("gas");
+    expect(categorize("", "غاز", "other", {})).toBe("gas");
+    expect(categorize("", "دوا للبرد", "other", {})).toBe("health");
+    expect(categorize("", "بالدوا", "other", {})).toBe("health");
+    expect(categorize("", "الاكل", "other", {})).toBe("eating_out");
+    expect(categorize("", "اكلة سمك", "other", {})).toBe("eating_out");
+    expect(categorize("", "شحنت رصيد", "other", {})).toBe("internet_mobile");
+    expect(categorize("", "وشاي", "other", {})).toBe("coffee_snacks");
+    expect(categorize("", "فاتورة المياه", "other", {})).toBe("water");
+    expect(categorize("", "فاتورة الميه", "other", {})).toBe("water");
+  });
+  it("keeps long keywords as substrings", () => {
+    expect(categorize("", "السوبرماركت", "other", {})).toBe("groceries");
+    expect(categorize("", "هايبرماركت", "other", {})).toBe("groceries");
+  });
+  it("ميه as the number 100 is not water", () => {
+    expect(categorize("", "ميه جنيه", "other", {})).toBe("other");
+  });
+});
+
+describe("categorize: merchant before note", () => {
+  it("a merchant match wins over an earlier-priority note match", () => {
+    // `electricity` comes before `groceries` in rule order; the merchant must still win.
+    expect(categorize("carrefour", "كهرباء", "other", {})).toBe("groceries");
+  });
+  it("falls back to the note when the merchant has no match", () => {
+    expect(categorize("abc store", "كهرباء", "other", {})).toBe("electricity");
+  });
+});
+
+describe("postProcess currency words", () => {
+  it("strips جنيه after an Arabic thousands amount", () => {
+    expect(one({ amount: "١٬٢٥٠ جنيه" }).amount).toBe(125000);
+  });
+  it("strips جنيهات and جنيهًا", () => {
+    expect(one({ amount: "٣٠٠ جنيهات" }).amount).toBe(30000);
+    expect(one({ amount: "50 جنيهًا" }).amount).toBe(5000);
+    expect(one({ amount: "50 جنيهاً" }).amount).toBe(5000);
+  });
+});
+
+describe("postProcess demo sentence", () => {
+  it("صرفت ٢٥٠ بنزين وبعدين ١٢٠ سوبرماركت gives two drafts", () => {
+    const out = postProcess(
+      [
+        raw({ amount: "٢٥٠", merchant: "", note: "بنزين", category_guess: "transport_fuel", confidence: 0.95 }),
+        raw({ amount: "١٢٠", merchant: "", note: "سوبرماركت", category_guess: "groceries", confidence: 0.95 }),
+      ],
+      ctx(),
+    );
+    expect(out.map((d) => [d.amount, d.categoryKey, d.type, d.date, d.flags])).toEqual([
+      [25000, "transport_fuel", "expense", TODAY, []],
+      [12000, "groceries", "expense", TODAY, []],
+    ]);
+  });
+});

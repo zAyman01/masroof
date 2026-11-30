@@ -52,7 +52,7 @@ const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_RANGE_DAYS = 60;
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
-const CURRENCY_WORD = /(?:جنيها|جنيه|جنية|ج\s?\.?\s?م\.?|egp|pounds?|l\.?e\.?)/i;
+const CURRENCY_WORD = /(?:جنيهات|جنيهًا|جنيهاً|جنيها|جنيه|جنية|ج\s?\.?\s?م\.?|egp|pounds?|l\.?e\.?)/i;
 const TRAILING_CURRENCY = new RegExp(`\\s*${CURRENCY_WORD.source}\\s*$`, "i");
 const LEADING_CURRENCY = new RegExp(`^\\s*${CURRENCY_WORD.source}\\s*`, "i");
 
