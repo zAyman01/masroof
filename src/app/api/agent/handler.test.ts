@@ -1,0 +1,94 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { MissingApiKeyError, type AgentModel, type ChatRequest } from "@/ai/gemini";
+import { getDb, migrate, type Db } from "@/db/client";
+import { generateKarim, loadLedger } from "@/db/seed-data";
+import { handleAgent, type AgentDeps } from "./handler";
+
+const URL_ = "http://localhost/api/agent";
+const NOW = new Date(Date.UTC(2026, 10, 29, 10));
+
+let db: Db;
+let reqs: ChatRequest[];
+
+function model(reply = "Hello."): AgentModel {
+  return {
+    async chat(req) {
+      reqs.push(req);
+      return { role: "model", parts: [{ text: reply }] };
+    },
+    async generateJson() {
+      return "{}";
+    },
+  };
+}
+
+function deps(over: Partial<AgentDeps> = {}): AgentDeps {
+  return { getClient: () => model(), getDb: () => db, now: () => NOW, ...over };
+}
+
+const post = (body: unknown) =>
+  new Request(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+describe("POST /api/agent", () => {
+  beforeEach(() => {
+    db = getDb(":memory:");
+    migrate(db);
+    reqs = [];
+  });
+
+  it("200: returns the runAgent output", async () => {
+    loadLedger(db, generateKarim("2026-11-29"));
+    const res = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), deps());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ text: "Hello.", evidenceIds: [] });
+    expect(reqs[0].systemInstruction).toContain("2026-11-29");
+  });
+
+  it("400 on invalid bodies", async () => {
+    loadLedger(db, generateKarim("2026-11-29"));
+    const bad = [
+      {},
+      { history: [] },
+      { history: Array.from({ length: 21 }, () => ({ role: "user", text: "x" })) },
+      { history: [{ role: "user", text: "x".repeat(2001) }] },
+      { history: [{ role: "system", text: "x" }] },
+      { history: [{ role: "user", text: "" }] },
+      { history: [{ role: "user", text: "hi" }, { role: "model", text: "Hello." }] },
+    ];
+    for (const b of bad) expect((await handleAgent(post(b), deps())).status, JSON.stringify(b).slice(0, 60)).toBe(400);
+    const broken = new Request(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: "{" });
+    expect((await handleAgent(broken, deps())).status).toBe(400);
+  });
+
+  it("503 when the key is missing", async () => {
+    const res = await handleAgent(
+      post({ history: [{ role: "user", text: "hi" }] }),
+      deps({
+        getClient: () => {
+          throw new MissingApiKeyError();
+        },
+      }),
+    );
+    expect(res.status).toBe(503);
+  });
+
+  it("409 with no profile", async () => {
+    const res = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), deps());
+    expect(res.status).toBe(409);
+  });
+
+  it("502 generic on model errors, without leaking the message", async () => {
+    loadLedger(db, generateKarim("2026-11-29"));
+    const failing: AgentModel = {
+      async chat() {
+        throw new Error("secret upstream detail");
+      },
+      async generateJson() {
+        return "{}";
+      },
+    };
+    const res = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), deps({ getClient: () => failing }));
+    expect(res.status).toBe(502);
+    expect(JSON.stringify(await res.json())).not.toContain("secret");
+  });
+});
