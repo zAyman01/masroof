@@ -1,24 +1,19 @@
 import type { Config } from "../config";
 import { confidenceFor, type Detector, type Finding } from "../finding";
 import { divRoundHalfUp } from "../money";
-import { detectRecurring } from "../recurring";
+import { detectRecurring, doubleMedian } from "../recurring";
 import type { LedgerSnapshot } from "../snapshot";
 import type { Txn } from "../types";
 
 /** Float guard for exact-boundary comparisons (e.g. a step of exactly 5%). */
 const EPS = 1e-9;
 
-/** Twice the median, so even-length medians stay integer. */
-function doubleMedian(xs: number[]): number {
-  const s = [...xs].sort((a, b) => a - b);
-  const mid = s.length >> 1;
-  return s.length % 2 ? s[mid] * 2 : s[mid - 1] + s[mid];
-}
-
 /**
  * SPEC §9 PriceIncrease. A recurring series (completed cycles only) whose earlier charges are
  * stable (every one within `stableMaxVariation` of their median) and whose latest charge is at
- * least `minStep` above that median. Impact is latest minus the earlier median, monthly.
+ * least `minStep` above that median. The latest charge must fall in the latest completed cycle,
+ * so a stale series (step several cycles ago, or no longer charged) does not re-fire under a
+ * rolling key. Impact is latest minus the earlier median, monthly.
  */
 export const priceIncrease: Detector = (s: LedgerSnapshot, cfg: Config): Finding[] => {
   const confidence = confidenceFor(s, cfg.confidence);
@@ -40,8 +35,9 @@ export const priceIncrease: Detector = (s: LedgerSnapshot, cfg: Config): Finding
     if (step2 <= 0 || step2 < cfg.priceIncrease.minStep * med2 - EPS) continue;
 
     const latestTxn = byId.get(series.evidenceIds[series.evidenceIds.length - 1]);
-    const cat = latestTxn ? s.categories[latestTxn.categoryId] : undefined;
-    const essential = cat ? cat.essential : (latestTxn?.essential ?? false);
+    if (!latestTxn || latestTxn.date < cycleStart) continue;
+    const cat = s.categories[latestTxn.categoryId];
+    const essential = cat ? cat.essential : latestTxn.essential;
     out.push({
       key: `PriceIncrease:${series.seriesKey}:${cycleStart}`,
       type: "PriceIncrease",

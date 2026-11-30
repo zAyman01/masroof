@@ -22,7 +22,7 @@ const EPS = 1e-9;
 const dayNumber = (date: string): number => Math.round(Date.parse(`${date}T00:00:00Z`) / MS_PER_DAY);
 
 /** Twice the median, so even-length medians stay integer. */
-function doubleMedian(xs: number[]): number {
+export function doubleMedian(xs: number[]): number {
   const s = [...xs].sort((a, b) => a - b);
   const mid = s.length >> 1;
   return s.length % 2 ? s[mid] * 2 : s[mid - 1] + s[mid];

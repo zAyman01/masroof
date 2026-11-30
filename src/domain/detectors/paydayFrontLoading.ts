@@ -15,7 +15,7 @@ const daysBetween = (from: string, to: string): number => Math.round((Date.parse
  * spent in the first `earlyDays` days (date - cycle.start < earlyDays). Cycles with no variable
  * spend have no share and are left out of the mean. Fires when the mean share is at least
  * max(multiplier x earlyDays / mean cycle length, minShare). Timing finding: impact is null.
- * Evidence is the latest completed cycle's first-week variable expenses (capped).
+ * Evidence is the first-week variable expenses of the most recent completed cycle that has any (capped).
  */
 export const paydayFrontLoading: Detector = (s: LedgerSnapshot, cfg: Config): Finding[] => {
   const confidence = confidenceFor(s, cfg.confidence);
@@ -41,8 +41,12 @@ export const paydayFrontLoading: Detector = (s: LedgerSnapshot, cfg: Config): Fi
   if (mean < threshold - EPS) return [];
 
   const latest = s.past[0];
-  const evidenceIds = latest.txns
-    .filter((t) => t.type === "expense" && t.nature === "variable" && daysBetween(latest.cycle.start, t.date) < earlyDays)
+  const firstWeek = (c: (typeof s.past)[number]) =>
+    c.txns.filter((t) => t.type === "expense" && t.nature === "variable" && daysBetween(c.cycle.start, t.date) < earlyDays);
+  // Most recent completed cycle that has first-week variable spend: never empty (the mean is > 0 only if one exists).
+  const evidenceCycle = s.past.find((c) => firstWeek(c).length > 0);
+  if (!evidenceCycle) return [];
+  const evidenceIds = firstWeek(evidenceCycle)
     .map((t) => t.id)
     .slice(0, MAX_EVIDENCE);
 

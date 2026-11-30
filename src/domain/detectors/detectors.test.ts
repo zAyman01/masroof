@@ -27,10 +27,10 @@ const STARTS = ["2026-01-01", "2026-01-31", "2026-03-02", "2026-04-01", "2026-05
 const dayOf = (start: string, d: number) => new Date(Date.parse(start) + d * 86_400_000).toISOString().slice(0, 10);
 
 /** n completed 30-day cycles, most recent first (index 0 = latest). */
-function snap(perCycle: (i: number, start: string) => Txn[], n: number): LedgerSnapshot {
+function snap(perCycle: (i: number, start: string) => Txn[], n: number, len = 30): LedgerSnapshot {
   const past = Array.from({ length: n }, (_, i) => {
     const start = STARTS[n - 1 - i];
-    return { cycle: { start, end: dayOf(start, 29), lengthDays: 30 }, txns: perCycle(i, start) };
+    return { cycle: { start, end: dayOf(start, len - 1), lengthDays: len }, txns: perCycle(i, start) };
   });
   return {
     today: "2026-08-01",
@@ -107,6 +107,14 @@ describe("priceIncrease", () => {
   it("a price drop does not fire", () => {
     expect(priceIncrease(snap(sub([12000, 15000, 15000, 15000]), 4), CONFIG)).toEqual([]);
   });
+  it("stale series (step 3 cycles ago, no recent charge) does not fire", () => {
+    const amts = [0, 0, 0, 17500, 15000, 15000];
+    const stale = (i: number, start: string) => (amts[i] ? sub(amts)(i, start) : []);
+    expect(priceIncrease(snap(stale, 6), CONFIG)).toEqual([]);
+    // same series with the step in the latest completed cycle does fire
+    const fresh = [17500, 15000, 15000, 15000, 15000, 15000];
+    expect(priceIncrease(snap(sub(fresh), 6), CONFIG)).toHaveLength(1);
+  });
   it("essential category gets a review card", () => {
     expect(priceIncrease(snap(sub([17500, 15000, 15000, 15000], 1), 4), CONFIG)[0].card).toBe("review");
   });
@@ -138,5 +146,47 @@ describe("paydayFrontLoading", () => {
   });
   it("suppressed under 3 cycles", () => {
     expect(runDetectors(snap(spend(600, 400), 2))).toEqual([]);
+  });
+  it("28-day cycles raise the threshold to 1.5 x 7/28 = 0.375", () => {
+    // share 0.36: fires at 30 days (threshold 0.35), not at 28.
+    expect(paydayFrontLoading(snap(spend(359, 640), 3, 30), CONFIG)).toHaveLength(1);
+    expect(paydayFrontLoading(snap(spend(359, 640), 3, 28), CONFIG)).toEqual([]);
+    const f = paydayFrontLoading(snap(spend(379, 620), 3, 28), CONFIG);
+    expect(f).toHaveLength(1);
+    expect(f[0].metrics.threshold).toBeCloseTo(0.375, 9);
+  });
+  it("evidence falls back to the latest cycle that has first-week variable spend", () => {
+    const s = snap(
+      (i, st) =>
+        i === 0
+          ? [txn(dayOf(st, 20), 100, { nature: "variable", categoryId: 3 })]
+          : spend(600, 400)(i, st),
+      3,
+    );
+    const f = paydayFrontLoading(s, CONFIG);
+    expect(f).toHaveLength(1);
+    expect(f[0].key).toBe(`PaydayFrontLoading:variable:${s.past[0].cycle.start}`);
+    const ids = new Set(s.past[1].txns.filter((t) => t.date < dayOf(s.past[1].cycle.start, 7)).map((t) => t.id));
+    expect(new Set(f[0].evidenceIds)).toEqual(ids);
+    expect(f[0].evidenceIds.length).toBeGreaterThan(0);
+  });
+});
+
+describe("runDetectors", () => {
+  const rich = (i: number, start: string) => [
+    txn(dayOf(start, 5), [1300, 1200, 1100, 1000, 1000, 1000][i]),
+    txn(dayOf(start, 10), 15000 + (i === 0 ? 2500 : 0), { merchantNorm: "shahid", categoryId: 2, essential: false }),
+    txn(dayOf(start, 1), 5000, { nature: "variable", categoryId: 3 }),
+    txn(dayOf(start, 20), 1000, { nature: "variable", categoryId: 3 }),
+  ];
+  it("finding keys do not change with `today` inside one cycle", () => {
+    const s = snap(rich, 6);
+    const a = runDetectors({ ...s, today: "2026-08-01" });
+    const b = runDetectors({ ...s, today: "2026-08-20" });
+    expect(a.map((f) => f.type).sort()).toEqual(["FixedDrift", "PaydayFrontLoading", "PriceIncrease"]);
+    expect(b.map((f) => f.key)).toEqual(a.map((f) => f.key));
+  });
+  it("no completed cycles: no findings, no crash", () => {
+    expect(runDetectors(snap(rich, 0))).toEqual([]);
   });
 });
