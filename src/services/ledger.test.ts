@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { getDb, migrate } from "../db/client";
-import { createUser, listTxns, softDeleteTxn } from "../db/repo";
+import { createUser, insertTxns, listTxns, softDeleteTxn } from "../db/repo";
 import { generateKarim, loadLedger } from "../db/seed-data";
 import { cycleFor } from "../domain/cycle";
 import { affordCheck, goalPlan, safeToSpend } from "../domain/formulas";
-import { seedCategories } from "../db/categories";
+import { getCategories, seedCategories } from "../db/categories";
 import { buildSnapshot } from "./ledger";
 
 const TODAY = "2026-11-29";
@@ -48,10 +48,38 @@ describe("buildSnapshot", () => {
     seedCategories(db);
     const userId = createUser(db, { name: "New", language: "en", salary: 1_000_000, payDay: 1 });
     const s = buildSnapshot(db, userId, "2026-11-10");
-    expect(s.past).toHaveLength(6);
-    expect(s.past.every((c) => c.txns.length === 0)).toBe(true);
+    expect(s.past).toHaveLength(0);
     expect(s.current.txns).toHaveLength(1);
     expect(safeToSpend(s).income).toBe(1_000_000);
+    expect(goalPlan(s, 2_000_000, 0, "2027-04-29").feasible).toBe("unknown");
+  });
+
+  it("past stops at the oldest cycle with data; meanSurplus uses only real cycles", () => {
+    const db = getDb(":memory:");
+    migrate(db);
+    seedCategories(db);
+    const userId = createUser(db, { name: "Partial", language: "en", salary: 1_000_000, payDay: 1 });
+    const id = (key: string) => getCategories(db).find((c) => c.key === key)!.id;
+    const row = (type: "income" | "expense", key: string, amount: number) => ({
+      date: "2026-10-03", amount, type, categoryId: id(key), merchantNorm: key, note: "", source: "seed" as const,
+    });
+    insertTxns(db, userId, "seed:2026-10-03", [row("income", "salary", 1_000_000), row("expense", "groceries", 300_000)]);
+    const s = buildSnapshot(db, userId, "2026-11-10");
+    expect(s.past).toHaveLength(1);
+    expect(goalPlan(s, 2_000_000, 0, "2027-04-29").meanSurplus).toBe(700_000);
+  });
+
+  it("an empty cycle between real ones stays", () => {
+    const db = getDb(":memory:");
+    migrate(db);
+    seedCategories(db);
+    const userId = createUser(db, { name: "Gap", language: "en", salary: 1_000_000, payDay: 1 });
+    const salary = getCategories(db).find((c) => c.key === "salary")!.id;
+    insertTxns(db, userId, "seed:2026-08-03", [
+      { date: "2026-08-03", amount: 1_000_000, type: "income", categoryId: salary, merchantNorm: "salary", note: "", source: "seed" },
+    ]);
+    // today 2026-11-10: completed = Oct (empty), Sep (empty), Aug (data), Jul..May (empty, dropped)
+    expect(buildSnapshot(db, userId, "2026-11-10").past).toHaveLength(3);
   });
 
   it("excludes soft-deleted txns from the snapshot", () => {

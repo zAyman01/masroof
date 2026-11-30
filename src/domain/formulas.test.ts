@@ -132,6 +132,16 @@ describe("safeToSpend", () => {
     expect(r.variable).toBe(40_000 + 10_000);
   });
 
+  it("fixed item pointing at a variable category is ignored (no double counting)", () => {
+    const s = snap({
+      current: [txn(GROC, 300_000, "2026-11-05")],
+      fixedItems: [{ categoryId: GROC, expected: 500_000 }],
+    });
+    const r = safeToSpend(s);
+    expect(r.fixed).toBe(0);
+    expect(r.variable).toBe(300_000);
+  });
+
   it("overspent", () => {
     const r = safeToSpend(base({ variable: 1_200_000 }));
     expect(r.available).toBe(-200_000);
@@ -267,6 +277,14 @@ describe("goalPlan", () => {
       { categoryId: OUT, amount: 67 },
       { categoryId: SHOP, amount: 33 },
     ]);
+  });
+
+  it("already met (required 0): feasible true, nothing to extend or cut", () => {
+    const poor = [pastCycle("2026-10-05", 100, [[RENT, 5_000]])];
+    for (const past of [[], poor]) {
+      const r = goalPlan(snap({ today, past }), 500_000, 500_000, "2027-04-29");
+      expect(r).toMatchObject({ required: 0, feasible: true, extendToMonths: null, freeNeeded: null, cutFrom: [] });
+    }
   });
 
   it("no history: unknown", () => {

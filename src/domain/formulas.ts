@@ -69,7 +69,10 @@ function perDay(available: Piasters, days: number): Piasters {
  */
 function fixedTotal(s: LedgerSnapshot): Piasters {
   const expected = new Map<number, Piasters>();
-  for (const f of s.fixedItems) expected.set(f.categoryId, (expected.get(f.categoryId) ?? 0) + f.expected);
+  for (const f of s.fixedItems) {
+    if (s.categories[f.categoryId]?.nature !== "fixed") continue;
+    expected.set(f.categoryId, (expected.get(f.categoryId) ?? 0) + f.expected);
+  }
   const actual = new Map<number, Piasters>();
   for (const t of s.current.txns) {
     if (t.type === "expense" && t.nature === "fixed") {
@@ -163,10 +166,14 @@ export function goalPlan(s: LedgerSnapshot, target: Piasters, saved: Piasters, d
   const gap = Math.max(0, target - saved);
   const required = ceilDiv(gap, months);
   const cycles = s.past.slice(0, SURPLUS_CYCLES);
-  if (cycles.length === 0) {
+  const meanOrNull = cycles.length === 0 ? null : meanHalfUp(sum(cycles.map(surplus)), cycles.length);
+  if (required === 0) {
+    return { required, meanSurplus: meanOrNull, feasible: true, extendToMonths: null, freeNeeded: null, cutFrom: [] };
+  }
+  if (meanOrNull === null) {
     return { required, meanSurplus: null, feasible: "unknown", extendToMonths: null, freeNeeded: null, cutFrom: [] };
   }
-  const meanSurplus = meanHalfUp(sum(cycles.map(surplus)), cycles.length);
+  const meanSurplus = meanOrNull;
   if (required <= meanSurplus) {
     return { required, meanSurplus, feasible: true, extendToMonths: null, freeNeeded: null, cutFrom: [] };
   }
