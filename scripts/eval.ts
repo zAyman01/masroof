@@ -9,24 +9,15 @@
  *
  * Transient failures (429, 5xx, network) are retried 3 times with exponential backoff, honouring
  * the server's retryDelay. A case still failing on 429 / RESOURCE_EXHAUSTED is ERROR(quota), not
- * FAIL; if every case hits the quota it prints "QUOTA: re-run later". Always exits 0 once the run
- * completes. Exits 0 with "SKIPPED: GEMINI_API_KEY not set" when the key is empty.
+ * FAIL; if every case hits the quota it prints "QUOTA: re-run later". Exits 0 with
+ * "SKIPPED: GEMINI_API_KEY not set" when the key is empty.
+ *
+ * Exit code: 0 whenever the run completes, even with FAIL rows. This is a report for humans,
+ * not a CI gate: it depends on a live model and its quota. Read the TOTAL line.
  */
-import { runAgent, type AgentResult } from "../src/ai/agent";
-import { getModel, type AgentModel, type ChatRequest } from "../src/ai/gemini";
+import { getModel } from "../src/ai/gemini";
 import { todayCairo } from "../src/lib/today";
-import {
-  CASES,
-  isQuotaError,
-  rowCountDelta,
-  rowCounts,
-  seededDb,
-  summary,
-  toolCallsFrom,
-  type EvalCase,
-  type Status,
-  type ToolCall,
-} from "../tests/eval/cases";
+import { CASES, isQuotaError, runCase, summary, unknownIds, type Status } from "../tests/eval/cases";
 import { sleep, withRetry } from "./eval-retry";
 
 const RETRIES = 3;
@@ -35,26 +26,6 @@ const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`
 const DELAY_MS = Number(arg("delay") ?? 2000);
 const ONLY = arg("only")?.split(",").map(Number);
 const VERBOSE = process.argv.includes("--verbose");
-
-type Run = { reply: AgentResult; calls: ToolCall[]; delta: number };
-
-/** One attempt: fresh database, runAgent, tool calls and row-count delta. */
-async function attempt(c: EvalCase, base: AgentModel, today: string): Promise<Run> {
-  const { db, userId } = seededDb(today, c.ledger);
-  let last: ChatRequest | undefined;
-  const model: AgentModel = {
-    generateJson: (req) => base.generateJson(req),
-    chat: (req) => {
-      last = req;
-      return base.chat(req);
-    },
-  };
-  const before = rowCounts(db, userId);
-  const reply = await runAgent({ db, userId, today, nowMs: Date.now() }, [{ role: "user", text: c.input }], model);
-  const delta = rowCountDelta(before, rowCounts(db, userId));
-  db.$client.close();
-  return { reply, calls: toolCallsFrom(last), delta };
-}
 
 const oneLine = (s: string, max = 70) => s.replace(/\s+/g, " ").slice(0, max);
 
@@ -65,6 +36,8 @@ async function main() {
   }
   const base = getModel();
   const today = todayCairo();
+  const unknown = unknownIds(ONLY, CASES);
+  if (unknown.length > 0) console.log(`WARNING: unknown --only id(s) ignored: ${unknown.join(",")}`);
   const cases = ONLY ? CASES.filter((c) => ONLY.includes(c.id)) : CASES;
   console.log(`model: ${process.env.GEMINI_MODEL || "gemini-3.5-flash"}, today: ${today}, cases: ${cases.length}`);
   console.log("#  | result       | expect | tools | detail");
@@ -76,7 +49,7 @@ async function main() {
     let detail: string;
     let tools = "-";
     try {
-      const run = await withRetry(() => attempt(c, base, today), {
+      const run = await withRetry(() => runCase(c, base, today), {
         retries: RETRIES,
         baseMs: BACKOFF_MS,
         onRetry: (e, n, ms) => console.log(`   case ${c.id} retry ${n}/${RETRIES} in ${ms} ms (${(e as { status?: number }).status ?? "network"})`),
