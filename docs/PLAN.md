@@ -80,7 +80,7 @@ Routes are thin. Every number the user sees comes from `domain/` functions.
 
   pnpm 10+ blocks dependency build scripts by default. Allow the native builds (`better-sqlite3`, `esbuild`, `sharp`, and any other the install warns about) in `pnpm-workspace.yaml` (`onlyBuiltDependencies`) so `better-sqlite3` loads on a clean install.
 
-  Write `.env.example` **and** a git-ignored `.env` with the same keys: `GEMINI_API_KEY=` (left empty; the user fills it), `GEMINI_MODEL=gemini-flash-latest`, `DATABASE_PATH=./data/masroof.db`.
+  Write `.env.example` **and** a git-ignored `.env` with the same keys: `GEMINI_API_KEY=` (left empty; the user fills it), `GEMINI_MODEL=gemini-3.5-flash`, `DATABASE_PATH=./data/masroof.db`.
 
 - [ ] **Step 2:** Add these scripts:
 
