@@ -97,7 +97,28 @@ export function getUser(db: Db, userId: number): User {
   return row;
 }
 
+/** Replaces the user's profile fields. Throws if the user does not exist. */
+export function updateUser(db: Db, userId: number, u: NewUser): void {
+  const { changes } = db
+    .update(users)
+    .set({ name: u.name, language: u.language, salary: u.salary, payDay: u.payDay })
+    .where(eq(users.id, userId))
+    .run();
+  if (changes === 0) throw new Error(`User not found: ${userId}`);
+}
+
 // --------------------------------------------------------- transactions
+
+/** True if this user owns the transaction, soft-deleted or not. Lets undo/restore tell 404 from a no-op. */
+export function txnExists(db: Db, userId: number, id: number): boolean {
+  return (
+    db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .get() !== undefined
+  );
+}
 
 /**
  * Non-deleted transactions with `from <= date <= to` (inclusive, YYYY-MM-DD),

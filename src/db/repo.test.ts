@@ -23,6 +23,8 @@ import {
   setMerchantMemory,
   softDeleteTxn,
   upsertFixedItem,
+  txnExists,
+  updateUser,
   upsertGoal,
   type NewTxn,
 } from "./repo";
@@ -77,9 +79,26 @@ describe("users", () => {
   it("throws for a missing user", () => {
     expect(() => getUser(db, 999)).toThrow();
   });
+  it("updateUser changes only that user's profile", () => {
+    updateUser(db, u1, { name: "Mona K", language: "en", salary: 1_200_000, payDay: 28 });
+    expect(getUser(db, u1)).toMatchObject({ name: "Mona K", language: "en", salary: 1_200_000, payDay: 28 });
+    expect(getUser(db, u2)).toMatchObject({ name: "Omar", salary: 500_000, payDay: 1 });
+  });
+  it("updateUser throws for a missing user", () => {
+    expect(() => updateUser(db, 999, { name: "x", language: "ar", salary: 0, payDay: 1 })).toThrow();
+  });
 });
 
 describe("transactions", () => {
+  it("txnExists is user-scoped and counts soft-deleted rows", () => {
+    const [id] = insertTxns(db, u1, "bx", [row()]);
+    expect(txnExists(db, u1, id)).toBe(true);
+    expect(txnExists(db, u2, id)).toBe(false);
+    expect(txnExists(db, u1, id + 100)).toBe(false);
+    softDeleteTxn(db, u1, id);
+    expect(txnExists(db, u1, id)).toBe(true);
+  });
+
   it("soft delete hides a record and restore brings it back", () => {
     const [id] = insertTxns(db, u1, "b1", [row()]);
     expect(listTxns(db, u1, "2026-03-01", "2026-03-31").map((t) => t.id)).toEqual([id]);
