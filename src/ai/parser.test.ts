@@ -24,6 +24,13 @@ const TWO = JSON.stringify({
   ],
 });
 
+describe("RESPONSE_JSON_SCHEMA", () => {
+  it("has no array-length limits or numeric bounds (Gemini rejects them as too many states)", () => {
+    const text = JSON.stringify(RESPONSE_JSON_SCHEMA);
+    expect(text).not.toMatch(/"(maxItems|minItems|minimum|maximum|maxLength|pattern|format)"/);
+  });
+});
+
 describe("parseEntries", () => {
   it("turns two raw entries into two drafts", async () => {
     const client = fake(TWO);

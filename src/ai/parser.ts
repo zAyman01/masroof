@@ -17,13 +17,17 @@ export type ParseInput = { text?: string; audio?: { data: Buffer; mimeType: stri
 const MAX_ENTRIES = 20;
 const CATEGORY_KEYS = [...EXPENSE_CATEGORY_KEYS, ...INCOME_CATEGORY_KEYS];
 
-/** JSON Schema sent to Gemini (`responseJsonSchema`); mirrors `RawEntry[]` wrapped in `{ entries }`. */
+/**
+ * JSON Schema sent to Gemini (`responseJsonSchema`); mirrors `RawEntry[]` wrapped in `{ entries }`.
+ * Kept free of array-length limits and numeric bounds: Gemini rejects those as "too many states
+ * for serving" (HTTP 400). The entry cap and the confidence range are enforced by zod and
+ * postProcess instead.
+ */
 export const RESPONSE_JSON_SCHEMA = {
   type: "object",
   properties: {
     entries: {
       type: "array",
-      maxItems: MAX_ENTRIES,
       items: {
         type: "object",
         properties: {
@@ -33,7 +37,7 @@ export const RESPONSE_JSON_SCHEMA = {
           note: { type: "string", description: "What the money was for, short, in the user's words." },
           category_guess: { type: "string", enum: CATEGORY_KEYS },
           date: { type: "string", description: "YYYY-MM-DD" },
-          confidence: { type: "number", minimum: 0, maximum: 1 },
+          confidence: { type: "number", description: "0 to 1" },
         },
         required: ["amount", "type", "merchant", "note", "category_guess", "date", "confidence"],
         propertyOrdering: ["amount", "type", "merchant", "note", "category_guess", "date", "confidence"],
