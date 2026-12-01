@@ -9,21 +9,12 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "typecheck": "next typegen && tsc --noEmit",
-    "db:generate": "drizzle-kit generate",
-    "db:push": "drizzle-kit push",
-    "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
-    "eval": "tsx --env-file-if-exists=.env scripts/eval.ts",
-    "eval:voice": "tsx --env-file-if-exists=.env scripts/eval-voice.ts",
-    "eval:detectors": "tsx scripts/eval-detectors.ts"
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
-    "@google/genai": "^3.6.1",
-    "better-sqlite3": "^13.2.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
-    "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.84.0",
     "next": "16.4.6",
     "react": "19.3.0",
@@ -35,15 +26,12 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "drizzle-kit": "^0.31.11",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
-    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
   },

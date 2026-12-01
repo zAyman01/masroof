@@ -3,6 +3,6 @@ import { loadProfile } from "@/lib/profile";
 
 export const dynamic = "force-dynamic";
 
-export default function Home() {
-  redirect(loadProfile() ? "/dashboard" : "/setup");
+export default async function Home() {
+  redirect((await loadProfile()) ? "/dashboard" : "/setup");
 }

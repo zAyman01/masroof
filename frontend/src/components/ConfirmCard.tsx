@@ -4,7 +4,7 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
-import type { Draft } from "@/ai/postprocess";
+import type { Draft } from "@/lib/drafts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

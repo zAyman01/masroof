@@ -1,7 +1,21 @@
-import type { Draft, Flag } from "@/ai/postprocess";
 import { toPiasters } from "@/domain/money";
 import type { Piasters } from "@/domain/types";
 import type { DictKey } from "./i18n";
+
+export type Flag = "amount_invalid" | "date_out_of_range" | "possible_duplicate" | "low_confidence";
+
+/** A validated entry for the confirm card. */
+export type Draft = {
+  draftId: string;
+  amount: Piasters;
+  type: "income" | "expense";
+  categoryKey: string;
+  merchantNorm: string;
+  note: string;
+  date: string;
+  confidence: number;
+  flags: Flag[];
+};
 
 export type EntrySource = "voice" | "text" | "form";
 

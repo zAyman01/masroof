@@ -1,14 +1,14 @@
-import { getDb } from "@/db/client";
-import { getUser, type User } from "@/db/repo";
-import { currentUserId, NoProfileError } from "./session";
+import { getProfile } from "./backend";
 
-/** The current user, or null before setup. Other errors propagate. */
-export function loadProfile(): User | null {
-  try {
-    const db = getDb();
-    return getUser(db, currentUserId(db));
-  } catch (e) {
-    if (e instanceof NoProfileError) return null;
-    throw e;
-  }
+export type User = {
+  id: number;
+  name: string;
+  language: "ar" | "en";
+  salary: number;
+  payDay: number;
+};
+
+/** The current user, or null before setup. */
+export async function loadProfile(): Promise<User | null> {
+  return getProfile();
 }

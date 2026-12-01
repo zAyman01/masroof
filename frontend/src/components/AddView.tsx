@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2Icon } from "lucide-react";
-import type { Draft } from "@/ai/postprocess";
+import type { Draft } from "@/lib/drafts";
 import { ConfirmCard } from "@/components/ConfirmCard";
 import { Recorder } from "@/components/Recorder";
 import { FieldError } from "@/components/FieldError";

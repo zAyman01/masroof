@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
 import { HourglassIcon, RepeatIcon } from "lucide-react";
 import { FindingCard, type FindingView } from "@/components/FindingCard";
-import { getDb } from "@/db/client";
-import type { Target } from "@/db/repo";
-import { safeToSpend } from "@/domain/formulas";
+import type { TargetProgress } from "@/services/coach";
+import type { Target } from "@/services/coach";
 import { formatMoney } from "@/domain/money";
-import { detectRecurring } from "@/domain/recurring";
+import type { Category } from "@/domain/types";
+import type { Finding } from "@/domain/finding";
 import { catName } from "@/lib/category-options";
 import { progressPct } from "@/lib/goals";
 import { localDigits, dict, type Dict, type Lang } from "@/lib/i18n";
@@ -13,10 +13,18 @@ import { acceptSpecFor, displayMerchant, fill, findingCopy, weeklySuggestion } f
 import { loadProfile } from "@/lib/profile";
 import { todayCairo } from "@/lib/today";
 import { cn } from "@/lib/utils";
-import { getFindings, type TargetProgress } from "@/services/coach";
-import { buildSnapshot } from "@/services/ledger";
+import { backendFetch } from "@/lib/backend";
 
 export const dynamic = "force-dynamic";
+
+type InsightsDto = {
+  suppressed: boolean;
+  findings: Finding[];
+  targets: Array<{ target: Target; progress: TargetProgress | null }>;
+  categories: Category[];
+  safePerDay: number;
+  recurring: Array<{ seriesKey: string; merchantNorm: string; amounts: number[]; lastAmount: number; priceChangePct: number | null; evidenceIds: number[] }>;
+};
 
 function targetLabel(target: Target, t: Dict, categoryName: string | null): string {
   switch (target.kind) {
@@ -64,23 +72,22 @@ function TargetRow({ label, progress, t, lang }: { label: string; progress: Targ
   );
 }
 
-export default function InsightsPage() {
-  const profile = loadProfile();
+export default async function InsightsPage() {
+  const profile = await loadProfile();
   if (!profile) redirect("/setup");
   const lang = profile.language;
   const t = dict(lang);
-  const db = getDb();
   const today = todayCairo();
-  const coach = getFindings(db, profile.id, today);
-  const s = buildSnapshot(db, profile.id, today);
-  const categories = Object.values(s.categories);
+  const coach = await backendFetch<InsightsDto>(`/api/insights?today=${today}`);
+  const categories = coach.categories;
+  const categoriesById = Object.fromEntries(categories.map((c) => [c.id, c]));
   const byKey = Object.fromEntries(categories.map((c) => [c.key, c]));
   const categoryIdByKey = Object.fromEntries(categories.map((c) => [c.key, c.id]));
-  const weekly = weeklySuggestion(safeToSpend(s).safePerDay);
+  const weekly = weeklySuggestion(coach.safePerDay);
 
   const findings: FindingView[] = coach.findings.map((f) => {
     const accept = acceptSpecFor(f, { categoryIdByKey, weekly });
-    const cat = accept.categoryId !== undefined ? s.categories[accept.categoryId] : undefined;
+    const cat = accept.categoryId !== undefined ? categoriesById[accept.categoryId] : undefined;
     return {
       key: f.key,
       ...findingCopy(f, byKey, t, lang),
@@ -93,7 +100,7 @@ export default function InsightsPage() {
       categoryName: cat ? catName(cat, lang) : null,
     };
   });
-  const subscriptions = detectRecurring(s);
+  const subscriptions = coach.recurring;
 
   return (
     <div className="space-y-8">
@@ -136,7 +143,7 @@ export default function InsightsPage() {
         ) : (
           <ul className="divide-y divide-border rounded-2xl bg-card ring-1 ring-border">
             {coach.targets.map(({ target, progress }) => {
-              const cat = target.categoryId !== null ? s.categories[target.categoryId] : undefined;
+              const cat = target.categoryId !== null ? categoriesById[target.categoryId] : undefined;
               return (
                 <li key={target.id} className="px-4 py-4">
                   <TargetRow label={targetLabel(target, t, cat ? catName(cat, lang) : null)} progress={progress} t={t} lang={lang} />

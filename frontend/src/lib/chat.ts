@@ -1,4 +1,4 @@
-import type { Draft } from "@/ai/postprocess";
+import type { Draft } from "@/lib/drafts";
 
 /** Mirrors /api/agent limits. */
 export const MAX_HISTORY = 20;

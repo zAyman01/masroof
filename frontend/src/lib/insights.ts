@@ -1,4 +1,4 @@
-import type { TargetKind } from "@/db/repo";
+import type { TargetKind } from "@/services/coach";
 import type { Finding } from "@/domain/finding";
 import { formatMoney } from "@/domain/money";
 import type { Piasters } from "@/domain/types";

@@ -1,35 +1,38 @@
-import { getCategories } from "@/db/categories";
-import { getDb } from "@/db/client";
-import { listFixedItems } from "@/db/repo";
+import { backendFetch, BackendError } from "@/lib/backend";
 import { SetupForm, type SetupInitial } from "@/components/SetupForm";
-import { toOptions } from "@/lib/category-options";
+import { piastersToEgpText } from "@/lib/drafts";
 import { dict } from "@/lib/i18n";
 import { loadProfile } from "@/lib/profile";
-import { piastersToEgpText } from "@/lib/drafts";
 
 export const dynamic = "force-dynamic";
 
-export default function SetupPage() {
-  const db = getDb();
-  const profile = loadProfile();
-  const categories = getCategories(db);
-  const fixedCategories = toOptions(categories.filter((c) => c.kind === "expense" && c.nature === "fixed"));
-  const keyById = new Map(categories.map((c) => [c.id, c.key]));
+type CategoryOption = { key: string; nameAr: string; nameEn: string; kind: "expense" | "income"; nature: "fixed" | "variable" };
+
+export default async function SetupPage() {
+  const profile = await loadProfile();
+  const { categories } = await backendFetch<{ categories: CategoryOption[] }>("/api/categories");
+  const fixedCategories = categories.filter((c) => c.kind === "expense" && c.nature === "fixed");
   const lang = profile?.language ?? "ar";
 
-  const initial: SetupInitial | null = profile
-    ? {
-        name: profile.name,
-        language: profile.language,
-        salary: piastersToEgpText(profile.salary),
-        payDay: String(profile.payDay),
-        fixedItems: listFixedItems(db, profile.id).map((i) => ({
+  let initial: SetupInitial | null = null;
+  if (profile) {
+    try {
+      const s = await backendFetch<{ name: string; language: "ar" | "en"; salary: number; payDay: number; fixedItems: Array<{ name: string; categoryKey: string; expected: number }> }>("/api/settings");
+      initial = {
+        name: s.name,
+        language: s.language,
+        salary: piastersToEgpText(s.salary),
+        payDay: String(s.payDay),
+        fixedItems: s.fixedItems.map((i) => ({
           name: i.name,
-          categoryKey: keyById.get(i.categoryId) ?? "",
-          expected: piastersToEgpText(i.expectedAmount),
+          categoryKey: i.categoryKey,
+          expected: piastersToEgpText(i.expected),
         })),
-      }
-    : null;
+      };
+    } catch (e) {
+      if (!(e instanceof BackendError && e.status === 404)) throw e;
+    }
+  }
 
   return <SetupForm t={dict(lang)} lang={lang} initial={initial} fixedCategories={fixedCategories} />;
 }

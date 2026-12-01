@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Draft } from "@/ai/postprocess";
+import type { Draft } from "@/lib/drafts";
 import {
   buildEntriesPayload,
   computeCorrected,

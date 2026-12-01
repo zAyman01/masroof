@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2Icon, Loader2Icon, RotateCcwIcon, SendIcon } from "lucide-react";
-import type { Draft } from "@/ai/postprocess";
+import type { Draft } from "@/lib/drafts";
 import { ConfirmCard } from "@/components/ConfirmCard";
 import { EvidenceChips } from "@/components/EvidenceChips";
 import { Button } from "@/components/ui/button";

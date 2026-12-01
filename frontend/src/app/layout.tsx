@@ -28,7 +28,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   // Language comes from the profile in the database, so nothing here is prerendered.
   await connection();
-  const profile = loadProfile();
+  const profile = await loadProfile();
   const lang: Lang = profile?.language ?? "ar";
   const t = dict(lang);
   const dir = dirOf(lang);

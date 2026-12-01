@@ -5,26 +5,32 @@ import { CategoryTotals } from "@/components/CategoryTotals";
 import { FixedVariableBar } from "@/components/FixedVariableBar";
 import { Ledger } from "@/components/Ledger";
 import { SafeToSpendCard } from "@/components/SafeToSpendCard";
-import { getDb } from "@/db/client";
-import { safeToSpend } from "@/domain/formulas";
-import { categoryTotals } from "@/domain/aggregates";
-import { ledgerRows } from "@/lib/dashboard";
+import type { CategoryTotal } from "@/domain/aggregates";
+import type { SafeToSpend } from "@/domain/formulas";
+import { backendFetch } from "@/lib/backend";
+import type { LedgerRow } from "@/lib/dashboard";
 import { dict, shortDate } from "@/lib/i18n";
 import { loadProfile } from "@/lib/profile";
 import { todayCairo } from "@/lib/today";
-import { buildSnapshot } from "@/services/ledger";
 
 export const dynamic = "force-dynamic";
 
-export default function DashboardPage() {
-  const profile = loadProfile();
+type DashboardDto = {
+  cycle: { start: string; end: string };
+  safeToSpend: SafeToSpend;
+  categoryTotals: CategoryTotal[];
+  ledgerRows: LedgerRow[];
+};
+
+export default async function DashboardPage() {
+  const profile = await loadProfile();
   if (!profile) redirect("/setup");
   const lang = profile.language;
   const t = dict(lang);
-  const snapshot = buildSnapshot(getDb(), profile.id, todayCairo());
-  const sts = safeToSpend(snapshot);
-  const { cycle, txns } = snapshot.current;
-  const cycleText = `${shortDate(cycle.start, lang)} ${t.cycleTo} ${shortDate(cycle.end, lang)}`;
+  const today = todayCairo();
+  const data = await backendFetch<DashboardDto>(`/api/dashboard?today=${today}`);
+  const sts = data.safeToSpend;
+  const cycleText = `${shortDate(data.cycle.start, lang)} ${t.cycleTo} ${shortDate(data.cycle.end, lang)}`;
 
   return (
     <div className="space-y-6">
@@ -47,9 +53,9 @@ export default function DashboardPage() {
       <SafeToSpendCard s={sts} t={t} lang={lang} />
       <div className="grid gap-6 sm:grid-cols-2">
         <FixedVariableBar fixed={sts.fixed} variable={sts.variable} t={t} lang={lang} />
-        <CategoryTotals totals={categoryTotals(txns, snapshot.categories)} t={t} lang={lang} />
+        <CategoryTotals totals={data.categoryTotals} t={t} lang={lang} />
       </div>
-      <Ledger rows={ledgerRows(txns, snapshot.categories)} t={t} lang={lang} />
+      <Ledger rows={data.ledgerRows} t={t} lang={lang} />
       <Link
         href="/ledger"
         className="inline-flex h-11 items-center rounded-lg px-1 text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
