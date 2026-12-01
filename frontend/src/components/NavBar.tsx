@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   LayoutDashboardIcon,
   LightbulbIcon,
@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Dict } from "@/lib/i18n";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type NavLink = { href: string; label: string; icon: LucideIcon };
 
@@ -27,13 +26,9 @@ const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
  */
 export function NavBar({ t, hasProfile }: { t: Dict; hasProfile: boolean }) {
   const pathname = usePathname();
-  const router = useRouter();
   const signedIn = pathname !== "/login";
-  async function signOut() {
-    await createSupabaseBrowserClient().auth.signOut();
-    router.replace("/login");
-    router.refresh();
-  }
+  // Full navigation (not <Link>, which could prefetch it): the route clears the httpOnly session.
+  const signOut = () => window.location.assign("/auth/signout");
   const links: NavLink[] = hasProfile
     ? [
         { href: "/dashboard", label: t.navDashboard, icon: LayoutDashboardIcon },

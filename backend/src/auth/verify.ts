@@ -19,6 +19,8 @@ export function createVerifier(opts: { issuer: string; jwks: JWTVerifyGetKey }):
         issuer: opts.issuer,
         audience: "authenticated",
         algorithms: ["ES256", "RS256"],
+        // Absorbs clock skew between this server and Supabase.
+        clockTolerance: 30,
       }));
     } catch (e) {
       // jose reports token problems as JOSEErrors; anything else (or a JWKS fetch failure) means

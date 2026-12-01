@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { BellOffIcon, CheckIcon, ThumbsDownIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -75,7 +76,7 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
     setBusy(true);
     if (action === "accept") setAcceptError(false);
     try {
-      const res = await fetch("/api/findings", {
+      const res = await apiFetch("/api/findings", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ key: f.key, action, target }),

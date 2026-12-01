@@ -1,6 +1,6 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { supabaseEnv } from "@/lib/supabase/env";
+import { SESSION_COOKIE_OPTIONS, supabaseEnv } from "@/lib/supabase/env";
 
 const BACKEND_ORIGIN = process.env.BACKEND_ORIGIN ?? "http://127.0.0.1:3001";
 
@@ -14,6 +14,7 @@ export async function proxy(request: NextRequest) {
   const refreshed: { name: string; value: string; options: CookieOptions }[] = [];
   const { url, key } = supabaseEnv();
   const supabase = createServerClient(url, key, {
+    cookieOptions: SESSION_COOKIE_OPTIONS,
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -34,7 +35,10 @@ export async function proxy(request: NextRequest) {
   let response: NextResponse;
   if (pathname.startsWith("/api/")) {
     const headers = new Headers(request.headers);
+    // The backend reads identity only from the Bearer token; session cookies (incl. the refresh
+    // token) and any browser-sent Authorization stay here.
     headers.delete("authorization");
+    headers.delete("cookie");
     if (user) {
       const { data } = await supabase.auth.getSession();
       if (data.session) headers.set("authorization", `Bearer ${data.session.access_token}`);

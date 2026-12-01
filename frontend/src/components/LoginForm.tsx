@@ -7,10 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Dict } from "@/lib/i18n";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { normalizeDigits } from "@masroof/domain/text";
+import { sendLoginCode, verifyLoginCode } from "@/lib/auth-actions";
 
-/** Email one-time code sign-in: email, then the 6-digit code. Works inside an installed PWA. */
+/**
+ * Email one-time code sign-in: email, then the 6-digit code. Works inside an installed PWA.
+ * Both steps are Server Actions, so the session is stored in httpOnly cookies.
+ */
 export function LoginForm({ t }: { t: Dict }) {
   const router = useRouter();
   const ids = useId();
@@ -25,23 +27,18 @@ export function LoginForm({ t }: { t: Dict }) {
     if (!email.trim()) return setError(t.loginError);
     setBusy(true);
     setError(undefined);
-    const { error } = await createSupabaseBrowserClient().auth.signInWithOtp({
-      email: email.trim(),
-      options: { shouldCreateUser: true },
-    });
+    const { ok } = await sendLoginCode(email);
     setBusy(false);
-    if (error) return setError(t.loginError);
+    if (!ok) return setError(t.loginError);
     setStep("code");
   }
 
   async function verify(ev: React.FormEvent) {
     ev.preventDefault();
-    const token = normalizeDigits(code).replace(/\s/g, "");
-    if (!/^\d{6}$/.test(token)) return setError(t.loginError);
     setBusy(true);
     setError(undefined);
-    const { error } = await createSupabaseBrowserClient().auth.verifyOtp({ email: email.trim(), token, type: "email" });
-    if (error) {
+    const { ok } = await verifyLoginCode(email, code);
+    if (!ok) {
       setBusy(false);
       return setError(t.loginError);
     }

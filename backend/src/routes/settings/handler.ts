@@ -79,6 +79,21 @@ export async function handleGetSettings(userId: number | null, deps: SettingsDep
  * otherwise it is added. Existing items missing from the request are left alone.
  * Fixed items must use a fixed-nature expense category. 400 on invalid input.
  */
+/**
+ * Saves for one login run one at a time, so a double submit cannot insert the same fixed item twice
+ * (both would read the item list before either writes). In-process: the backend runs as one process.
+ */
+const saving = new Map<string, Promise<unknown>>();
+function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (saving.get(key) ?? Promise.resolve()).then(fn, fn);
+  const settled = run.catch(() => {});
+  saving.set(key, settled);
+  void settled.then(() => {
+    if (saving.get(key) === settled) saving.delete(key);
+  });
+  return run;
+}
+
 export async function handlePostSettings(
   req: Request,
   viewer: { authId: string; userId: number | null },
@@ -96,7 +111,7 @@ export async function handlePostSettings(
   try {
     const db = await deps.getDb();
     const categoryByKey = new Map((await getCategories(db)).map((c) => [c.key, c]));
-    const items = [];
+    const items: { name: string; categoryId: number; expectedAmount: number }[] = [];
     for (const item of body.fixedItems) {
       const category = categoryByKey.get(item.categoryKey);
       if (!category || category.kind !== "expense" || category.nature !== "fixed") {
@@ -106,14 +121,16 @@ export async function handlePostSettings(
     }
 
     const profile = { name: body.name, language: body.language, salary: body.salary, payDay: body.payDay };
-    const userId = viewer.userId ?? (await createUserForAuth(db, viewer.authId, profile));
-    await updateUser(db, userId, profile);
-
-    const existing = await listFixedItems(db, userId);
-    for (const item of items) {
-      const match = existing.find((x) => x.categoryId === item.categoryId && foldText(x.name) === foldText(item.name));
-      await upsertFixedItem(db, userId, match ? { ...item, id: match.id } : item);
-    }
+    const userId = await oneAtATime(viewer.authId, async () => {
+      const id = viewer.userId ?? (await createUserForAuth(db, viewer.authId, profile));
+      await updateUser(db, id, profile);
+      const existing = await listFixedItems(db, id);
+      for (const item of items) {
+        const match = existing.find((x) => x.categoryId === item.categoryId && foldText(x.name) === foldText(item.name));
+        await upsertFixedItem(db, id, match ? { ...item, id: match.id } : item);
+      }
+      return id;
+    });
     return Response.json({ userId });
   } catch (e) {
     console.error("settings save failed", e instanceof Error ? e.name : typeof e);

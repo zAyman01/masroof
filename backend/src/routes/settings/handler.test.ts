@@ -105,5 +105,6 @@ describe("/api/settings", async () => {
       handlePostSettings(post(profile), newLogin, deps()),
     ]);
     expect(await countRows(db, "users")).toBe(1);
+    expect(await countRows(db, "fixedItems")).toBe(profile.fixedItems.length);
   });
 });

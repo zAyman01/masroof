@@ -38,6 +38,9 @@ describe("createVerifier", () => {
   it("rejects an expired token", async () => {
     await expect(verify(await token({ exp: Math.floor(Date.now() / 1000) - 60 }))).rejects.toThrow();
   });
+  it("tolerates small clock skew (expired 10s ago)", async () => {
+    await expect(verify(await token({ exp: Math.floor(Date.now() / 1000) - 10 }))).resolves.toEqual({ authId: SUB });
+  });
   it("rejects a wrong issuer", async () => {
     await expect(verify(await token({ iss: "https://evil.example/auth/v1" }))).rejects.toThrow();
   });
