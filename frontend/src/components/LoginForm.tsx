@@ -48,9 +48,9 @@ export function LoginForm({ t }: { t: Dict }) {
 
   const errId = `${ids}-err`;
   return (
-    <form onSubmit={step === "email" ? sendCode : verify} noValidate className="mx-auto max-w-sm space-y-6">
+    <form onSubmit={step === "email" ? sendCode : verify} noValidate className="mx-auto max-w-sm space-y-6 py-10">
       <h1 className="text-2xl font-bold leading-snug sm:text-3xl">{t.loginTitle}</h1>
-      <div className="space-y-4 rounded-2xl bg-card p-5 ring-1 ring-border">
+      <div className="space-y-4 rounded-2xl bg-card p-5 shadow-[var(--shadow-1)] ring-1 ring-border">
         <div className="space-y-2">
           <Label htmlFor={`${ids}-email`}>{t.emailLabel}</Label>
           <Input

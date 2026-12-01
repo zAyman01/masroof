@@ -1,0 +1,19 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { LANG_COOKIE } from "@/lib/lang";
+import { safeNext } from "@/lib/safe-next";
+
+const YEAR = 60 * 60 * 24 * 365;
+
+/** GET /lang?to=ar|en[&next=/path]: remembers the language for signed-out visitors, then goes to `next`, else back to the referring page. */
+export function GET(req: NextRequest) {
+  const url = req.nextUrl;
+  const to = url.searchParams.get("to") === "en" ? "en" : "ar";
+  const referer = req.headers.get("referer");
+  let back: string | null = null;
+  try {
+    if (referer && new URL(referer).origin === url.origin) back = new URL(referer).pathname;
+  } catch {}
+  const res = NextResponse.redirect(new URL(safeNext(url.searchParams.get("next") ?? back), url));
+  res.cookies.set(LANG_COOKIE, to, { path: "/", maxAge: YEAR, sameSite: "lax" });
+  return res;
+}
