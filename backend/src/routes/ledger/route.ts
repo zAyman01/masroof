@@ -1,16 +1,15 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../../auth/middleware";
-import { getDb } from "../../db/client";
-import { currentUserId, NoProfileError } from "../../lib/session";
 import { todayCairo } from "../../lib/today";
 import { buildSnapshot } from "../../services/ledger";
 
 export const ledgerRoute = new Hono<AppEnv>();
 
 ledgerRoute.get("/", async (c) => {
+  const userId = c.var.userId;
+  if (userId === null) return c.json({ error: "no profile" }, 409);
   try {
-    const db = await getDb();
-    const userId = await currentUserId(db);
+    const db = c.var.db;
     const today = c.req.query("today") ?? todayCairo();
     const s = await buildSnapshot(db, userId, today);
     const txns = [...s.current.txns, ...s.past.flatMap((p) => p.txns)];
@@ -33,7 +32,6 @@ ledgerRoute.get("/", async (c) => {
       });
     return c.json({ rows });
   } catch (e) {
-    if (e instanceof NoProfileError) return c.json({ error: "no profile" }, 409);
     console.error("ledger failed", e instanceof Error ? e.name : typeof e);
     return c.json({ error: "could not load ledger" }, 500);
   }

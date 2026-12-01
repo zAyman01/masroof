@@ -87,10 +87,6 @@ export class MemoryDb implements Db {
     return this.data.categories.find((c) => c.key === key)?.id ?? null;
   }
 
-  async firstUserId(): Promise<number | null> {
-    return [...this.data.users].sort((a, b) => a.id - b.id)[0]?.id ?? null;
-  }
-
   async createUser(u: NewUser): Promise<number> {
     const id = nextId(this.data.users);
     this.data.users.push({ ...u, id, createdAt: nowSec(), authId: null });

@@ -2,7 +2,6 @@ import { z } from "zod";
 import { runAgent } from "@/ai/agent";
 import { getModel, MissingApiKeyError, type AgentModel } from "@/ai/gemini";
 import { getDb, type Db } from "@/db/client";
-import { currentUserId, NoProfileError } from "@/lib/session";
 import { todayCairo } from "@/lib/today";
 
 export type AgentDeps = {
@@ -11,7 +10,7 @@ export type AgentDeps = {
   now: () => Date;
 };
 
-const defaultDeps: AgentDeps = { getClient: () => getModel(), getDb: () => getDb(), now: () => new Date() };
+export const defaultDeps: AgentDeps = { getClient: () => getModel(), getDb: () => getDb(), now: () => new Date() };
 
 const MAX_MESSAGES = 20;
 const MAX_TEXT = 2000;
@@ -47,7 +46,7 @@ function error(status: number, message: string): Response {
  * drafts? }` from `runAgent`.
  * Errors: 400 invalid body, 409 no profile, 502 model call failed, 503 GEMINI_API_KEY not set.
  */
-export async function handleAgent(req: Request, deps: AgentDeps = defaultDeps): Promise<Response> {
+export async function handleAgent(req: Request, userId: number | null, deps: AgentDeps = defaultDeps): Promise<Response> {
   let json: unknown;
   try {
     json = await req.json();
@@ -59,14 +58,13 @@ export async function handleAgent(req: Request, deps: AgentDeps = defaultDeps): 
 
   try {
     const client = deps.getClient();
+    if (userId === null) return error(409, "no profile");
     const db = await deps.getDb();
-    const userId = await currentUserId(db);
     const now = deps.now();
     const out = await runAgent({ db, userId, today: todayCairo(now), nowMs: now.getTime() }, mergeTurns(parsed.data.history), client);
     return Response.json(out);
   } catch (e) {
     if (e instanceof MissingApiKeyError) return error(503, "GEMINI_API_KEY not set");
-    if (e instanceof NoProfileError) return error(409, "no profile");
     console.error("agent failed", e instanceof Error ? e.name : typeof e);
     return error(502, "model unavailable");
   }

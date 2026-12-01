@@ -53,7 +53,7 @@ beforeEach(async () => {
 
 describe("POST /api/entries", async () => {
   it("saves a batch and returns ids", async () => {
-    const res = await handleEntries(post({ batchId: "b1", entries: [entry(), entry({ amount: 5000 })] }), deps());
+    const res = await handleEntries(post({ batchId: "b1", entries: [entry(), entry({ amount: 5000 })] }), userId, deps());
     expect(res.status).toBe(200);
     const { ids } = await res.json();
     expect(ids).toHaveLength(2);
@@ -65,19 +65,19 @@ describe("POST /api/entries", async () => {
 
   it("same batchId twice gives the same ids and one set of rows (double-tapped Confirm)", async () => {
     const body = { batchId: "dbl", entries: [entry(), entry({ amount: 777 })] };
-    const a = await (await handleEntries(post(body), deps())).json();
-    const b = await (await handleEntries(post(body), deps())).json();
+    const a = await (await handleEntries(post(body), userId, deps())).json();
+    const b = await (await handleEntries(post(body), userId, deps())).json();
     expect(b.ids).toEqual(a.ids);
     expect((await rows())).toHaveLength(2);
   });
 
   it("stores the request source", async () => {
-    await handleEntries(post({ batchId: "v", source: "voice", entries: [entry()] }), deps());
+    await handleEntries(post({ batchId: "v", source: "voice", entries: [entry()] }), userId, deps());
     expect((await rows())[0].source).toBe("voice");
   });
 
   it.each([0, -5, 12.5, "250"])("rejects amount %s with 400 and saves nothing", async (amount) => {
-    const res = await handleEntries(post({ batchId: "b", entries: [entry(), entry({ amount })] }), deps());
+    const res = await handleEntries(post({ batchId: "b", entries: [entry(), entry({ amount })] }), userId, deps());
     expect(res.status).toBe(400);
     expect((await rows())).toHaveLength(0);
   });
@@ -92,13 +92,13 @@ describe("POST /api/entries", async () => {
     ["long merchant", { merchantNorm: "x".repeat(61) }],
     ["bad type", { type: "transfer" }],
   ])("rejects %s with 400", async (_name, over) => {
-    const res = await handleEntries(post({ batchId: "b", entries: [entry(over)] }), deps());
+    const res = await handleEntries(post({ batchId: "b", entries: [entry(over)] }), userId, deps());
     expect(res.status).toBe(400);
     expect((await rows())).toHaveLength(0);
   });
 
   it("accepts income with an income category", async () => {
-    const res = await handleEntries(post({ batchId: "i", entries: [entry({ type: "income", categoryKey: "other_income" })] }), deps());
+    const res = await handleEntries(post({ batchId: "i", entries: [entry({ type: "income", categoryKey: "other_income" })] }), userId, deps());
     expect(res.status).toBe(200);
   });
 
@@ -110,17 +110,17 @@ describe("POST /api/entries", async () => {
     ["bad source", { batchId: "b", source: "salary", entries: [entry()] }],
     ["not an object", [1, 2]],
   ])("rejects %s with 400", async (_name, body) => {
-    const res = await handleEntries(post(body), deps());
+    const res = await handleEntries(post(body), userId, deps());
     expect(res.status).toBe(400);
   });
 
   it("rejects invalid JSON with 400", async () => {
     const req = new Request("http://localhost/api/entries", { method: "POST", body: "{nope" });
-    expect((await handleEntries(req, deps())).status).toBe(400);
+    expect((await handleEntries(req, userId, deps())).status).toBe(400);
   });
 
   it("normalizes the merchant server-side", async () => {
-    await handleEntries(post({ batchId: "n", entries: [entry({ merchantNorm: "  Carrefour   MAADI " })] }), deps());
+    await handleEntries(post({ batchId: "n", entries: [entry({ merchantNorm: "  Carrefour   MAADI " })] }), userId, deps());
     expect((await rows())[0].merchantNorm).toBe("carrefour maadi");
   });
 
@@ -131,6 +131,7 @@ describe("POST /api/entries", async () => {
         entries: [entry({ categoryKey: "eating_out", merchantNorm: "uber" })],
         corrected: [{ merchantNorm: "Uber", categoryKey: "eating_out" }],
       }),
+      userId,
       deps(),
     );
     expect(res.status).toBe(200);
@@ -147,6 +148,7 @@ describe("POST /api/entries", async () => {
           { merchantNorm: "talabat", categoryKey: "nope" },
         ],
       }),
+      userId,
       deps(),
     );
     expect(res.status).toBe(200);
@@ -155,72 +157,66 @@ describe("POST /api/entries", async () => {
   });
 
   it("returns 409 when there is no profile", async () => {
-    const empty = await getDb(":memory:");
-    await migrate(empty);
-    const res = await handleEntries(post({ batchId: "b", entries: [entry()] }), { getDb: () => empty });
+    const res = await handleEntries(post({ batchId: "b", entries: [entry()] }), null, deps());
     expect(res.status).toBe(409);
   });
 });
 
 describe("DELETE / PATCH /api/entries/[id]", () => {
   async function saveOne(): Promise<number> {
-    const { ids } = await (await handleEntries(post({ batchId: "u", entries: [entry()] }), deps())).json();
+    const { ids } = await (await handleEntries(post({ batchId: "u", entries: [entry()] }), userId, deps())).json();
     return ids[0];
   }
 
   it("DELETE soft-deletes and PATCH restore brings it back", async () => {
     const id = await saveOne();
-    const del = await handleDeleteEntry(String(id), deps());
+    const del = await handleDeleteEntry(String(id), userId, deps());
     expect(del.status).toBe(200);
     expect((await rows())).toHaveLength(0);
 
-    const res = await handlePatchEntry(patch({ restore: true }), String(id), deps());
+    const res = await handlePatchEntry(patch({ restore: true }), String(id), userId, deps());
     expect(res.status).toBe(200);
     expect((await rows()).map((t) => t.id)).toEqual([id]);
   });
 
   it("DELETE twice is idempotent", async () => {
     const id = await saveOne();
-    expect((await handleDeleteEntry(String(id), deps())).status).toBe(200);
-    expect((await handleDeleteEntry(String(id), deps())).status).toBe(200);
+    expect((await handleDeleteEntry(String(id), userId, deps())).status).toBe(200);
+    expect((await handleDeleteEntry(String(id), userId, deps())).status).toBe(200);
   });
 
   it("replaying the batch after undo does not resurrect the row", async () => {
     const id = await saveOne();
-    await handleDeleteEntry(String(id), deps());
-    await handleEntries(post({ batchId: "u", entries: [entry()] }), deps());
+    await handleDeleteEntry(String(id), userId, deps());
+    await handleEntries(post({ batchId: "u", entries: [entry()] }), userId, deps());
     expect((await rows())).toHaveLength(0);
   });
 
   it("404 for an unknown id", async () => {
-    expect((await handleDeleteEntry("9999", deps())).status).toBe(404);
-    expect((await handlePatchEntry(patch({ restore: true }), "9999", deps())).status).toBe(404);
+    expect((await handleDeleteEntry("9999", userId, deps())).status).toBe(404);
+    expect((await handlePatchEntry(patch({ restore: true }), "9999", userId, deps())).status).toBe(404);
   });
 
   it("404 for a non-numeric id", async () => {
-    expect((await handleDeleteEntry("abc", deps())).status).toBe(404);
-    expect((await handlePatchEntry(patch({ restore: true }), "1.5", deps())).status).toBe(404);
+    expect((await handleDeleteEntry("abc", userId, deps())).status).toBe(404);
+    expect((await handlePatchEntry(patch({ restore: true }), "1.5", userId, deps())).status).toBe(404);
   });
 
   it("404 for another user's transaction", async () => {
     const id = await saveOne();
-    const other = await getDb(":memory:");
-    await migrate(other);
-    await createUser(other, { name: "Omar", language: "en", salary: 0, payDay: 1 });
-    // same numeric id does not exist for the other db's user
-    expect((await handleDeleteEntry(String(id), { getDb: () => other })).status).toBe(404);
+    const omar = await createUser(db, { name: "Omar", language: "en", salary: 0, payDay: 1 });
+    expect((await handleDeleteEntry(String(id), omar, deps())).status).toBe(404);
+    expect((await handlePatchEntry(patch({ restore: true }), String(id), omar, deps())).status).toBe(404);
     expect((await rows())).toHaveLength(1);
   });
 
   it("PATCH rejects a body that is not { restore: true }", async () => {
     const id = await saveOne();
-    expect((await handlePatchEntry(patch({ restore: false }), String(id), deps())).status).toBe(400);
-    expect((await handlePatchEntry(patch({ amount: 1 }), String(id), deps())).status).toBe(400);
+    expect((await handlePatchEntry(patch({ restore: false }), String(id), userId, deps())).status).toBe(400);
+    expect((await handlePatchEntry(patch({ amount: 1 }), String(id), userId, deps())).status).toBe(400);
   });
 
   it("409 when there is no profile", async () => {
-    const empty = await getDb(":memory:");
-    await migrate(empty);
-    expect((await handleDeleteEntry("1", { getDb: () => empty })).status).toBe(409);
+    expect((await handleDeleteEntry("1", null, deps())).status).toBe(409);
   });
 });

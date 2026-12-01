@@ -77,11 +77,6 @@ export class PrismaDb implements Db {
     return row?.id ?? null;
   }
 
-  async firstUserId(): Promise<number | null> {
-    const row = await this.client.user.findFirst({ orderBy: { id: "asc" }, select: { id: true } });
-    return row?.id ?? null;
-  }
-
   async createUser(u: NewUser): Promise<number> {
     const row = await this.client.user.create({
       data: { ...u, language: u.language as Language, createdAt: nowSec() },

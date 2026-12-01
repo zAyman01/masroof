@@ -59,3 +59,17 @@ describe("cors", () => {
     expect((await preflight("https://evil.example")).headers.get("access-control-allow-origin")).toBeNull();
   });
 });
+
+describe("signed-in user with no profile", () => {
+  const auth = { authorization: "Bearer ok:new" };
+  it("GET /api/dashboard is 409 no profile", async () => {
+    const res = await get("/api/dashboard", auth);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "no profile" });
+  });
+  it("GET /api/profile is { profile: null }", async () => {
+    const res = await get("/api/profile", auth);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ profile: null });
+  });
+});
