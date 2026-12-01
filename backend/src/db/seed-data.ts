@@ -7,8 +7,8 @@
  *
  * The generators are pure. `loadLedger` writes a ledger through the repo.
  */
-import { completedCycles, cycleFor } from "../domain/cycle";
-import type { Cycle, Piasters, Txn } from "../domain/types";
+import { completedCycles, cycleFor } from "@masroof/domain/cycle";
+import type { Cycle, Piasters, Txn } from "@masroof/domain/types";
 import { getCategories } from "./categories";
 import type { Db } from "./client";
 import { createUser, insertTxns, upsertFixedItem, upsertGoal, type GoalInput, type NewUser, type TxnSource } from "./repo";

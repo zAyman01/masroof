@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { cycleFor } from "../domain/cycle";
+import { cycleFor } from "@masroof/domain/cycle";
 import { getDb, migrate, type Db } from "./client";
 import { getCategories } from "./categories";
 import {

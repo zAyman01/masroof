@@ -1,4 +1,4 @@
-import type { Category, Nature, Piasters, Txn } from "../domain/types";
+import type { Category, Nature, Piasters, Txn } from "@masroof/domain/types";
 
 export type Language = "ar" | "en";
 export type TxnSource = "voice" | "text" | "form" | "salary" | "seed";

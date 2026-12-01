@@ -1,5 +1,5 @@
-import type { SafeToSpend } from "@/domain/formulas";
-import { formatMoney } from "@/domain/money";
+import type { SafeToSpend } from "@masroof/domain/formulas";
+import { formatMoney } from "@masroof/domain/money";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 

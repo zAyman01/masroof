@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { getDb, type Db } from "@/db/client";
-import { toPiasters } from "@/domain/money";
+import { toPiasters } from "@masroof/domain/money";
 import { currentUserId, NoProfileError } from "@/lib/session";
 import { todayCairo } from "@/lib/today";
 import { createGoal, listGoalViews } from "@/services/goals";
 
-export type GoalsDeps = { getDb: () => Db | Promise<Db> | Promise<Db>; today: () => string };
+export type GoalsDeps = { getDb: () => Db | Promise<Db>; today: () => string };
 
 const defaultDeps: GoalsDeps = { getDb: () => getDb(), today: () => todayCairo() };
 

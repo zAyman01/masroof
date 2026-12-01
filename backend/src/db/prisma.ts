@@ -10,7 +10,7 @@ import {
   type TxnSource,
   type TxnType,
 } from "../../generated/prisma/client";
-import type { Category, Txn } from "../domain/types";
+import type { Category, Txn } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
 import type {
   Db,

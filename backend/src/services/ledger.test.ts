@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { getDb, migrate } from "../db/client";
 import { createUser, insertTxns, listTxns, softDeleteTxn } from "../db/repo";
 import { generateKarim, loadLedger } from "../db/seed-data";
-import { cycleFor } from "../domain/cycle";
-import { affordCheck, goalPlan, safeToSpend } from "../domain/formulas";
+import { cycleFor } from "@masroof/domain/cycle";
+import { affordCheck, goalPlan, safeToSpend } from "@masroof/domain/formulas";
 import { getCategories, seedCategories } from "../db/categories";
 import { buildSnapshot } from "./ledger";
 

@@ -1,7 +1,7 @@
 import type { Db } from "../db/client";
 import { listGoals, upsertGoal, type Goal } from "../db/repo";
-import { goalPlan, type GoalPlan } from "../domain/formulas";
-import type { Piasters } from "../domain/types";
+import { goalPlan, type GoalPlan } from "@masroof/domain/formulas";
+import type { Piasters } from "@masroof/domain/types";
 import { buildSnapshot } from "./ledger";
 
 /** A goal plan's cut suggestion with the category's key and names, for display. */

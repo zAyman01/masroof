@@ -1,4 +1,4 @@
-import type { Category } from "../domain/types";
+import type { Category } from "@masroof/domain/types";
 import type { Db } from "./types";
 
 type SeedCategory = Omit<Category, "id">;

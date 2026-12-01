@@ -7,7 +7,7 @@ import { todayCairo } from "@/lib/today";
 
 export type AgentDeps = {
   getClient: () => AgentModel;
-  getDb: () => Db | Promise<Db> | Promise<Db>;
+  getDb: () => Db | Promise<Db>;
   now: () => Date;
 };
 

@@ -25,6 +25,9 @@ importers:
       '@langchain/openai':
         specifier: ^1.8.5
         version: 1.8.5(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)
+      '@masroof/domain':
+        specifier: workspace:*
+        version: link:../packages/domain
       '@prisma/adapter-pg':
         specifier: 7.10.1
         version: 7.10.1
@@ -71,6 +74,9 @@ importers:
       '@base-ui/react':
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@masroof/domain':
+        specifier: workspace:*
+        version: link:../packages/domain
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -123,6 +129,15 @@ importers:
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/domain:
+    devDependencies:
       typescript:
         specifier: ^5
         version: 5.9.3

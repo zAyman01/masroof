@@ -1,5 +1,5 @@
 import { CalendarIcon } from "lucide-react";
-import { formatMoney } from "@/domain/money";
+import { formatMoney } from "@masroof/domain/money";
 import { catName } from "@/lib/category-options";
 import { monthsToTarget, progressPct } from "@/lib/goals";
 import { fill } from "@/lib/insights";

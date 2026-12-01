@@ -4,7 +4,7 @@
  * A finding is identified by `type:seriesKey` (its key minus the trailing cycle start), so a
  * planted pattern counts as found whichever cycle the detector anchors it to.
  */
-import type { DetectorType } from "../src/domain/finding";
+import type { DetectorType } from "@masroof/domain/finding";
 
 export const DETECTOR_TYPES: readonly DetectorType[] = [
   "FixedDrift",

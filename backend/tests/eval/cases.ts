@@ -3,7 +3,7 @@
  * through `runAgent` with the real Gemini on a fresh seeded `:memory:` database; the checks here
  * only look at the outcome, so `tests/eval/cases.test.ts` verifies them with fake replies.
  */
-import { completedCycles } from "../../src/domain/cycle";
+import { completedCycles } from "@masroof/domain/cycle";
 import { NO_ANSWER, runAgent, type AgentResult } from "../../src/ai/agent";
 import type { AgentModel, ChatRequest } from "../../src/ai/gemini";
 import { REFUSAL_MARKERS } from "../../src/ai/system-prompt";

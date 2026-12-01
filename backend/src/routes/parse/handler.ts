@@ -5,14 +5,14 @@ import { parseEntries, ParseError, type ParseInput } from "@/ai/parser";
 import { postProcess } from "@/ai/postprocess";
 import { getDb, type Db } from "@/db/client";
 import { listMerchantMemoryKeys, listRecentTxns } from "@/db/repo";
-import { CONFIG } from "@/domain/config";
+import { CONFIG } from "@masroof/domain/config";
 import { currentUserId, NoProfileError } from "@/lib/session";
 import { todayCairo } from "@/lib/today";
 import { MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured } from "@/ai/whisper";
 
 export type ParseDeps = {
   getClient: () => ModelClient;
-  getDb: () => Db | Promise<Db> | Promise<Db>;
+  getDb: () => Db | Promise<Db>;
   now: () => Date;
 };
 

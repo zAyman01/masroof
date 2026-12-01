@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { getDb, migrate } from "../src/db/client";
 import { generateKarim, loadLedger } from "../src/db/seed-data";
-import { detectRecurring } from "../src/domain/recurring";
+import { detectRecurring } from "@masroof/domain/recurring";
 import { buildSnapshot } from "../src/services/ledger";
 
 const TODAY = "2026-11-29";

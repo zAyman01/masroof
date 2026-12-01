@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
-import { toPiasters } from "@/domain/money";
+import { toPiasters } from "@masroof/domain/money";
 import { currentUserId, NoProfileError } from "@/lib/session";
 import { todayCairo } from "@/lib/today";
 import { applyFindingAction, FindingNotFoundError, type AcceptTarget } from "@/services/coach";
 
-export type FindingsDeps = { getDb: () => Db | Promise<Db> | Promise<Db>; today: () => string };
+export type FindingsDeps = { getDb: () => Db | Promise<Db>; today: () => string };
 
 const defaultDeps: FindingsDeps = { getDb: () => getDb(), today: () => todayCairo() };
 

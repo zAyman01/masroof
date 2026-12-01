@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getDb } from "../../db/client";
-import { detectRecurring } from "../../domain/recurring";
-import { safeToSpend } from "../../domain/formulas";
+import { detectRecurring } from "@masroof/domain/recurring";
+import { safeToSpend } from "@masroof/domain/formulas";
 import { currentUserId, NoProfileError } from "../../lib/session";
 import { todayCairo } from "../../lib/today";
 import { getFindings } from "../../services/coach";

@@ -1,4 +1,4 @@
-import type { Category } from "@/domain/types";
+import type { Category } from "@masroof/domain/types";
 import type { Lang } from "./i18n";
 
 /** What client components need to know about a category. */

@@ -2,8 +2,8 @@ import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
 import { createUser, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
-import { toPiasters } from "@/domain/money";
-import { foldText } from "@/domain/text";
+import { toPiasters } from "@masroof/domain/money";
+import { foldText } from "@masroof/domain/text";
 import { currentUserId, NoProfileError } from "@/lib/session";
 
 export type SettingsDeps = { getDb: () => Db | Promise<Db> };

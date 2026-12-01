@@ -1,4 +1,4 @@
-import type { Piasters } from "@/domain/types";
+import type { Piasters } from "@masroof/domain/types";
 
 /** saved / target as a whole percent, floored, clamped to 0..100 (100 when target is 0). */
 export function progressPct(saved: Piasters, target: Piasters): number {

@@ -1,4 +1,4 @@
-import type { Category, Nature, Piasters, Txn } from "../domain/types";
+import type { Category, Nature, Piasters, Txn } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
 import type {
   Db,

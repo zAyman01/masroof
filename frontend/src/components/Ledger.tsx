@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { formatMoney } from "@/domain/money";
+import { formatMoney } from "@masroof/domain/money";
 import { catName } from "@/lib/category-options";
 import type { LedgerRow } from "@/lib/dashboard";
 import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";

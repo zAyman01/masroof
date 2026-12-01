@@ -1,4 +1,4 @@
-import type { Cycle, Txn } from "../domain/types";
+import type { Cycle, Txn } from "@masroof/domain/types";
 import type { Db } from "./client";
 
 export type {

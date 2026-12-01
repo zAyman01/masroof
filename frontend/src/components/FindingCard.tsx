@@ -8,7 +8,7 @@ import { EvidenceChips } from "@/components/EvidenceChips";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatMoney } from "@/domain/money";
+import { formatMoney } from "@masroof/domain/money";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import type { Dict, DictKey, Lang } from "@/lib/i18n";
 import { fill, type AcceptSpec } from "@/lib/insights";

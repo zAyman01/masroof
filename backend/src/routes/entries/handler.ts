@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
 import { insertTxns, setMerchantMemory, type NewTxn } from "@/db/repo";
-import { normalizeMerchant } from "@/domain/text";
+import { normalizeMerchant } from "@masroof/domain/text";
 import { currentUserId, NoProfileError } from "@/lib/session";
 
 export type EntriesDeps = { getDb: () => Db | Promise<Db> };

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getDb } from "../../db/client";
-import { categoryTotals } from "../../domain/aggregates";
-import { safeToSpend } from "../../domain/formulas";
+import { categoryTotals } from "@masroof/domain/aggregates";
+import { safeToSpend } from "@masroof/domain/formulas";
 import { currentUserId, NoProfileError } from "../../lib/session";
 import { todayCairo } from "../../lib/today";
 import { buildSnapshot } from "../../services/ledger";

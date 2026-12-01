@@ -1,6 +1,6 @@
 import { getDb, migrate } from "../../src/db/client";
 import { generateControl, generateKarim, loadLedger } from "../../src/db/seed-data";
-import type { LedgerSnapshot } from "../../src/domain/snapshot";
+import type { LedgerSnapshot } from "@masroof/domain/snapshot";
 import { buildSnapshot } from "../../src/services/ledger";
 
 /** Several `today` values, including February (28-day cycle). */

@@ -3,7 +3,7 @@ import { getCategories } from "../src/db/categories";
 import { getDb, migrate, type Db } from "../src/db/client";
 import { generateControl, generateKarim, loadLedger } from "../src/db/seed-data";
 import { createUser, getFeedback, getFindingStates, insertTarget, insertTxns, listTargets, setFindingState } from "../src/db/repo";
-import type { Finding } from "../src/domain/finding";
+import type { Finding } from "@masroof/domain/finding";
 import { applyFindingAction, FindingNotFoundError, getFindings, hiddenSeries, seriesOf } from "../src/services/coach";
 import { buildSnapshot } from "../src/services/ledger";
 

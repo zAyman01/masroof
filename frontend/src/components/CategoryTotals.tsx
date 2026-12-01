@@ -1,6 +1,6 @@
-import { formatMoney } from "@/domain/money";
+import { formatMoney } from "@masroof/domain/money";
 import { catName } from "@/lib/category-options";
-import type { CategoryTotal } from "@/domain/aggregates";
+import type { CategoryTotal } from "@masroof/domain/aggregates";
 import type { Dict, Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 

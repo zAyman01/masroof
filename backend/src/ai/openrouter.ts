@@ -30,7 +30,7 @@ export function getOpenRouterThinkingModel(
   const apiKey = env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) throw new MissingOpenRouterKeyError();
 
-  const model = opts.model ?? env.OPENROUTER_THINKING_MODEL?.trim() ?? DEFAULT_THINKING_MODEL;
+  const model = opts.model ?? (env.OPENROUTER_THINKING_MODEL?.trim() || DEFAULT_THINKING_MODEL);
   const baseURL = env.OPENROUTER_BASE_URL?.trim() || DEFAULT_BASE_URL;
 
   return new ChatOpenAI({

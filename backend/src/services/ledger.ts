@@ -1,10 +1,10 @@
 import { getCategories } from "../db/categories";
 import type { Db } from "../db/client";
 import { ensureSalary, getUser, listFixedItems, listGoals, listTxns } from "../db/repo";
-import { CONFIG } from "../domain/config";
-import { completedCycles, cycleFor } from "../domain/cycle";
-import type { CycleData, LedgerSnapshot } from "../domain/snapshot";
-import type { Cycle } from "../domain/types";
+import { CONFIG } from "@masroof/domain/config";
+import { completedCycles, cycleFor } from "@masroof/domain/cycle";
+import type { CycleData, LedgerSnapshot } from "@masroof/domain/snapshot";
+import type { Cycle } from "@masroof/domain/types";
 
 /**
  * Build the user's ledger snapshot at `today`. Idempotently adds the current cycle's

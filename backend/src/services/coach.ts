@@ -11,13 +11,13 @@ import {
   type Target,
   type TargetKind,
 } from "../db/repo";
-import { CONFIG } from "../domain/config";
-import { addDays, advanceCycle, daysElapsed } from "../domain/cycle";
-import { runDetectors } from "../domain/detectors";
-import { confidenceFor, type Finding } from "../domain/finding";
-import { rank } from "../domain/ranker";
-import type { LedgerSnapshot } from "../domain/snapshot";
-import type { Piasters } from "../domain/types";
+import { CONFIG } from "@masroof/domain/config";
+import { addDays, advanceCycle, daysElapsed } from "@masroof/domain/cycle";
+import { runDetectors } from "@masroof/domain/detectors";
+import { confidenceFor, type Finding } from "@masroof/domain/finding";
+import { rank } from "@masroof/domain/ranker";
+import type { LedgerSnapshot } from "@masroof/domain/snapshot";
+import type { Piasters } from "@masroof/domain/types";
 import { buildSnapshot } from "./ledger";
 
 const DAYS_PER_WEEK = 7;

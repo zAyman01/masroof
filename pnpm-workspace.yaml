@@ -1,6 +1,7 @@
 packages:
   - frontend
   - backend
+  - packages/*
 
 allowBuilds:
   # Ships prebuilt binaries (prebuilds/win32-x64.node). pnpm otherwise forces a

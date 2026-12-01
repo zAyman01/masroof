@@ -25,7 +25,8 @@ Masroof is a voice-first money partner for salaried employees in Egypt. It is ou
 
 ```text
 frontend/    Next.js app (UI, pages, client components) — proxies /api/* to backend
-backend/     Node/TypeScript Hono API, Prisma/Postgres, LangChain, domain logic, evals
+backend/     Node/TypeScript Hono API, Prisma/Postgres, LangChain, evals
+packages/domain/  @masroof/domain: pure money/cycle/formula/detector logic shared by frontend and backend
 docs/        PRD, SPEC, PLAN, RESEARCH, demo script
 ```
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { completedCycles, cycleFor, daysElapsed } from "../domain/cycle";
-import type { Cycle } from "../domain/types";
+import { completedCycles, cycleFor, daysElapsed } from "@masroof/domain/cycle";
+import type { Cycle } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
 import { getDb, migrate } from "./client";
 import { ensureSalary, listFixedItems, listGoals, listTxns } from "./repo";

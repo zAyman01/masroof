@@ -12,7 +12,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { catName, type CategoryOption } from "@/lib/category-options";
 import { egpTextToPiasters } from "@/lib/drafts";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
-import { normalizeDigits } from "@/domain/text";
+import { normalizeDigits } from "@masroof/domain/text";
 
 type ItemRow = { rowId: number; name: string; categoryKey: string; expected: string; saved: boolean };
 
