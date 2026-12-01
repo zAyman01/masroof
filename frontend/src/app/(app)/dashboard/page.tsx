@@ -1,27 +1,27 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PlusIcon } from "lucide-react";
-import { CategoryTotals } from "@/components/CategoryTotals";
-import { FixedVariableBar } from "@/components/FixedVariableBar";
-import { Ledger } from "@/components/Ledger";
+import { CategoryBarsChart } from "@/components/dashboard/CategoryBarsChart";
+import { CycleBarsChart } from "@/components/dashboard/CycleBarsChart";
+import { KpiTile } from "@/components/dashboard/KpiTile";
+import { RecentLedger } from "@/components/dashboard/RecentLedger";
+import { Reveal } from "@/components/dashboard/Reveal";
+import { SpendVsIncomeChart } from "@/components/dashboard/SpendVsIncomeChart";
+import { TopInsight } from "@/components/dashboard/TopInsight";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SafeToSpendCard } from "@/components/SafeToSpendCard";
-import type { CategoryTotal } from "@masroof/domain/aggregates";
-import type { SafeToSpend } from "@masroof/domain/formulas";
+import type { Finding } from "@masroof/domain/finding";
+import { formatMoney } from "@masroof/domain/money";
+import type { Category } from "@masroof/domain/types";
 import { backendFetch } from "@/lib/backend";
-import type { LedgerRow } from "@/lib/dashboard";
+import type { DashboardDto } from "@/lib/dashboard";
 import { dict, shortDate } from "@/lib/i18n";
 import { loadProfile } from "@/lib/profile";
 import { todayCairo } from "@/lib/today";
 
 export const dynamic = "force-dynamic";
 
-type DashboardDto = {
-  cycle: { start: string; end: string };
-  safeToSpend: SafeToSpend;
-  categoryTotals: CategoryTotal[];
-  ledgerRows: LedgerRow[];
-};
+type InsightsSlice = { findings: Finding[]; categories: Category[] };
 
 export default async function DashboardPage() {
   const profile = await loadProfile();
@@ -29,9 +29,21 @@ export default async function DashboardPage() {
   const lang = profile.language;
   const t = dict(lang);
   const today = todayCairo();
-  const data = await backendFetch<DashboardDto>(`/api/dashboard?today=${today}`);
+  const [data, insights] = await Promise.all([
+    backendFetch<DashboardDto>(`/api/dashboard?today=${today}`),
+    backendFetch<InsightsSlice>(`/api/insights?today=${today}`).catch((): InsightsSlice => ({ findings: [], categories: [] })),
+  ]);
   const sts = data.safeToSpend;
   const cycleText = `${shortDate(data.cycle.start, lang)} ${t.cycleTo} ${shortDate(data.cycle.end, lang)}`;
+  const money = (v: number) => formatMoney(v, lang);
+  const trend = (pick: (h: DashboardDto["history"][number]) => number) => data.history.map(pick);
+  const kpis = [
+    { label: t.income, value: money(sts.income), trend: trend((h) => h.income) },
+    { label: t.fixed, value: money(sts.fixed), trend: trend((h) => h.fixed) },
+    { label: t.variable, value: money(sts.variable), trend: trend((h) => h.variable) },
+    { label: t.available, value: money(sts.available), trend: trend((h) => h.net), tone: sts.available < 0 ? ("over" as const) : undefined },
+  ];
+  let i = 0;
 
   return (
     <div className="space-y-6">
@@ -43,7 +55,7 @@ export default async function DashboardPage() {
           </p>
         </div>
         <Link
-          href="/add"
+          href="/ask"
           className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <PlusIcon className="size-4" aria-hidden />
@@ -52,18 +64,35 @@ export default async function DashboardPage() {
       </header>
 
       <InstallPrompt t={t} />
-      <SafeToSpendCard s={sts} t={t} lang={lang} />
-      <div className="grid gap-6 sm:grid-cols-2">
-        <FixedVariableBar fixed={sts.fixed} variable={sts.variable} t={t} lang={lang} />
-        <CategoryTotals totals={data.categoryTotals} t={t} lang={lang} />
+      <Reveal i={i++}>
+        <SafeToSpendCard s={sts} t={t} lang={lang} burn={data.daily.points.map((p) => p.spendTotal)} />
+      </Reveal>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {kpis.map((k) => (
+          <Reveal key={k.label} i={i++}>
+            <KpiTile {...k} />
+          </Reveal>
+        ))}
       </div>
-      <Ledger rows={data.ledgerRows} t={t} lang={lang} />
-      <Link
-        href="/ledger"
-        className="inline-flex h-11 items-center rounded-lg px-1 text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
-        {t.viewAllRecords}
-      </Link>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Reveal i={i++} className="lg:col-span-2">
+          <SpendVsIncomeChart daily={data.daily} income={sts.income} t={t} lang={lang} />
+        </Reveal>
+        <Reveal i={i++}>
+          <CycleBarsChart history={data.history} t={t} lang={lang} />
+        </Reveal>
+        <Reveal i={i++}>
+          <CategoryBarsChart totals={data.categoryTotals} t={t} lang={lang} />
+        </Reveal>
+      </div>
+      <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+        <Reveal i={i++}>
+          <RecentLedger rows={data.ledgerRows} t={t} lang={lang} />
+        </Reveal>
+        <Reveal i={i++}>
+          <TopInsight finding={insights.findings[0]} categories={insights.categories} t={t} lang={lang} />
+        </Reveal>
+      </div>
     </div>
   );
 }

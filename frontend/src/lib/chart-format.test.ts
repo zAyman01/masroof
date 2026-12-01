@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactMoney, fill } from "./chart-format";
+import { compactMoney } from "./chart-format";
 
 describe("compactMoney", () => {
   it("abbreviates thousands and millions of EGP in English", () => {
@@ -17,12 +17,5 @@ describe("compactMoney", () => {
   });
   it("never leaks a float artefact", () => {
     expect(compactMoney(1_110_000, "en")).toBe("11.1K");
-  });
-});
-
-describe("fill", () => {
-  it("replaces {name} placeholders and leaves unknown ones", () => {
-    expect(fill("Day {day} of {n}", { day: "3", n: "30" })).toBe("Day 3 of 30");
-    expect(fill("{x}", {})).toBe("{x}");
   });
 });

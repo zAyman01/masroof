@@ -1,5 +1,6 @@
 import type { SafeToSpend } from "@masroof/domain/formulas";
 import { formatMoney } from "@masroof/domain/money";
+import { Sparkline } from "@/components/charts/Sparkline";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -7,7 +8,7 @@ import { cn } from "@/lib/utils";
  * Today's safe-to-spend figure and the sum it came from, written out as a slip:
  * income − fixed − goal − variable = available, ÷ days remaining.
  */
-export function SafeToSpendCard({ s, t, lang }: { s: SafeToSpend; t: Dict; lang: Lang }) {
+export function SafeToSpendCard({ s, t, lang, burn }: { s: SafeToSpend; t: Dict; lang: Lang; burn?: number[] }) {
   const overspent = s.reason === "overspent";
   const rows: { label: string; value: number; sign: "" | "−" }[] = [
     { label: t.income, value: s.income, sign: "" },
@@ -30,6 +31,7 @@ export function SafeToSpendCard({ s, t, lang }: { s: SafeToSpend; t: Dict; lang:
         <p className="text-sm text-primary-foreground/85">
           {t.perDayFor} <span className="num">{localDigits(s.daysRemaining, lang)}</span> {t.days}
         </p>
+        {burn && burn.length > 1 && <Sparkline values={burn} className="mt-3 text-primary-foreground/70" />}
         {overspent && (
           <p className="mt-3 rounded-xl bg-white/12 px-3 py-2 text-sm font-medium">
             {t.overspentReason} <span className="num">{formatMoney(-s.available, lang)}</span>

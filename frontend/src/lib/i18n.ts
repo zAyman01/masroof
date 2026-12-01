@@ -37,6 +37,12 @@ const ar = {
   chartCategoriesSummary: "أكبر تصنيف: {name} بـ {total}.",
   chartRunOutLabel: "بتخلص يوم {day}",
   chartToday: "النهارده",
+  chartSpendTitle: "الدخل والمصروف في الدورة",
+  chartCyclesTitle: "ثابت ومتغير في كل دورة",
+  chartCategoriesTitle: "فلوسك رايحة فين",
+  topInsightTitle: "أهم ملاحظة",
+  allInsights: "كل الملاحظات",
+  recentTitle: "آخر البنود",
 
   // Setup
   setupTitle: "خلّينا نجهّز حسابك",
@@ -332,6 +338,12 @@ const en: Dict = {
   chartCategoriesSummary: "Largest category: {name}, {total}.",
   chartRunOutLabel: "Runs out day {day}",
   chartToday: "Today",
+  chartSpendTitle: "Spending vs income this cycle",
+  chartCyclesTitle: "Fixed and variable by cycle",
+  chartCategoriesTitle: "Where it goes",
+  topInsightTitle: "Top insight",
+  allInsights: "All insights",
+  recentTitle: "Recent records",
 
   setupTitle: "Let's set up your account",
   setupEditTitle: "Settings",

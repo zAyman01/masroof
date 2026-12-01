@@ -18,8 +18,3 @@ export function compactMoney(p: Piasters, lang: Lang): string {
   const num = lang === "ar" ? localDigits(text, "ar").replace(".", "٫") : text;
   return `${sign}${num}${suffix}`;
 }
-
-/** Fills `{name}` placeholders in an i18n template; unknown placeholders stay as written. */
-export function fill(template: string, vars: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
-}
