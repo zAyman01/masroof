@@ -1,6 +1,15 @@
 allowBuilds:
-  better-sqlite3: true
+  # Ships prebuilt binaries (prebuilds/win32-x64.node). pnpm otherwise forces a
+  # node-gyp rebuild because binding.gyp is present, which needs Python + MSVC.
+  better-sqlite3: false
   esbuild: true
   protobufjs: false
   sharp: true
   unrs-resolver: false
+
+# registry.npmjs.org is slow here (~0.7 MB/s), which kills the default 60s
+# fetch timeout on the large `next` and `@next/swc-*` tarballs.
+fetchTimeout: 600000
+fetchRetries: 5
+fetchRetryMintimeout: 20000
+fetchRetryMaxtimeout: 120000
