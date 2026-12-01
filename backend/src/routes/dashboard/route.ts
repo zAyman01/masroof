@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../../auth/middleware";
 import { categoryTotals } from "@masroof/domain/aggregates";
 import { safeToSpend } from "@masroof/domain/formulas";
+import { cycleHistory, dailySeries } from "@masroof/domain/series";
 import { resolveToday } from "../../lib/today";
 import { buildSnapshot, ledgerRows } from "../../services/ledger";
 
@@ -23,6 +24,8 @@ dashboardRoute.get("/", async (c) => {
       safeToSpend: sts,
       categoryTotals: categoryTotals(txns, snapshot.categories),
       ledgerRows: ledgerRows(txns, snapshot.categories),
+      daily: dailySeries(snapshot),
+      history: cycleHistory(snapshot),
     });
   } catch (e) {
     console.error("dashboard failed", e instanceof Error ? e.name : typeof e);
