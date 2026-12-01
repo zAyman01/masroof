@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../../auth/middleware";
 import { detectRecurring } from "@masroof/domain/recurring";
 import { safeToSpend } from "@masroof/domain/formulas";
-import { todayCairo } from "../../lib/today";
+import { resolveToday } from "../../lib/today";
 import { getFindings } from "../../services/coach";
 import { buildSnapshot } from "../../services/ledger";
 
@@ -13,7 +13,8 @@ insightsRoute.get("/", async (c) => {
   if (userId === null) return c.json({ error: "no profile" }, 409);
   try {
     const db = c.var.db;
-    const today = c.req.query("today") ?? todayCairo();
+    const today = resolveToday(c.req.query("today"));
+    if (today === null) return c.json({ error: "today must be YYYY-MM-DD" }, 400);
     const coach = await getFindings(db, userId, today);
     const snapshot = await buildSnapshot(db, userId, today);
     return c.json({

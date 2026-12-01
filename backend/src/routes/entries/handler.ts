@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
 import { insertTxns, setMerchantMemory, type NewTxn } from "@/db/repo";
+import { isRealDate } from "@/lib/today";
 import { normalizeMerchant } from "@masroof/domain/text";
 
 export type EntriesDeps = { getDb: () => Db | Promise<Db> };
@@ -12,14 +13,6 @@ const MAX_ENTRIES = 20;
 const MAX_BATCH_ID = 100;
 const MAX_NOTE = 200;
 const MAX_MERCHANT = 60;
-
-/** `YYYY-MM-DD` that is a real calendar date (rejects 2026-02-30). */
-function isRealDate(s: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m) return false;
-  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return new Date(ms).toISOString().slice(0, 10) === s;
-}
 
 // Only the fields the server trusts are read; draftId, confidence and flags are stripped.
 const entrySchema = z.object({

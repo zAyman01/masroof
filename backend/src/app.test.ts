@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "./app";
 import { getDb, migrate, type Db } from "./db/client";
+import { createUserForAuth } from "./db/repo";
 import { AuthUnavailableError, type VerifyToken } from "./auth/verify";
 
 const fake: VerifyToken = async (t) => {
@@ -82,5 +83,26 @@ describe("signed-in user with no profile", () => {
     const res = await get("/api/profile", auth);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ profile: null });
+  });
+});
+
+describe("input guards", () => {
+  const authed = { authorization: "Bearer ok:user-a" };
+
+  it("400 for a malformed ?today= (never reaches the ledger)", async () => {
+    await createUserForAuth(db, "user-a", { name: "A", language: "en", salary: 100000, payDay: 1 });
+    for (const path of ["/api/dashboard", "/api/ledger", "/api/insights"]) {
+      expect((await get(`${path}?today=garbage`, authed)).status).toBe(400);
+      expect((await get(`${path}?today=2026-02-30`, authed)).status).toBe(400);
+    }
+  });
+
+  it("413 for a body above the upload cap", async () => {
+    const res = await app.request("/api/settings", {
+      method: "POST",
+      headers: { ...authed, "content-type": "application/json", "content-length": String(10 * 1024 * 1024) },
+      body: "{}",
+    });
+    expect(res.status).toBe(413);
   });
 });

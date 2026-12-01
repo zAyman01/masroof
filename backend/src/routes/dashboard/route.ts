@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import type { AppEnv } from "../../auth/middleware";
 import { categoryTotals } from "@masroof/domain/aggregates";
 import { safeToSpend } from "@masroof/domain/formulas";
-import { todayCairo } from "../../lib/today";
-import { buildSnapshot } from "../../services/ledger";
+import { resolveToday } from "../../lib/today";
+import { buildSnapshot, ledgerRows } from "../../services/ledger";
 
 export const dashboardRoute = new Hono<AppEnv>();
 
@@ -12,7 +12,8 @@ dashboardRoute.get("/", async (c) => {
   if (userId === null) return c.json({ error: "no profile" }, 409);
   try {
     const db = c.var.db;
-    const today = c.req.query("today") ?? todayCairo();
+    const today = resolveToday(c.req.query("today"));
+    if (today === null) return c.json({ error: "today must be YYYY-MM-DD" }, 400);
     const snapshot = await buildSnapshot(db, userId, today);
     const sts = safeToSpend(snapshot);
     const { cycle, txns } = snapshot.current;
@@ -28,23 +29,3 @@ dashboardRoute.get("/", async (c) => {
     return c.json({ error: "could not load dashboard" }, 500);
   }
 });
-
-function ledgerRows(txns: any[], categories: Record<number, any>) {
-  return [...txns]
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
-    .map((t) => {
-      const cat = categories[t.categoryId];
-      return {
-        id: t.id,
-        date: t.date,
-        amount: t.amount,
-        type: t.type,
-        nature: t.nature,
-        categoryKey: cat?.key ?? "",
-        nameAr: cat?.nameAr ?? "",
-        nameEn: cat?.nameEn ?? "",
-        note: t.note,
-        merchantNorm: t.merchantNorm,
-      };
-    });
-}

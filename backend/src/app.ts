@@ -1,7 +1,9 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { except } from "hono/combine";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
+import { CONFIG } from "@masroof/domain/config";
 import { getDb as defaultGetDb, type Db } from "./db/client";
 import { provideDb, requireAuth, resolveUser, type AppEnv } from "./auth/middleware";
 import { supabaseVerifier, type VerifyToken } from "./auth/verify";
@@ -38,6 +40,11 @@ export function createApp(opts: AppOptions = {}) {
   const app = new Hono<AppEnv>();
   app.use("*", logger());
   app.use("/api/*", cors({ origin: opts.origins ?? originsFromEnv() }));
+  // Largest legitimate body is an audio upload (the parse route enforces its own exact cap).
+  app.use(
+    "/api/*",
+    bodyLimit({ maxSize: CONFIG.capture.maxAudioBytes + 64 * 1024, onError: (c) => c.json({ error: "payload too large" }, 413) }),
+  );
   app.get("/health", (c) => c.json({ ok: true }));
 
   app.use("/api/*", provideDb(getDb));

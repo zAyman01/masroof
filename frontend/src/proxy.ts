@@ -27,10 +27,10 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  // Validates the session with Supabase and refreshes an expired access token.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Verifies the access token locally against the project's JWKS (no Auth server round trip)
+  // and refreshes it when expired.
+  const { data: claims } = await supabase.auth.getClaims();
+  const signedIn = Boolean(claims?.claims);
 
   let response: NextResponse;
   if (pathname.startsWith("/api/")) {
@@ -39,14 +39,14 @@ export async function proxy(request: NextRequest) {
     // token) and any browser-sent Authorization stay here.
     headers.delete("authorization");
     headers.delete("cookie");
-    if (user) {
+    if (signedIn) {
       const { data } = await supabase.auth.getSession();
       if (data.session) headers.set("authorization", `Bearer ${data.session.access_token}`);
     }
     response = NextResponse.rewrite(new URL(pathname + search, BACKEND_ORIGIN), { request: { headers } });
-  } else if (!user && pathname !== "/login") {
+  } else if (!signedIn && pathname !== "/login") {
     response = NextResponse.redirect(new URL("/login", request.url));
-  } else if (user && pathname === "/login") {
+  } else if (signedIn && pathname === "/login") {
     response = NextResponse.redirect(new URL("/", request.url));
   } else {
     // Pass the refreshed cookies on so Server Components read the new session.

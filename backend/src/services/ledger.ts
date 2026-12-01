@@ -4,7 +4,7 @@ import { ensureSalary, getUser, listFixedItems, listGoals, listTxns } from "../d
 import { CONFIG } from "@masroof/domain/config";
 import { completedCycles, cycleFor } from "@masroof/domain/cycle";
 import type { CycleData, LedgerSnapshot } from "@masroof/domain/snapshot";
-import type { Cycle } from "@masroof/domain/types";
+import type { Category, Cycle, Txn } from "@masroof/domain/types";
 
 /**
  * Build the user's ledger snapshot at `today`. Idempotently adds the current cycle's
@@ -28,4 +28,25 @@ export async function buildSnapshot(db: Db, userId: number, today: string): Prom
     fixedItems: (await listFixedItems(db, userId)).map((f) => ({ categoryId: f.categoryId, expected: f.expectedAmount })),
     goals: await listGoals(db, userId),
   };
+}
+
+/** Newest-first rows with category names, as the dashboard and ledger screens show them. */
+export function ledgerRows(txns: Txn[], categories: Record<number, Category>) {
+  return [...txns]
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+    .map((t) => {
+      const cat = categories[t.categoryId];
+      return {
+        id: t.id,
+        date: t.date,
+        amount: t.amount,
+        type: t.type,
+        nature: t.nature,
+        categoryKey: cat?.key ?? "",
+        nameAr: cat?.nameAr ?? "",
+        nameEn: cat?.nameEn ?? "",
+        note: t.note,
+        merchantNorm: t.merchantNorm,
+      };
+    });
 }

@@ -9,7 +9,7 @@ vi.mock("@supabase/ssr", () => ({
     state.opts = opts;
     return {
       auth: {
-        getUser: async () => ({ data: { user: state.user } }),
+        getClaims: async () => ({ data: state.user ? { claims: state.user } : null }),
         getSession: async () => ({ data: { session: state.token ? { access_token: state.token } : null } }),
       },
     };
