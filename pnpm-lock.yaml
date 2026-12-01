@@ -40,6 +40,9 @@ importers:
       hono:
         specifier: ^4.13.23
         version: 4.13.23
+      jose:
+        specifier: ^6.2.18
+        version: 6.2.18
       langchain:
         specifier: ^1.6.8
         version: 1.6.8(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(ws@8.23.1)
