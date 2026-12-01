@@ -76,7 +76,7 @@ function check(text: string, results: ToolResults): { ok: true } | { ok: false; 
  */
 export async function runAgent(ctx: AgentContext, history: HistoryMessage[], model?: AgentModel): Promise<AgentResult> {
   const client = model ?? getModel();
-  const locale: Locale = getUser(ctx.db, ctx.userId).language;
+  const locale: Locale = (await getUser(ctx.db, ctx.userId)).language;
   const systemInstruction = buildSystemPrompt(ctx.today, locale);
   let drafts: Draft[] | undefined;
   const toolCtx: ToolContext = {

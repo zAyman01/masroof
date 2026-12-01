@@ -1,55 +1,37 @@
-import fs from "node:fs";
-import path from "node:path";
-import Database from "better-sqlite3";
-import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { migrate as runMigrations } from "drizzle-orm/better-sqlite3/migrator";
-import { seedCategories } from "./categories";
-import * as schema from "./schema";
+import { MemoryDb } from "./memory";
+import { createPrismaDb } from "./prisma";
+import type { Db } from "./types";
 
-export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
+export type { Db } from "./types";
 
-const MEMORY = ":memory:";
-
-/** Cached on globalThis so the singleton survives Next dev hot reloads. */
+/** Cached on globalThis so the singleton survives tsx watch restarts in the same process. */
 const cache = globalThis as typeof globalThis & { __masroofDb?: Db };
 
-/** DATABASE_PATH, or ./data/masroof.db. */
-export function databasePath(): string {
-  return process.env.DATABASE_PATH ?? "./data/masroof.db";
-}
-
-function open(file: string): Db {
-  if (file !== MEMORY) fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
-  const sqlite = new Database(file);
-  sqlite.pragma("foreign_keys = ON");
-  // The seed script and the dev server may hold the file at the same time.
-  sqlite.pragma("busy_timeout = 5000");
-  if (file !== MEMORY) sqlite.pragma("journal_mode = WAL");
-  return drizzle(sqlite, { schema });
-}
-
 /**
- * Opens a database. With no argument it uses DATABASE_PATH (default ./data/masroof.db),
- * creating the parent directory, migrating it (idempotent, so a fresh install works before
- * `pnpm db:seed`), and returns a process-wide singleton.
- * An explicit path (including ':memory:') always opens a fresh, uncached, unmigrated connection.
+ * `:memory:` always returns a fresh offline database (used by unit tests and evals).
+ * With no argument, returns the process-wide PostgreSQL/Prisma database.
  */
-export function getDb(file?: string): Db {
-  if (file !== undefined) return open(file);
+export async function getDb(file?: string): Promise<Db> {
+  if (file === ":memory:") return new MemoryDb();
+  if (file !== undefined) throw new Error("Only ':memory:' is accepted for an explicit backend database");
   if (!cache.__masroofDb) {
-    const db = open(databasePath());
-    migrate(db);
-    cache.__masroofDb = db;
+    cache.__masroofDb = createPrismaDb();
+    await migrate(cache.__masroofDb);
   }
   return cache.__masroofDb;
 }
 
 /**
- * Applies the drizzle-kit generated migrations, then seeds categories (idempotent).
- * The folder is resolved from process.cwd() (the project root under Vitest, tsx and
- * `next dev/start`), not import.meta.url, which bundlers rewrite.
+ * Idempotently seeds the 16 stable categories. Schema changes are applied with
+ * `pnpm db:migrate:deploy`, not implicitly here.
  */
-export function migrate(db: Db, migrationsFolder: string = path.resolve(process.cwd(), "drizzle")): void {
-  runMigrations(db, { migrationsFolder });
-  seedCategories(db);
+export async function migrate(db: Db): Promise<void> {
+  await db.seedCategories();
+}
+
+/** Closes the cached connection; used by scripts and graceful shutdown. */
+export async function closeDb(): Promise<void> {
+  if (!cache.__masroofDb) return;
+  await cache.__masroofDb.close();
+  delete cache.__masroofDb;
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CONFIG, type Config } from "./config";
 
 describe("CONFIG (SPEC §9 values)", () => {
-  it("holds the spec thresholds", () => {
+  it("holds the spec thresholds", async () => {
     expect(CONFIG.fixedDrift).toEqual({ risingCycles: 3, minTotalRise: 0.1 });
     expect(CONFIG.priceIncrease).toEqual({ stableMaxVariation: 0.05, minStep: 0.05 });
     expect(CONFIG.paydayFrontLoading).toEqual({ multiplier: 1.5, earlyDays: 7, minShare: 0.35 });
@@ -25,7 +25,7 @@ describe("CONFIG (SPEC §9 values)", () => {
     expect(CONFIG.lookbackCycles).toBe(6);
     expect(CONFIG.ranking).toEqual({ highWeight: 1, mediumWeight: 0.6, notHelpfulDecay: 0.5 });
   });
-  it("is assignable to the widened Config type", () => {
+  it("is assignable to the widened Config type", async () => {
     const cfg: Config = CONFIG;
     expect(cfg.confidence.minCycles).toBe(3);
   });

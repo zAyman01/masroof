@@ -6,11 +6,11 @@ import { buildSnapshot } from "../../src/services/ledger";
 /** Several `today` values, including February (28-day cycle). */
 export const TODAYS = ["2026-11-29", "2026-08-14", "2026-02-14", "2027-03-05"] as const;
 
-function snapshotOf(gen: typeof generateKarim, today: string): LedgerSnapshot {
-  const db = getDb(":memory:");
-  migrate(db);
-  const userId = loadLedger(db, gen(today));
-  return buildSnapshot(db, userId, today);
+async function snapshotOf(gen: typeof generateKarim, today: string): Promise<LedgerSnapshot> {
+  const db = await getDb(":memory:");
+  await migrate(db);
+  const userId = await loadLedger(db, gen(today));
+  return await buildSnapshot(db, userId, today);
 }
 
 export const karimSnapshot = (today: string) => snapshotOf(generateKarim, today);

@@ -104,14 +104,14 @@ function progressFor(s: LedgerSnapshot, t: Target): TargetProgress | null {
   return null;
 }
 
-function compute(db: Db, userId: number, today: string): { payload: CoachPayload; snapshot: LedgerSnapshot } {
-  const snapshot = buildSnapshot(db, userId, today);
-  const hidden = hiddenSeries(getFindingStates(db, userId), snapshot.current.cycle.start);
+async function compute(db: Db, userId: number, today: string): Promise<{ payload: CoachPayload; snapshot: LedgerSnapshot }> {
+  const snapshot = await buildSnapshot(db, userId, today);
+  const hidden = hiddenSeries(await getFindingStates(db, userId), snapshot.current.cycle.start);
   const findings = rank(
     runDetectors(snapshot).filter((f) => !hidden.has(seriesOf(f.key))),
-    getFeedback(db, userId),
+    await getFeedback(db, userId),
   );
-  const targets = listTargets(db, userId).map((target) => ({ target, progress: progressFor(snapshot, target) }));
+  const targets = (await listTargets(db, userId)).map((target) => ({ target, progress: progressFor(snapshot, target) }));
   return {
     payload: { suppressed: confidenceFor(snapshot) === "suppressed", findings, targets },
     snapshot,
@@ -122,8 +122,8 @@ function compute(db: Db, userId: number, today: string): { payload: CoachPayload
  * The Pattern Coach payload at `today`: detectors, minus dismissed/snoozed/accepted series, ranked
  * with the user's not-helpful feedback, plus accepted targets with progress.
  */
-export function getFindings(db: Db, userId: number, today: string): CoachPayload {
-  return compute(db, userId, today).payload;
+export async function getFindings(db: Db, userId: number, today: string): Promise<CoachPayload> {
+  return (await compute(db, userId, today)).payload;
 }
 
 /**
@@ -135,31 +135,32 @@ export function getFindings(db: Db, userId: number, today: string): CoachPayload
  * Throws `FindingNotFoundError` when `key` is not a currently shown finding and `MissingTargetError`
  * when `accept` has no target.
  */
-export function applyFindingAction(db: Db, userId: number, today: string, input: FindingActionInput): CoachPayload {
-  const { payload, snapshot } = compute(db, userId, today);
+export async function applyFindingAction(db: Db, userId: number, today: string, input: FindingActionInput): Promise<CoachPayload> {
+  const { payload, snapshot } = await compute(db, userId, today);
   const finding = payload.findings.find((f) => f.key === input.key);
   if (!finding) throw new FindingNotFoundError();
 
   const current = snapshot.current.cycle;
-  const hideFor = (cycles: number) => advanceCycle(current, getUser(db, userId).payDay, cycles).start;
+  const user = await getUser(db, userId);
+  const hideFor = (cycles: number) => advanceCycle(current, user.payDay, cycles).start;
 
   switch (input.action) {
     case "dismiss":
-      setFindingState(db, userId, { findingKey: finding.key, status: "dismissed", untilCycle: hideFor(CONFIG.dismissCycles) });
+      await setFindingState(db, userId, { findingKey: finding.key, status: "dismissed", untilCycle: hideFor(CONFIG.dismissCycles) });
       break;
     case "snooze":
-      setFindingState(db, userId, { findingKey: finding.key, status: "snoozed", untilCycle: hideFor(CONFIG.snoozeCycles) });
+      await setFindingState(db, userId, { findingKey: finding.key, status: "snoozed", untilCycle: hideFor(CONFIG.snoozeCycles) });
       break;
     case "not_helpful":
-      incrementFeedback(db, userId, finding.type);
+      await incrementFeedback(db, userId, finding.type);
       break;
     case "accept": {
       const target = input.target;
       if (!target) throw new MissingTargetError();
       // Same connection, so these run inside the transaction; any throw rolls both back.
-      db.transaction(() => {
-        setFindingState(db, userId, { findingKey: finding.key, status: "accepted", untilCycle: null });
-        insertTarget(db, userId, {
+      await db.transaction(async (tx) => {
+        await setFindingState(tx, userId, { findingKey: finding.key, status: "accepted", untilCycle: null });
+        await insertTarget(tx, userId, {
           findingKey: finding.key,
           kind: target.kind,
           categoryId: target.categoryId ?? null,

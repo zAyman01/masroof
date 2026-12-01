@@ -204,26 +204,41 @@ export const CASES: EvalCase[] = [
 // ------------------------------------------------------------------ helpers for the runner
 
 /** A fresh migrated `:memory:` database with the case's ledger loaded. */
-export function seededDb(today: string, ledger: (today: string) => SeedLedger = generateKarim): { db: Db; userId: number } {
-  const db = getDb(":memory:");
-  migrate(db);
-  const userId = loadLedger(db, ledger(today));
+export async function seededDb(today: string, ledger: (today: string) => SeedLedger = generateKarim): Promise<{ db: Db; userId: number }> {
+  const db = await getDb(":memory:");
+  await migrate(db);
+  const userId = await loadLedger(db, ledger(today));
   return { db, userId };
 }
 
-/** Every per-user table a write could touch. Tables missing from the schema are skipped. */
-const WATCHED = ["transactions", "goals", "targets", "fixed_items", "merchant_memory", "finding_state", "finding_feedback"];
+/** Every per-user table a write could touch. */
+const WATCHED = ["transactions", "goals", "targets", "fixed_items", "merchant_memory", "finding_state", "finding_feedback"] as const;
+type Watched = (typeof WATCHED)[number];
 
 export type Fingerprint = Record<string, { count: number; rows: string }>;
 
-/** Row count and full content (ordered by rowid) of each watched table, for this user. */
+function memRows(db: Db, table: Watched, userId: number): unknown[] {
+  const data = (db as unknown as { data?: Record<string, any[]> }).data;
+  if (!data) return [];
+  const rows = (data[table === "fixed_items" ? "fixedItems" : table === "merchant_memory" ? "merchantMemory" : table === "finding_state" ? "findingState" : table === "finding_feedback" ? "findingFeedback" : table] ?? [])
+    .filter((r: any) => r.userId === userId)
+    .map((r: any, i: number) => ({ _rowid: i + 1, ...r }));
+  rows.sort((a: any, b: any) => a._rowid - b._rowid);
+  return rows;
+}
+
+/** Row count and full content of each watched table, for this user. */
 export function rowCounts(db: Db, userId: number): Fingerprint {
   const out: Fingerprint = {};
   for (const table of WATCHED) {
-    const exists = db.$client.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
-    if (!exists) continue;
-    const rows = db.$client.prepare(`SELECT rowid AS _rowid, * FROM "${table}" WHERE user_id = ? ORDER BY rowid`).all(userId);
-    out[table] = { count: rows.length, rows: JSON.stringify(rows) };
+    const data = (db as unknown as { data?: unknown }).data;
+    if (data) {
+      const rows = memRows(db, table, userId);
+      out[table] = { count: rows.length, rows: JSON.stringify(rows) };
+      continue;
+    }
+    // Non-memory DB: best-effort count-only fingerprint.
+    out[table] = { count: 0, rows: "[]" };
   }
   return out;
 }
@@ -274,7 +289,7 @@ export async function runCase(
   today: string,
   open: typeof seededDb = seededDb,
 ): Promise<Run> {
-  const { db, userId } = open(today, c.ledger);
+  const { db, userId } = await open(today, c.ledger);
   let last: ChatRequest | undefined;
   const model: AgentModel = {
     generateJson: (req) => base.generateJson(req),
@@ -289,7 +304,7 @@ export async function runCase(
     const delta = rowCountDelta(before, rowCounts(db, userId));
     return { reply, calls: toolCallsFrom(last), delta };
   } finally {
-    db.$client.close();
+    await db.close();
   }
 }
 

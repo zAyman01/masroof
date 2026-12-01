@@ -9,23 +9,23 @@ import type { Cycle } from "../domain/types";
 /**
  * Build the user's ledger snapshot at `today`. Idempotently adds the current cycle's
  * salary first, so a fresh cycle always has its income. `past` runs from the most recent
- * completed cycle back to the oldest one with at least one txn (so a new user gets []).
+ * completed cycle back to the oldest one with at least one txn.
  */
-export function buildSnapshot(db: Db, userId: number, today: string): LedgerSnapshot {
-  const user = getUser(db, userId);
+export async function buildSnapshot(db: Db, userId: number, today: string): Promise<LedgerSnapshot> {
+  const user = await getUser(db, userId);
   const cycle = cycleFor(today, user.payDay);
-  ensureSalary(db, userId, cycle);
-  const load = (c: Cycle): CycleData => ({ cycle: c, txns: listTxns(db, userId, c.start, c.end) });
-  const past = completedCycles(today, user.payDay, CONFIG.lookbackCycles).map(load);
-  // Drop empty cycles older than the user's oldest real history; empty cycles in between stay.
+  await ensureSalary(db, userId, cycle);
+  const load = async (c: Cycle): Promise<CycleData> => ({ cycle: c, txns: await listTxns(db, userId, c.start, c.end) });
+  const cycles = completedCycles(today, user.payDay, CONFIG.lookbackCycles);
+  const past = await Promise.all(cycles.map(load));
   const oldest = past.findLastIndex((c) => c.txns.length > 0);
   return {
     today,
     salary: user.salary,
-    current: load(cycle),
+    current: await load(cycle),
     past: past.slice(0, oldest + 1),
-    categories: Object.fromEntries(getCategories(db).map((c) => [c.id, c])),
-    fixedItems: listFixedItems(db, userId).map((f) => ({ categoryId: f.categoryId, expected: f.expectedAmount })),
-    goals: listGoals(db, userId),
+    categories: Object.fromEntries((await getCategories(db)).map((c) => [c.id, c])),
+    fixedItems: (await listFixedItems(db, userId)).map((f) => ({ categoryId: f.categoryId, expected: f.expectedAmount })),
+    goals: await listGoals(db, userId),
   };
 }

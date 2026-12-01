@@ -4,7 +4,7 @@ import { pct, scoreCase, totals } from "../scripts/voice-score";
 import { isCategoryKey } from "../src/ai/categorizer";
 
 describe("voice eval scoring", () => {
-  it("full hit", () => {
+  it("full hit", async () => {
     const s = scoreCase(
       [
         { amount: 250, categoryKey: "transport_fuel" },
@@ -17,7 +17,7 @@ describe("voice eval scoring", () => {
     );
     expect(s).toEqual({ countOk: true, expectedItems: 2, amountHits: 2, categoryHits: 2 });
   });
-  it("uses each draft once and separates amount from category", () => {
+  it("uses each draft once and separates amount from category", async () => {
     const s = scoreCase(
       [
         { amount: 60, categoryKey: "transport_fuel" },
@@ -27,7 +27,7 @@ describe("voice eval scoring", () => {
     );
     expect(s).toEqual({ countOk: false, expectedItems: 2, amountHits: 1, categoryHits: 0 });
   });
-  it("totals and percentages", () => {
+  it("totals and percentages", async () => {
     const t = totals([
       { countOk: true, expectedItems: 2, amountHits: 2, categoryHits: 1 },
       { countOk: false, expectedItems: 1, amountHits: 0, categoryHits: 0 },
@@ -39,7 +39,7 @@ describe("voice eval scoring", () => {
 });
 
 describe("tests/voice/cases.json", () => {
-  it("has 15 cases with 1-3 valid expected items, including the demo sentence", () => {
+  it("has 15 cases with 1-3 valid expected items, including the demo sentence", async () => {
     expect(cases).toHaveLength(15);
     for (const c of cases) {
       expect(c.id).toMatch(/^\d{2}$/);

@@ -7,7 +7,7 @@ function apiError(status: number, message = "{}"): Error & { status: number } {
 }
 
 describe("isRetryable", () => {
-  it("retries 429, 5xx and network errors, not ParseError or 4xx", () => {
+  it("retries 429, 5xx and network errors, not ParseError or 4xx", async () => {
     expect(isRetryable(apiError(429))).toBe(true);
     expect(isRetryable(apiError(503))).toBe(true);
     expect(isRetryable(apiError(500))).toBe(true);
@@ -19,12 +19,12 @@ describe("isRetryable", () => {
 });
 
 describe("retryDelayMs", () => {
-  it("reads the server retryDelay when present", () => {
+  it("reads the server retryDelay when present", async () => {
     const msg = '{"error":{"code":429,"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"23s"}]}}';
     expect(retryDelayMs(apiError(429, msg), 1000)).toBe(23_000);
     expect(retryDelayMs(apiError(429, '{"retryDelay":"1.5s"}'), 1000)).toBe(1500);
   });
-  it("falls back to the given backoff", () => {
+  it("falls back to the given backoff", async () => {
     expect(retryDelayMs(apiError(503), 4000)).toBe(4000);
   });
 });

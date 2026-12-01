@@ -79,7 +79,7 @@ function pastCycle(date: string, income: number, spend: [number, number][]): Cyc
 }
 
 describe("safeToSpend", () => {
-  it("normal day", () => {
+  it("normal day", async () => {
     expect(safeToSpend(base())).toMatchObject({
       income: 2_000_000,
       fixed: 800_000,
@@ -92,7 +92,7 @@ describe("safeToSpend", () => {
     });
   });
 
-  it("fixed is max of expected and actual per category", () => {
+  it("fixed is max of expected and actual per category", async () => {
     const s = snap({
       current: [txn(SALARY, 2_000_000, "2026-11-01"), txn(ELEC, 65_000, "2026-11-10")],
       fixedItems: [
@@ -103,7 +103,7 @@ describe("safeToSpend", () => {
     expect(safeToSpend(s).fixed).toBe(65_000 + 750_000);
   });
 
-  it("expected wins when actual is lower; actual-only categories still count", () => {
+  it("expected wins when actual is lower; actual-only categories still count", async () => {
     const s = snap({
       current: [txn(ELEC, 30_000, "2026-11-10"), txn(RENT, 10_000, "2026-11-02")],
       fixedItems: [{ categoryId: ELEC, expected: 50_000 }],
@@ -111,14 +111,14 @@ describe("safeToSpend", () => {
     expect(safeToSpend(s).fixed).toBe(50_000 + 10_000);
   });
 
-  it("salary (income, fixed nature) is not counted as fixed spend", () => {
+  it("salary (income, fixed nature) is not counted as fixed spend", async () => {
     const r = safeToSpend(snap({ current: [txn(SALARY, 2_000_000, "2026-11-01")] }));
     expect(r.fixed).toBe(0);
     expect(r.variable).toBe(0);
     expect(r.income).toBe(2_000_000);
   });
 
-  it("nature override moves a txn between fixed and variable", () => {
+  it("nature override moves a txn between fixed and variable", async () => {
     const s = snap({
       current: [
         txn(SHOP, 90_000, "2026-11-03", "fixed"),
@@ -132,7 +132,7 @@ describe("safeToSpend", () => {
     expect(r.variable).toBe(40_000 + 10_000);
   });
 
-  it("fixed item pointing at a variable category is ignored (no double counting)", () => {
+  it("fixed item pointing at a variable category is ignored (no double counting)", async () => {
     const s = snap({
       current: [txn(GROC, 300_000, "2026-11-05")],
       fixedItems: [{ categoryId: GROC, expected: 500_000 }],
@@ -142,23 +142,23 @@ describe("safeToSpend", () => {
     expect(r.variable).toBe(300_000);
   });
 
-  it("overspent", () => {
+  it("overspent", async () => {
     const r = safeToSpend(base({ variable: 1_200_000 }));
     expect(r.available).toBe(-200_000);
     expect(r.safePerDay).toBe(0);
     expect(r.reason).toBe("overspent");
   });
 
-  it("evidenceIds are the current-cycle txn ids", () => {
+  it("evidenceIds are the current-cycle txn ids", async () => {
     const s = base();
     expect(safeToSpend(s).evidenceIds).toEqual(s.current.txns.map((t) => t.id));
   });
 
-  it("rounds safePerDay half up", () => {
+  it("rounds safePerDay half up", async () => {
     expect(safeToSpend(base({ variable: 399_995 })).safePerDay).toBe(60_001); // 600005 / 10
   });
 
-  it("no history: still returns numbers", () => {
+  it("no history: still returns numbers", async () => {
     const r = safeToSpend(snap({ past: [], current: [txn(SALARY, 2_000_000, "2026-11-01")] }));
     expect(r.available).toBe(2_000_000);
     expect(r.safePerDay).toBe(200_000);
@@ -167,7 +167,7 @@ describe("safeToSpend", () => {
 });
 
 describe("affordCheck", () => {
-  it("fits", () => {
+  it("fits", async () => {
     expect(affordCheck(base(), 300_000)).toEqual({
       availableAfter: 300_000,
       newSafePerDay: 30_000,
@@ -177,7 +177,7 @@ describe("affordCheck", () => {
     });
   });
 
-  it("short", () => {
+  it("short", async () => {
     const r = affordCheck(base(), 900_000);
     expect(r.availableAfter).toBe(-300_000);
     expect(r.newSafePerDay).toBe(0);
@@ -185,13 +185,13 @@ describe("affordCheck", () => {
     expect(r.goalDelayCycles).toBe(2); // ceil(300000 / 200000)
   });
 
-  it("no goal: goalDelayCycles null", () => {
+  it("no goal: goalDelayCycles null", async () => {
     const r = affordCheck(base({ goal: 0 }), 900_000); // available 800,000
     expect(r.shortfall).toBe(100_000);
     expect(r.goalDelayCycles).toBeNull();
   });
 
-  it("exact multiple does not add an extra cycle", () => {
+  it("exact multiple does not add an extra cycle", async () => {
     expect(affordCheck(base(), 800_000).goalDelayCycles).toBe(1); // shortfall 200000 / 200000
   });
 });
@@ -211,7 +211,7 @@ describe("goalPlan", () => {
     pastCycle("2026-08-05", 2_000_000, spend),
   ];
 
-  it("infeasible: extend months and cut from non-essential variable only", () => {
+  it("infeasible: extend months and cut from non-essential variable only", async () => {
     // income 2,000,000 - expenses 1,700,000 = 300,000 surplus
     const r = goalPlan(snap({ today, past: past3 }), 2_000_000, 0, "2027-04-29");
     expect(r.required).toBe(400_000);
@@ -227,7 +227,7 @@ describe("goalPlan", () => {
     for (const c of r.cutFrom) expect([RENT, GROC, SALARY]).not.toContain(c.categoryId);
   });
 
-  it("feasible", () => {
+  it("feasible", async () => {
     const r = goalPlan(snap({ today, past: past3 }), 1_000_000, 0, "2027-04-29");
     expect(r.required).toBe(200_000);
     expect(r.feasible).toBe(true);
@@ -236,7 +236,7 @@ describe("goalPlan", () => {
     expect(r.cutFrom).toEqual([]);
   });
 
-  it("required rounds up; 0 when already saved", () => {
+  it("required rounds up; 0 when already saved", async () => {
     const s = snap({ today, past: past3 });
     expect(goalPlan(s, 1_000_001, 0, "2027-04-29").required).toBe(200_001); // ceil(1000001 / 5)
     const done = goalPlan(s, 1_000_000, 1_000_000, "2027-04-29");
@@ -244,12 +244,12 @@ describe("goalPlan", () => {
     expect(done.feasible).toBe(true);
   });
 
-  it("uses only the 3 most recent completed cycles", () => {
+  it("uses only the 3 most recent completed cycles", async () => {
     const old = pastCycle("2026-07-05", 0, [[RENT, 9_000_000]]);
     expect(goalPlan(snap({ today, past: [...past3, old] }), 2_000_000, 0, "2027-04-29").meanSurplus).toBe(300_000);
   });
 
-  it("negative mean surplus: extendToMonths null, freeNeeded = required - surplus", () => {
+  it("negative mean surplus: extendToMonths null, freeNeeded = required - surplus", async () => {
     const poor = [pastCycle("2026-10-05", 1_000_000, [[RENT, 800_000], [OUT, 300_000]])];
     const r = goalPlan(snap({ today, past: poor }), 500_000, 0, "2026-12-29");
     expect(r.meanSurplus).toBe(-100_000);
@@ -261,7 +261,7 @@ describe("goalPlan", () => {
     expect(r.cutFrom).toEqual([{ categoryId: OUT, amount: 300_000 }]);
   });
 
-  it("mean surplus rounds half up, also for negatives", () => {
+  it("mean surplus rounds half up, also for negatives", async () => {
     const a = pastCycle("2026-10-05", 1_000_001, []);
     const b = pastCycle("2026-09-05", 1_000_000, []);
     expect(goalPlan(snap({ today, past: [a, b] }), 1, 0, "2027-04-29").meanSurplus).toBe(1_000_001); // .5 up
@@ -270,7 +270,7 @@ describe("goalPlan", () => {
     expect(goalPlan(snap({ today, past: [c, d] }), 1, 0, "2027-04-29").meanSurplus).toBe(-2); // -2.5 -> -2
   });
 
-  it("each cut is capped at the category mean monthly spend, with no redistribution", () => {
+  it("each cut is capped at the category mean monthly spend, with no redistribution", async () => {
     // surplus 300,000 a month; 6,000,000 by one month away -> free 5,700,000, far above what OUT/SHOP cost
     const r = goalPlan(snap({ today, past: past3 }), 6_000_000, 0, "2026-12-29");
     expect(r.freeNeeded).toBe(5_700_000);
@@ -280,7 +280,7 @@ describe("goalPlan", () => {
     ]);
   });
 
-  it("the cap uses the mean over the cycles (half up), not the sum", () => {
+  it("the cap uses the mean over the cycles (half up), not the sum", async () => {
     const p = [
       pastCycle("2026-10-05", 100_000, [[OUT, 101], [RENT, 99_899]]),
       pastCycle("2026-09-05", 100_000, [[OUT, 100], [RENT, 99_900]]),
@@ -289,7 +289,7 @@ describe("goalPlan", () => {
     expect(r.cutFrom).toEqual([{ categoryId: OUT, amount: 101 }]);
   });
 
-  it("cutFrom amounts sum exactly to freeNeeded, remainder to the largest (when under the caps)", () => {
+  it("cutFrom amounts sum exactly to freeNeeded, remainder to the largest (when under the caps)", async () => {
     const p = [pastCycle("2026-10-05", 1_000_000, [[OUT, 200_000], [SHOP, 100_000], [RENT, 700_000]])]; // surplus 0
     const r = goalPlan(snap({ today, past: p }), 100, 0, "2026-12-29"); // 1 month: required 100, free 100
     expect(r.freeNeeded).toBe(100);
@@ -299,7 +299,7 @@ describe("goalPlan", () => {
     ]);
   });
 
-  it("already met (required 0): feasible true, nothing to extend or cut", () => {
+  it("already met (required 0): feasible true, nothing to extend or cut", async () => {
     const poor = [pastCycle("2026-10-05", 100, [[RENT, 5_000]])];
     for (const past of [[], poor]) {
       const r = goalPlan(snap({ today, past }), 500_000, 500_000, "2027-04-29");
@@ -307,7 +307,7 @@ describe("goalPlan", () => {
     }
   });
 
-  it("no history: unknown", () => {
+  it("no history: unknown", async () => {
     const r = goalPlan(snap({ today, past: [] }), 2_000_000, 0, "2027-04-29");
     expect(r.required).toBe(400_000);
     expect(r.meanSurplus).toBeNull();
@@ -317,7 +317,7 @@ describe("goalPlan", () => {
     expect(r.cutFrom).toEqual([]);
   });
 
-  it("a deadline already past counts as 1 month", () => {
+  it("a deadline already past counts as 1 month", async () => {
     expect(goalPlan(snap({ today, past: [] }), 900, 0, "2026-11-01").required).toBe(900);
   });
 });

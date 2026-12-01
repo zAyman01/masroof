@@ -73,7 +73,7 @@ function byMerchant(ts: SeedTxn[]): Map<string, SeedTxn[]> {
 const TODAYS = ["2026-11-29", "2026-03-12", "2026-02-10", "2026-01-11", "2026-08-12"];
 
 describe("generateKarim", () => {
-  it("has 6 distinct completed cycles of salary plus the current one", () => {
+  it("has 6 distinct completed cycles of salary plus the current one", async () => {
     const today = "2026-11-29";
     const k = generateKarim(today);
     expect(k.user.payDay).toBe(18);
@@ -86,7 +86,7 @@ describe("generateKarim", () => {
     }
   });
 
-  it("is deterministic", () => {
+  it("is deterministic", async () => {
     expect(generateKarim("2026-11-29")).toEqual(generateKarim("2026-11-29"));
     expect(generateControl("2026-11-29")).toEqual(generateControl("2026-11-29"));
   });
@@ -230,23 +230,23 @@ describe("generateControl", () => {
 });
 
 describe("loadLedger", () => {
-  it("loads a ledger through the repo, with salary rows ensureSalary will not duplicate", () => {
+  it("loads a ledger through the repo, with salary rows ensureSalary will not duplicate", async () => {
     const today = "2026-11-29";
-    const db = getDb(":memory:");
-    migrate(db);
+    const db = await getDb(":memory:");
+    await migrate(db);
     const k = generateKarim(today);
-    const userId = loadLedger(db, k);
-    const all = listTxns(db, userId, "2000-01-01", "2999-12-31");
+    const userId = await loadLedger(db, k);
+    const all = await listTxns(db, userId, "2000-01-01", "2999-12-31");
     expect(all).toHaveLength(k.txns.length);
-    expect(listFixedItems(db, userId)).toHaveLength(k.fixedItems.length);
-    expect(listGoals(db, userId)).toHaveLength(1);
+    expect(await listFixedItems(db, userId)).toHaveLength(k.fixedItems.length);
+    expect(await listGoals(db, userId)).toHaveLength(1);
 
-    ensureSalary(db, userId, cycleFor(today, k.user.payDay));
-    for (const c of completedCycles(today, k.user.payDay, 6)) ensureSalary(db, userId, c);
-    expect(listTxns(db, userId, "2000-01-01", "2999-12-31")).toHaveLength(k.txns.length);
+    await ensureSalary(db, userId, cycleFor(today, k.user.payDay));
+    for (const c of completedCycles(today, k.user.payDay, 6)) await ensureSalary(db, userId, c);
+    expect(await listTxns(db, userId, "2000-01-01", "2999-12-31")).toHaveLength(k.txns.length);
 
-    const controlId = loadLedger(db, generateControl(today));
+    const controlId = await loadLedger(db, generateControl(today));
     expect(controlId).not.toBe(userId);
-    expect(listTxns(db, userId, "2000-01-01", "2999-12-31")).toHaveLength(k.txns.length);
+    expect(await listTxns(db, userId, "2000-01-01", "2999-12-31")).toHaveLength(k.txns.length);
   });
 });

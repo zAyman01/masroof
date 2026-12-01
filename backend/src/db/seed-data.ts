@@ -256,19 +256,19 @@ export function generateControl(today: string): SeedLedger {
  * under batch `salary:<date>` (what ensureSalary uses); every other day is one `seed:<date>` batch.
  * Call migrate(db) first.
  */
-export function loadLedger(db: Db, ledger: SeedLedger): number {
-  const ids = new Map(getCategories(db).map((c) => [c.key, c.id]));
+export async function loadLedger(db: Db, ledger: SeedLedger): Promise<number> {
+  const ids = new Map((await getCategories(db)).map((c) => [c.key, c.id]));
   const categoryId = (key: string) => {
     const id = ids.get(key);
     if (id === undefined) throw new Error(`Unknown category key: ${key}`);
     return id;
   };
 
-  const userId = createUser(db, ledger.user);
+  const userId = await createUser(db, ledger.user);
   for (const f of ledger.fixedItems) {
-    upsertFixedItem(db, userId, { name: f.name, categoryId: categoryId(f.categoryKey), expectedAmount: f.expectedAmount });
+    await upsertFixedItem(db, userId, { name: f.name, categoryId: categoryId(f.categoryKey), expectedAmount: f.expectedAmount });
   }
-  for (const g of ledger.goals) upsertGoal(db, userId, g);
+  for (const g of ledger.goals) await upsertGoal(db, userId, g);
 
   const batches = new Map<string, SeedTxn[]>();
   for (const t of ledger.txns) {
@@ -276,7 +276,7 @@ export function loadLedger(db: Db, ledger: SeedLedger): number {
     batches.set(batchId, [...(batches.get(batchId) ?? []), t]);
   }
   for (const [batchId, rows] of batches) {
-    insertTxns(
+    await insertTxns(
       db,
       userId,
       batchId,

@@ -1,7 +1,5 @@
-import { asc } from "drizzle-orm";
 import type { Category } from "../domain/types";
-import type { Db } from "./client";
-import { categories } from "./schema";
+import type { Db } from "./types";
 
 type SeedCategory = Omit<Category, "id">;
 
@@ -26,11 +24,11 @@ export const SEED_CATEGORIES: readonly SeedCategory[] = [
 ];
 
 /** Insert any missing seed categories. Safe to call repeatedly. */
-export function seedCategories(db: Db): void {
-  db.insert(categories).values([...SEED_CATEGORIES]).onConflictDoNothing({ target: categories.key }).run();
+export async function seedCategories(db: Db): Promise<void> {
+  await db.seedCategories();
 }
 
 /** All categories ordered by id. Callers build key -> id maps from this. */
-export function getCategories(db: Db): Category[] {
-  return db.select().from(categories).orderBy(asc(categories.id)).all();
+export async function getCategories(db: Db): Promise<Category[]> {
+  return db.listCategories();
 }

@@ -50,10 +50,10 @@ function snap(perCycle: (i: number, start: string) => Txn[], n: number): LedgerS
 }
 
 describe("DETECTORS", () => {
-  it("registers all seven in tie-break order", () => {
+  it("registers all seven in tie-break order", async () => {
     expect(DETECTORS).toHaveLength(7);
   });
-  it("runDetectors on an empty ledger yields nothing", () => {
+  it("runDetectors on an empty ledger yields nothing", async () => {
     expect(runDetectors(snap(() => [], 6))).toEqual([]);
   });
 });
@@ -61,7 +61,7 @@ describe("DETECTORS", () => {
 describe("commitmentRatio", () => {
   const fixed = (amount: number) => (i: number, start: string) =>
     i === 0 ? [txn(dayOf(start, 1), amount, { categoryId: 1, nature: "fixed" })] : [];
-  it("fires above 50% of salary; impact = fixed - 0.5 x income", () => {
+  it("fires above 50% of salary; impact = fixed - 0.5 x income", async () => {
     const s = snap(fixed(1_000_000), 3);
     const f = commitmentRatio(s, CONFIG);
     expect(f).toHaveLength(1);
@@ -77,22 +77,22 @@ describe("commitmentRatio", () => {
     expect(f[0].metrics.ratio).toBeCloseTo(0.5556, 3);
     expect(f[0].evidenceIds).toHaveLength(1);
   });
-  it("exactly 50% does not fire", () => {
+  it("exactly 50% does not fire", async () => {
     expect(commitmentRatio(snap(fixed(900_000), 3), CONFIG)).toEqual([]);
   });
-  it("uses max(expected, actual) per category", () => {
+  it("uses max(expected, actual) per category", async () => {
     const s = { ...snap(() => [], 3), fixedItems: [{ categoryId: 1, expected: 950_000 }] };
     expect(commitmentRatio(s, CONFIG)[0].impact).toBe(50_000);
   });
-  it("rounds half up", () => {
+  it("rounds half up", async () => {
     // 900_003 - 0.5 x 1_800_001 = 2.5 -> 3
     const f = commitmentRatio({ ...snap(fixed(900_003), 3), salary: 1_800_001 }, CONFIG);
     expect(f[0].impact).toBe(3);
   });
-  it("no salary: no finding, no divide by zero", () => {
+  it("no salary: no finding, no divide by zero", async () => {
     expect(commitmentRatio({ ...snap(fixed(1_000_000), 3), salary: 0 }, CONFIG)).toEqual([]);
   });
-  it("suppressed under 3 cycles", () => {
+  it("suppressed under 3 cycles", async () => {
     expect(commitmentRatio(snap(fixed(1_000_000), 2), CONFIG)).toEqual([]);
   });
 });
@@ -107,7 +107,7 @@ describe("smallPurchaseCluster", () => {
             txn(dayOf(start, 2), big),
           ]
         : [];
-  it("fires with >=15 purchases under 50 EGP adding up to >=10% of variable spend", () => {
+  it("fires with >=15 purchases under 50 EGP adding up to >=10% of variable spend", async () => {
     const s = snap(cluster(15, 4_999), 3);
     const f = smallPurchaseCluster(s, CONFIG);
     expect(f).toHaveLength(1);
@@ -122,20 +122,20 @@ describe("smallPurchaseCluster", () => {
     expect(f[0].metrics).toMatchObject({ count: 15, total: 15 * 4_999 });
     expect(f[0].evidenceIds).toHaveLength(15);
   });
-  it("14 purchases do not fire", () => {
+  it("14 purchases do not fire", async () => {
     expect(smallPurchaseCluster(snap(cluster(14, 4_999), 3), CONFIG)).toEqual([]);
   });
-  it("exactly smallPurchaseMax is not small (strict <)", () => {
+  it("exactly smallPurchaseMax is not small (strict <)", async () => {
     expect(smallPurchaseCluster(snap(cluster(15, 5_000), 3), CONFIG)).toEqual([]);
   });
-  it("share under 10% does not fire", () => {
+  it("share under 10% does not fire", async () => {
     expect(smallPurchaseCluster(snap(cluster(15, 100, 1_000_000), 3), CONFIG)).toEqual([]);
   });
-  it("only the latest completed cycle counts", () => {
+  it("only the latest completed cycle counts", async () => {
     const s = snap((i, start) => (i === 1 ? cluster(15, 4_999)(0, start) : []), 3);
     expect(smallPurchaseCluster(s, CONFIG)).toEqual([]);
   });
-  it("fixed-nature purchases are not counted", () => {
+  it("fixed-nature purchases are not counted", async () => {
     const s = snap(
       (i, start) =>
         i === 0 ? Array.from({ length: 20 }, () => txn(dayOf(start, 1), 1_000, { categoryId: 2, nature: "fixed" })) : [],
@@ -151,7 +151,7 @@ describe("categoryTrend", () => {
     (vals: number[], cat = 4) =>
     (i: number, start: string) =>
       vals[i] > 0 ? [txn(dayOf(start, 3), vals[i], { categoryId: cat, essential: cat === 3 })] : [];
-  it("fires when >=20% and >=200 EGP above the median of the 3 prior cycles", () => {
+  it("fires when >=20% and >=200 EGP above the median of the 3 prior cycles", async () => {
     const s = snap(series([100_000, 60_000, 70_000, 50_000]), 4);
     const f = categoryTrend(s, CONFIG);
     expect(f).toHaveLength(1);
@@ -165,26 +165,26 @@ describe("categoryTrend", () => {
     expect(f[0].metrics).toMatchObject({ latest: 100_000, median: 60_000, risePct: 66.7 });
     expect(f[0].evidenceIds).toHaveLength(1);
   });
-  it("essential category gets a review card", () => {
+  it("essential category gets a review card", async () => {
     expect(categoryTrend(snap(series([100_000, 60_000, 70_000, 50_000], 3), 4), CONFIG)[0].card).toBe("review");
   });
-  it("needs 4 completed cycles", () => {
+  it("needs 4 completed cycles", async () => {
     expect(categoryTrend(snap(series([100_000, 60_000, 70_000]), 3), CONFIG)).toEqual([]);
   });
-  it("under 20% does not fire even with a large diff", () => {
+  it("under 20% does not fire even with a large diff", async () => {
     expect(categoryTrend(snap(series([2_300_000, 2_000_000, 2_000_000, 2_000_000]), 4), CONFIG)).toEqual([]);
   });
-  it("under 200 EGP does not fire even with a large rise", () => {
+  it("under 200 EGP does not fire even with a large rise", async () => {
     expect(categoryTrend(snap(series([75_000, 60_000, 60_000, 60_000]), 4), CONFIG)).toEqual([]);
     expect(categoryTrend(snap(series([80_000, 60_000, 60_000, 60_000]), 4), CONFIG)).toHaveLength(1);
   });
-  it("exactly +20% and exactly 200 EGP fires (>=)", () => {
+  it("exactly +20% and exactly 200 EGP fires (>=)", async () => {
     expect(categoryTrend(snap(series([120_000, 100_000, 100_000, 100_000]), 4), CONFIG)).toHaveLength(1);
   });
-  it("median of 0 (no history) is skipped", () => {
+  it("median of 0 (no history) is skipped", async () => {
     expect(categoryTrend(snap(series([100_000, 0, 0, 50_000]), 4), CONFIG)).toEqual([]);
   });
-  it("ignores fixed-nature spend", () => {
+  it("ignores fixed-nature spend", async () => {
     const s = snap(
       (i, start) => [txn(dayOf(start, 3), [100_000, 60_000, 60_000, 60_000][i], { categoryId: 1, nature: "fixed" })],
       4,
@@ -207,7 +207,7 @@ describe("burnRate", () => {
     },
     ...extra,
   });
-  it("fires when the run-out day falls before the cycle ends", () => {
+  it("fires when the run-out day falls before the cycle ends", async () => {
     const f = burnRate(withCurrent(600_000), CONFIG);
     expect(f).toHaveLength(1);
     // 600_000 left at 600_000 / 14 per day = 14 more days
@@ -221,27 +221,27 @@ describe("burnRate", () => {
     expect(f[0].metrics).toMatchObject({ runOutDay: 28, lengthDays: 30 });
     expect(f[0].evidenceIds).toHaveLength(1);
   });
-  it("does not fire when the money lasts the cycle", () => {
+  it("does not fire when the money lasts the cycle", async () => {
     expect(burnRate(withCurrent(400_000), CONFIG)).toEqual([]);
   });
-  it("run-out day equal to the cycle length does not fire", () => {
+  it("run-out day equal to the cycle length does not fire", async () => {
     // 1_200_000 - v = v x 16 / 14  =>  v = 560_000 gives run-out day exactly 30
     expect(burnRate(withCurrent(560_000), CONFIG)).toEqual([]);
     expect(burnRate(withCurrent(560_001), CONFIG)).toHaveLength(1);
   });
-  it("no variable spend: no finding", () => {
+  it("no variable spend: no finding", async () => {
     expect(burnRate(withCurrent(0), CONFIG)).toEqual([]);
   });
-  it("already overspent: run-out day is days elapsed", () => {
+  it("already overspent: run-out day is days elapsed", async () => {
     const f = burnRate(withCurrent(1_300_000), CONFIG);
     expect(f[0].metrics.runOutDay).toBe(14);
   });
-  it("goal contributions reduce the money for variable spending", () => {
+  it("goal contributions reduce the money for variable spending", async () => {
     const goals = [{ id: 1, name: "g", target: 1, saved: 0, deadline: null, monthlyContribution: 400_000 }];
     expect(burnRate(withCurrent(400_000), CONFIG)).toEqual([]);
     expect(burnRate(withCurrent(400_000, 3, { goals }), CONFIG)).toHaveLength(1);
   });
-  it("suppressed under 3 completed cycles", () => {
+  it("suppressed under 3 completed cycles", async () => {
     expect(burnRate(withCurrent(600_000, 2), CONFIG)).toEqual([]);
   });
 });

@@ -109,11 +109,11 @@ function categoryName(c: Category, locale: Locale): string {
 
 type CategoryPick = { key: string; name: string; match: (t: Txn) => boolean };
 
-function pickCategory(db: Db, key: string, locale: Locale): CategoryPick {
+async function pickCategory(db: Db, key: string, locale: Locale): Promise<CategoryPick> {
   if (key === ALL) {
     return { key, name: locale === "ar" ? "كل المصروفات" : "All expenses", match: (t) => t.type === "expense" };
   }
-  const c = getCategories(db).find((x) => x.key === key);
+  const c = (await getCategories(db)).find((x) => x.key === key);
   if (!c) throw new Error(`Unknown category: ${key}`);
   return { key, name: categoryName(c, locale), match: (t) => t.categoryId === c.id && t.type === c.kind };
 }
@@ -207,8 +207,8 @@ const parseEntriesTool = defineTool({
       { text },
       {
         today: ctx.today,
-        memory: listMerchantMemoryKeys(ctx.db, ctx.userId),
-        recent: listRecentTxns(ctx.db, ctx.userId, nowMs - CONFIG.duplicateWindowMin * MINUTE_MS),
+        memory: await listMerchantMemoryKeys(ctx.db, ctx.userId),
+        recent: await listRecentTxns(ctx.db, ctx.userId, nowMs - CONFIG.duplicateWindowMin * MINUTE_MS),
         nowMs,
       },
       ctx.model,
@@ -232,8 +232,8 @@ const safeToSpendTool = defineTool({
     "What the user can safely spend per day for the rest of this pay cycle: income, fixed, goal, variable, available, daysRemaining, safePerDay, reason ('ok' or 'overspent').",
   schema: z.strictObject({}),
   parameters: NO_ARGS,
-  run(ctx) {
-    const r = safeToSpend(buildSnapshot(ctx.db, ctx.userId, ctx.today));
+  async run(ctx) {
+    const r = safeToSpend(await buildSnapshot(ctx.db, ctx.userId, ctx.today));
     return { ...r, evidenceIds: evidence(r.evidenceIds) };
   },
 });
@@ -248,8 +248,8 @@ const affordCheckTool = defineTool({
     properties: { price: { type: "number", description: "Purchase price in EGP (pounds, not piasters)." } },
     required: ["price"],
   },
-  run(ctx, { price }) {
-    const s = buildSnapshot(ctx.db, ctx.userId, ctx.today);
+  async run(ctx, { price }) {
+    const s = await buildSnapshot(ctx.db, ctx.userId, ctx.today);
     const base = safeToSpend(s);
     const r = affordCheck(s, price);
     return {
@@ -279,8 +279,8 @@ const goalPlanTool = defineTool({
     },
     required: ["target", "deadline"],
   },
-  run(ctx, { target, deadline }) {
-    const s = buildSnapshot(ctx.db, ctx.userId, ctx.today);
+  async run(ctx, { target, deadline }) {
+    const s = await buildSnapshot(ctx.db, ctx.userId, ctx.today);
     // Builder's call: with exactly one goal, its saved amount counts; otherwise nothing is assumed saved.
     const saved = s.goals.length === 1 ? s.goals[0].saved : 0;
     const r = goalPlan(s, target, saved, deadline);
@@ -310,8 +310,8 @@ const detectRecurringTool = defineTool({
     "Recurring monthly charges (subscriptions, bills): each series with merchant, lastCharge, chargeCount, priceChangePct, and unreviewed flag.",
   schema: z.strictObject({}),
   parameters: NO_ARGS,
-  run(ctx) {
-    const series = detectRecurring(buildSnapshot(ctx.db, ctx.userId, ctx.today));
+  async run(ctx) {
+    const series = detectRecurring(await buildSnapshot(ctx.db, ctx.userId, ctx.today));
     const changed = series.filter((x) => x.priceChangePct !== null && x.priceChangePct !== 0);
     return {
       seriesCount: series.length,
@@ -339,8 +339,8 @@ const getFindingsTool = defineTool({
     "Pattern Coach findings, ranked, with evidence. suppressed=true means not enough history (fewer than three completed cycles) to judge. card 'review' means review only, never cut.",
   schema: z.strictObject({}),
   parameters: NO_ARGS,
-  run(ctx) {
-    const r = getFindings(ctx.db, ctx.userId, ctx.today);
+  async run(ctx) {
+    const r = await getFindings(ctx.db, ctx.userId, ctx.today);
     return {
       suppressed: r.suppressed,
       count: r.findings.length,
@@ -371,8 +371,8 @@ const monthSummaryTool = defineTool({
     type: "object",
     properties: { cycle_offset: { type: "integer", description: "0 = current cycle, 1 = last completed cycle, and so on." } },
   },
-  run(ctx, { cycle_offset }) {
-    const s = buildSnapshot(ctx.db, ctx.userId, ctx.today);
+  async run(ctx, { cycle_offset }) {
+    const s = await buildSnapshot(ctx.db, ctx.userId, ctx.today);
     const cycle = cycle_offset === 0 ? s.current : s.past[cycle_offset - 1];
     if (!cycle) return { error: "No records for that cycle.", evidenceIds: [] };
     const prev = s.past[cycle_offset];
@@ -427,9 +427,9 @@ const categoryTotalTool = defineTool({
   description: "Total, count and per-cycle average for one category over a period, with record ids.",
   schema: z.strictObject({ category: z.enum([...CATEGORY_KEYS, ALL]), period: z.enum(PERIODS) }),
   parameters: { type: "object", properties: { category: CATEGORY_PARAM, period: PERIOD_PARAM }, required: ["category", "period"] },
-  run(ctx, { category, period }) {
-    const s = buildSnapshot(ctx.db, ctx.userId, ctx.today);
-    const pick = pickCategory(ctx.db, category, ctx.locale ?? "ar");
+  async run(ctx, { category, period }) {
+    const s = await buildSnapshot(ctx.db, ctx.userId, ctx.today);
+    const pick = await pickCategory(ctx.db, category, ctx.locale ?? "ar");
     const { ids, ...p } = periodSummary(s, pick, period);
     return { category, name: pick.name, ...p, evidenceIds: evidence(ids) };
   },
@@ -445,9 +445,9 @@ const comparePeriodsTool = defineTool({
     properties: { category: CATEGORY_PARAM, a: PERIOD_PARAM, b: PERIOD_PARAM },
     required: ["category", "a", "b"],
   },
-  run(ctx, { category, a, b }) {
-    const s = buildSnapshot(ctx.db, ctx.userId, ctx.today);
-    const pick = pickCategory(ctx.db, category, ctx.locale ?? "ar");
+  async run(ctx, { category, a, b }) {
+    const s = await buildSnapshot(ctx.db, ctx.userId, ctx.today);
+    const pick = await pickCategory(ctx.db, category, ctx.locale ?? "ar");
     const { ids: idsA, ...pa } = periodSummary(s, pick, a);
     const { ids: idsB, ...pb } = periodSummary(s, pick, b);
     return {
@@ -502,14 +502,14 @@ const searchRecordsTool = defineTool({
       },
     },
   },
-  run(ctx, { filters: f }) {
+  async run(ctx, { filters: f }) {
     const locale = ctx.locale ?? "ar";
-    const cats = getCategories(ctx.db);
+    const cats = await getCategories(ctx.db);
     const byId = new Map(cats.map((c) => [c.id, c]));
     const cat = f.category ? cats.find((c) => c.key === f.category) : undefined;
     const type = f.type ?? cat?.kind ?? "expense";
     const merchant = f.merchant ? normalizeMerchant(f.merchant) : undefined;
-    const matches = listTxns(ctx.db, ctx.userId, f.from ?? "0000-01-01", f.to ?? ctx.today)
+    const matches = (await listTxns(ctx.db, ctx.userId, f.from ?? "0000-01-01", f.to ?? ctx.today))
       .filter((t) => type === "all" || t.type === type)
       .filter((t) => cat === undefined || t.categoryId === cat.id)
       .filter((t) => merchant === undefined || t.merchantNorm.includes(merchant))
