@@ -1,10 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_Arabic } from "next/font/google";
-import { connection } from "next/server";
 import { Toaster } from "@/components/ui/sonner";
-import { NavBar } from "@/components/NavBar";
-import { dict, dirOf, type Lang } from "@/lib/i18n";
-import { loadProfile } from "@/lib/profile";
+import { dict, dirOf } from "@/lib/i18n";
+import { resolveLang } from "@/lib/lang";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const plexArabic = IBM_Plex_Sans_Arabic({
@@ -26,14 +25,15 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  // Language comes from the profile in the database, so nothing here is prerendered.
-  await connection();
-  const profile = await loadProfile();
-  const lang: Lang = profile?.language ?? "ar";
+  // Language comes from the profile (signed in) or a cookie (signed out), so nothing is prerendered.
+  const lang = await resolveLang();
   const t = dict(lang);
   const dir = dirOf(lang);
   return (
-    <html lang={lang} dir={dir} className={`${plexArabic.variable} h-full antialiased`}>
+    <html lang={lang} dir={dir} className={`${plexArabic.variable} h-full antialiased`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col bg-background text-foreground">
         <a
           href="#main"
@@ -41,10 +41,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         >
           {t.skipToContent}
         </a>
-        <NavBar t={t} hasProfile={profile !== null} />
-        <main id="main" className="mx-auto w-full max-w-2xl flex-1 px-4 pt-6 pb-28 sm:px-6 sm:pb-16">
-          {children}
-        </main>
+        {children}
         <Toaster dir={dir} position="bottom-center" mobileOffset={{ bottom: 84 }} />
       </body>
     </html>

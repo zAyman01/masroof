@@ -45,10 +45,20 @@ describe("proxy", () => {
     expect(forwarded(res)).not.toContain("authorization");
   });
 
-  it("sends signed-out visitors to /login and signed-in users away from it", async () => {
+  it("sends signed-out visitors from app pages to /login", async () => {
     expect((await proxy(req("/dashboard"))).headers.get("location")).toBe("http://localhost:3000/login");
+    expect((await proxy(req("/ask"))).headers.get("location")).toBe("http://localhost:3000/login");
+  });
+
+  it("lets signed-out visitors see the marketing page, login and offline page", async () => {
+    for (const p of ["/", "/login", "/offline"]) expect((await proxy(req(p))).headers.get("location"), p).toBeNull();
+  });
+
+  it("sends signed-in users from / and /login to the dashboard", async () => {
     state.user = { id: "u" };
-    expect((await proxy(req("/login"))).headers.get("location")).toBe("http://localhost:3000/");
+    expect((await proxy(req("/login"))).headers.get("location")).toBe("http://localhost:3000/dashboard");
+    expect((await proxy(req("/"))).headers.get("location")).toBe("http://localhost:3000/dashboard");
+    expect((await proxy(req("/ask"))).headers.get("location")).toBeNull();
   });
 
   it("keeps the session cookies httpOnly", async () => {

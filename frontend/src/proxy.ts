@@ -1,11 +1,12 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isPublicPath } from "@/lib/public-paths";
 import { SESSION_COOKIE_OPTIONS, supabaseEnv } from "@/lib/supabase/env";
 
 const BACKEND_ORIGIN = process.env.BACKEND_ORIGIN ?? "http://127.0.0.1:3001";
 
 /**
- * Refreshes the Supabase session on every request. Pages need a signed-in user (else /login);
+ * Refreshes the Supabase session on every request. Pages need a signed-in user (else /login) except the public ones (marketing, login, offline);
  * /api/* is forwarded to the backend with the session's access token as a Bearer header, and
  * without one the backend answers 401.
  */
@@ -44,10 +45,10 @@ export async function proxy(request: NextRequest) {
       if (data.session) headers.set("authorization", `Bearer ${data.session.access_token}`);
     }
     response = NextResponse.rewrite(new URL(pathname + search, BACKEND_ORIGIN), { request: { headers } });
-  } else if (!signedIn && pathname !== "/login") {
+  } else if (!signedIn && !isPublicPath(pathname)) {
     response = NextResponse.redirect(new URL("/login", request.url));
-  } else if (signedIn && pathname === "/login") {
-    response = NextResponse.redirect(new URL("/", request.url));
+  } else if (signedIn && (pathname === "/login" || pathname === "/")) {
+    response = NextResponse.redirect(new URL("/dashboard", request.url));
   } else {
     // Pass the refreshed cookies on so Server Components read the new session.
     response = NextResponse.next({ request });
