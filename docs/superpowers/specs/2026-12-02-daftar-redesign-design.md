@@ -80,7 +80,8 @@ Light, "day":
 | desk | `#d9ceb0` | page background behind sheets |
 | paper / paper-2 | `#f4e9c8` / `#ecdfb8` | sheet, raised strip |
 | rule | `#c9c3a2` | ruled lines, table rules |
-| margin | `#b8402f` | red margin lines, kickers, table headers, errors |
+| margin | `#a83a2a` | red margin lines, kickers, table headers, errors (darkened from the prototype's `#b8402f` to pass 4.5:1) |
+| pencil | `#8a7f5e` | unlit display words (3:1 minimum) |
 | ink / ink-2 | `#2a241a` / `#594f3b` | text, secondary text |
 | green | `#0f5f51` | brand ink: primary, money highlights, chart actual spend |
 | amber | `#8a4a08` | pencil notes, warnings, projection |
@@ -89,7 +90,9 @@ Light, "day":
 | blue | `#34468f` | handwritten user input, fixed-cost hatch |
 | cover / foil | `#0f4f44` / `#c8b77e` | notebook cover, loader cover |
 
-Dark, "desk lamp at night": desk `#0d0b07`, paper `#1d1910`, paper-2 `#252015`, rule `#353020`, margin `#c4604f`, ink `#efe5c8`, ink-2 `#bdb090`, green `#7fd3b8`, amber `#edb65f`, stamp `#e47a92`, note `#3f3516` / note-ink `#f3e4ad`, blue `#9eacec`, cover `#0b2b25`, plus a faint warm radial glow at the top of the viewport.
+Dark, "desk lamp at night": desk `#0d0b07`, paper `#1d1910`, paper-2 `#252015`, rule `#353020`, margin `#d06a58`, pencil `#7a7052`, ink `#efe5c8`, ink-2 `#bdb090`, green `#7fd3b8`, amber `#edb65f`, stamp `#e47a92`, note `#3f3516` / note-ink `#f3e4ad`, blue `#9eacec`, cover `#0b2b25`, plus a faint warm radial glow at the top of the viewport.
+
+Final values as built (machine-checked by `lib/contrast.test.ts`; chart slots by `validate_palette.js` on the paper surface): chart-1..4 light `#00896a` / `#4d62c4` / `#b66a00` / `#b03c86`, dark `#2aa688` / `#7083e0` / `#c98420` / `#d0578f`. The chart steps are separate from the text tokens because the text greens and ambers failed the palette checks as series colours.
 
 Map these onto the existing shadcn names (`--background` = paper, `--primary` = green, `--destructive` = margin, `--muted-foreground` = ink-2, and so on) so components keep working. Chart slots: actual spend = green, fixed = blue hatch, projection = amber dashed, overspend = stamp. Every pair above used for text must pass 4.5:1 on paper in both themes; the builder verifies and adjusts lightness if one fails (the prototype values were not machine-checked). The re-validated chart palette goes through `validate_palette.js` as in the first spec.
 

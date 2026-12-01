@@ -1,6 +1,6 @@
 "use client";
 
-import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
+import { LazyMotion, MotionConfig } from "motion/react";
 import { createContext, useContext, type ReactNode } from "react";
 import type { Dir } from "@/lib/motion";
 
@@ -11,14 +11,17 @@ export function useDir(): Dir {
   return useContext(DirContext);
 }
 
+/** Framer's `domAnimation` features, fetched as their own chunk so they stay out of first-load JS. */
+const loadFeatures = () => import("./features").then((m) => m.default);
+
 /**
- * Loads Framer's small `domAnimation` feature set once (only `m.*` components are allowed under it)
+ * Loads Framer's small `domAnimation` feature set once, after first paint (only `m.*` components are allowed under it)
  * and honours the OS reduced-motion setting for every animation below.
  */
 export function MotionRoot({ dir, children }: { dir: Dir; children: ReactNode }) {
   return (
     <DirContext.Provider value={dir}>
-      <LazyMotion features={domAnimation} strict>
+      <LazyMotion features={loadFeatures} strict>
         <MotionConfig reducedMotion="user">{children}</MotionConfig>
       </LazyMotion>
     </DirContext.Provider>
