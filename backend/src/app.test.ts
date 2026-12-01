@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "./app";
 import { getDb, migrate, type Db } from "./db/client";
-import type { VerifyToken } from "./auth/verify";
+import { AuthUnavailableError, type VerifyToken } from "./auth/verify";
 
 const fake: VerifyToken = async (t) => {
   if (!t.startsWith("ok:")) throw new Error("bad token");
@@ -30,6 +30,17 @@ describe("auth", () => {
   });
   it("401 for a non-Bearer scheme", async () => {
     expect((await get("/api/dashboard", { authorization: "Basic ok:x" })).status).toBe(401);
+  });
+  it("503 (not 401) when the key set cannot be fetched", async () => {
+    const down = createApp({
+      getDb: async () => db,
+      verify: async () => {
+        throw new AuthUnavailableError();
+      },
+    });
+    const res = await down.request("/api/dashboard", { headers: { authorization: "Bearer ok:x" } });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "auth unavailable" });
   });
   it("/api/categories needs no token", async () => {
     const res = await get("/api/categories");

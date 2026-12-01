@@ -23,7 +23,7 @@ export async function defaultGetToken(): Promise<string | null> {
 
 /**
  * Server-side call to the backend with the session's Bearer token.
- * 401 (missing or expired session) redirects to /login; other errors throw `BackendError`.
+ * 401 (session the backend rejects) signs out and lands on /login; other errors throw `BackendError`.
  */
 export async function backendFetch<T>(path: string, init?: RequestInit, getToken: GetToken = defaultGetToken): Promise<T> {
   const token = await getToken();
@@ -36,7 +36,8 @@ export async function backendFetch<T>(path: string, init?: RequestInit, getToken
       ...(init?.headers ?? {}),
     },
   });
-  if (res.status === 401) redirect("/login");
+  // Signs out first: the proxy would bounce a still-valid Supabase session from /login back to /.
+  if (res.status === 401) redirect("/auth/signout");
   if (!res.ok) {
     let message = `backend ${res.status}`;
     try {

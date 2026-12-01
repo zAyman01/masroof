@@ -44,9 +44,12 @@ describe("backendFetch", () => {
     expect(authHeader()).toBeNull();
   });
 
-  it("redirects to /login on 401", async () => {
+  it("on 401 clears the session via /auth/signout (which lands on /login)", async () => {
+    // Straight to /login would loop: the proxy still sees a Supabase session and bounces to /.
     answer(401, { error: "unauthorized" });
-    await expect(backendFetch("/api/dashboard", undefined, async () => "expired")).rejects.toThrow("REDIRECT:/login");
+    await expect(backendFetch("/api/dashboard", undefined, async () => "expired")).rejects.toThrow(
+      "REDIRECT:/auth/signout",
+    );
   });
 
   it("keeps 409 as a BackendError (setup redirect path)", async () => {

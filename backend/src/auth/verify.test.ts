@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
-import { createVerifier, type VerifyToken } from "./verify";
+import { createLocalJWKSet, errors, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
+import { AuthUnavailableError, createVerifier, type VerifyToken } from "./verify";
 
 const ISSUER = "https://proj.supabase.co/auth/v1";
 const SUB = "11111111-1111-1111-1111-111111111111";
@@ -54,5 +54,29 @@ describe("createVerifier", () => {
   });
   it("rejects a token without sub", async () => {
     await expect(verify(await token({ sub: null }))).rejects.toThrow();
+  });
+});
+
+describe("key set unavailable", () => {
+  it("a JWKS fetch failure is AuthUnavailableError, not a bad token", async () => {
+    const down = createVerifier({
+      issuer: ISSUER,
+      jwks: async () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    await expect(down(await token())).rejects.toBeInstanceOf(AuthUnavailableError);
+  });
+  it("a JWKS timeout is AuthUnavailableError", async () => {
+    const slow = createVerifier({
+      issuer: ISSUER,
+      jwks: async () => {
+        throw new errors.JWKSTimeout();
+      },
+    });
+    await expect(slow(await token())).rejects.toBeInstanceOf(AuthUnavailableError);
+  });
+  it("a bad token is still a plain rejection", async () => {
+    await expect(verify(await token({ signer: otherKey }))).rejects.not.toBeInstanceOf(AuthUnavailableError);
   });
 });

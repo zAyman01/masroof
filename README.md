@@ -128,13 +128,13 @@ The seed creates a demo user, 16 categories, 7 fixed items, 1 goal, and ~336 tra
 
 Apply the auth migration (`users.auth_id`, `channel_links`) with `pnpm --filter masroof-backend db:migrate:deploy`. It only adds a column and a table.
 
-To see the demo ledger under your own login: start the app, sign in once at `/login`, copy your user id from the Supabase dashboard (Authentication → Users), then run:
+To see the demo ledger under your own login: start the app, sign in once at `/login` and stop at `/setup` (do not save it), copy your user id from the Supabase dashboard (Authentication → Users), then run:
 
 ```bash
 pnpm --filter masroof-backend db:seed <your-auth-user-uuid>
 ```
 
-Existing rows are never attached to a login automatically; a new login starts at `/setup`.
+The seed refuses a login that already has a profile. Existing rows are never attached to a login automatically; a new login starts at `/setup`.
 
 ### 4. Run the app
 

@@ -259,4 +259,12 @@ describe("loadLedger with an authId", () => {
     const userId = await loadLedger(db, generateKarim("2026-11-29"), authId);
     expect(await userIdByAuthId(db, authId)).toBe(userId);
   });
+
+  it("refuses a login that already has a profile (no merge, no duplicates)", async () => {
+    const db = await getDb(":memory:");
+    await migrate(db);
+    const authId = "11111111-1111-1111-1111-111111111111";
+    await loadLedger(db, generateKarim("2026-11-29"), authId);
+    await expect(loadLedger(db, generateKarim("2026-11-29"), authId)).rejects.toThrow(/already has a profile/);
+  });
 });
