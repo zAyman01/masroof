@@ -11,8 +11,6 @@ import type { MarketingCopy } from "@/lib/marketing-copy";
 import { cn } from "@/lib/utils";
 
 type Phase = "typing" | "printed" | "saved";
-const TORN =
-  "polygon(0 0,100% 0,100% calc(100% - 10px),95% 100%,90% calc(100% - 10px),85% 100%,80% calc(100% - 10px),75% 100%,70% calc(100% - 10px),65% 100%,60% calc(100% - 10px),55% 100%,50% calc(100% - 10px),45% 100%,40% calc(100% - 10px),35% 100%,30% calc(100% - 10px),25% 100%,20% calc(100% - 10px),15% 100%,10% calc(100% - 10px),5% 100%,0 calc(100% - 10px))";
 const CIRCLE = "M27 4 C42 3 51 15 50 28 C49 42 38 51 26 50 C13 49 4 39 5 26 C6 14 15 6 30 6";
 
 /**
@@ -103,7 +101,7 @@ export function HowReceipt({ c, lang }: { c: MarketingCopy; lang: Lang }) {
 
       <div className="relative grid justify-items-center pt-[18px]" role="figure" aria-label={c.exampleLabel}>
         <span aria-hidden className="tape top-1 -rotate-[4deg]" />
-        <div className="grain relative w-[min(100%,340px)] bg-paper px-[22px] pt-[26px] pb-[34px] text-[15px] shadow-[var(--shadow-2)]" style={{ clipPath: TORN }}>
+        <div className="torn grain relative w-[min(100%,340px)] bg-paper px-[22px] pt-[26px] pb-[34px] text-[15px] shadow-[var(--shadow-2)]">
           <p className="border-b-[1.5px] border-dashed border-ink-2 pb-2.5 text-center font-display text-[22px] font-bold">
             {c.receiptTitle}
             <small className="block font-sans text-[13px] font-medium text-ink-2">{c.receiptSub}</small>

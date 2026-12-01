@@ -224,6 +224,11 @@
   background: radial-gradient(60% 50% at 70% 0%, rgb(233 177 94 / 0.1), transparent 70%);
 }
 
+/* A receipt torn off along its bottom edge. */
+@utility torn {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), 95% 100%, 90% calc(100% - 10px), 85% 100%, 80% calc(100% - 10px), 75% 100%, 70% calc(100% - 10px), 65% 100%, 60% calc(100% - 10px), 55% 100%, 50% calc(100% - 10px), 45% 100%, 40% calc(100% - 10px), 35% 100%, 30% calc(100% - 10px), 25% 100%, 20% calc(100% - 10px), 15% 100%, 10% calc(100% - 10px), 5% 100%, 0 calc(100% - 10px));
+}
+
 @utility sheet {
   position: relative;
   isolation: isolate;
@@ -640,6 +645,19 @@ html[lang="en"] .nb-caption {
       animation: watermark-slide linear both;
       animation-timeline: view();
     }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mic-live {
+    animation: mic-live 1.4s ease-out infinite;
+  }
+}
+@keyframes mic-live {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--stamp) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
   }
 }
 @keyframes sheet-settle {

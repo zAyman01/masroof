@@ -3,9 +3,10 @@
 import { useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
-import { CheckCircle2Icon, Undo2Icon } from "lucide-react";
+import { Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmCard } from "@/components/ConfirmCard";
+import { Stamp } from "@/components/motion/Stamp";
 import { Button } from "@/components/ui/button";
 import { nextSaveState, type SaveCardState } from "@/lib/ask";
 import type { CategoryOption } from "@/lib/category-options";
@@ -14,8 +15,9 @@ import { fill } from "@/lib/insights";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 
 /**
- * One-tap confirm inside the thread. The ConfirmCard is the only write path (Save). Once saved it
- * collapses to a line with Undo, which soft-deletes the saved ids; dismissed drafts disappear.
+ * One-tap confirm inside the thread, drawn as a torn receipt. The ConfirmCard is the only write
+ * path (Save). Once saved it collapses to a stamped line with Undo, which soft-deletes the saved
+ * ids; dismissed drafts disappear.
  */
 export function SaveCard({
   t,
@@ -61,17 +63,19 @@ export function SaveCard({
   if (dismissed) return null;
   if (state === "undone")
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ink-2">
         {t.askUndone}
       </p>
     );
   if (state === "saved")
     return (
-      <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-card px-4 py-2 ring-1 ring-border">
-        <p className="flex items-center gap-2 text-sm font-medium text-primary">
-          <CheckCircle2Icon className="size-4" aria-hidden />
-          {fill(t.askSavedN, { n: localDigits(saved.length, lang) })}
-        </p>
+      <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1">
+        <span aria-hidden>
+          <Stamp rotate={-8} className="text-lg">
+            {t.savedStamp}
+          </Stamp>
+        </span>
+        <p className="text-sm font-medium text-green">{fill(t.askSavedN, { n: localDigits(saved.length, lang) })}</p>
         <Button type="button" variant="ghost" size="sm" className="h-11" onClick={() => void undo()}>
           <Undo2Icon aria-hidden />
           {t.undo}
@@ -79,7 +83,7 @@ export function SaveCard({
       </div>
     );
   return (
-    <div className="rounded-2xl bg-paper p-3 sm:p-4">
+    <div className="torn grain max-w-xl bg-paper px-4 pt-4 pb-7 shadow-[var(--shadow-2)] sm:px-5">
       <ConfirmCard
         t={t}
         lang={lang}

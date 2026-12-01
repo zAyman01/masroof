@@ -61,10 +61,10 @@ export function ManualEntrySheet({
       ref={ref}
       onClose={onClose}
       aria-labelledby={`${ids}-title`}
-      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-1.5rem))] overflow-y-auto rounded-3xl bg-card p-5 text-card-foreground shadow-[var(--shadow-2)] backdrop:bg-black/40 max-sm:mb-0 max-sm:rounded-b-none"
+      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-1.5rem))] overflow-y-auto ruled rounded-sm bg-paper p-5 text-ink shadow-[var(--shadow-2)] backdrop:bg-black/40 max-sm:mb-0 max-sm:rounded-b-none"
     >
       <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 id={`${ids}-title`} className="text-lg font-bold">
+        <h2 id={`${ids}-title`} className="font-display text-2xl font-bold">
           {t.askManualTitle}
         </h2>
         <Button type="button" variant="ghost" size="icon" className="size-11" onClick={onClose}>

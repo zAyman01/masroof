@@ -3,15 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
-import { Loader2Icon, PencilLineIcon, RotateCcwIcon } from "lucide-react";
+import { PencilLineIcon, RotateCcwIcon } from "lucide-react";
 import { Composer } from "@/components/ask/Composer";
 import { ExamplePrompts } from "@/components/ask/ExamplePrompts";
 import { ManualEntrySheet } from "@/components/ask/ManualEntrySheet";
 import { SaveCard } from "@/components/ask/SaveCard";
 import { EvidenceChips } from "@/components/EvidenceChips";
+import { NotebookLoader } from "@/components/NotebookLoader";
 import { Button } from "@/components/ui/button";
 import type { CategoryOption } from "@/lib/category-options";
-import { buildHistory, MAX_TEXT, type ChatMessage } from "@/lib/chat";
+import { buildHistory, isHandwritten, MAX_TEXT, type ChatMessage } from "@/lib/chat";
 import { parseErrorAction, type Draft, type EntrySource } from "@/lib/drafts";
 import type { Dict, DictKey, Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -143,28 +144,31 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
   return (
     <div className="flex flex-col gap-5">
       <header className="space-y-2">
-        <h1 className="text-2xl font-bold leading-snug sm:text-3xl">{t.askTitle}</h1>
-        <p className="max-w-prose text-sm text-muted-foreground">{t.askIntro}</p>
+        <h1 className="font-display text-[clamp(1.875rem,4.8vw,2.75rem)] leading-tight font-bold">{t.askTitle}</h1>
+        <p className="max-w-prose text-ink-2">{t.askIntro}</p>
       </header>
 
       {messages.length === 0 && <ExamplePrompts t={t} onPick={send} />}
 
-      <ol aria-live="polite" aria-relevant="additions" className="flex flex-col gap-4">
+      <ol aria-live="polite" aria-relevant="additions" className="ruled pad-margin -mx-[var(--margin-x)] flex flex-col gap-5 py-2 empty:hidden">
         {messages.map((m) =>
           m.role === "user" ? (
             <li key={m.id} className="flex justify-end">
               <p className="sr-only">{t.chatYou}:</p>
-              <p dir="auto" className="max-w-[85%] rounded-2xl rounded-ee-md bg-primary px-4 py-2.5 text-primary-foreground whitespace-pre-wrap">
+              <p
+                dir="auto"
+                className={cn("max-w-[85%] whitespace-pre-wrap text-blue", isHandwritten(m.text) ? "font-hand text-[1.625rem] leading-snug" : "leading-relaxed")}
+              >
                 {m.text}
               </p>
             </li>
           ) : (
             <li key={m.id} className="space-y-3">
-              <div className={cn("max-w-[92%] space-y-3 rounded-2xl rounded-ss-md bg-card px-4 py-3 ring-1 ring-border", m.failed && "bg-flag-soft/70 ring-flag/40")}>
+              <div className={cn("paper-slip max-w-[92%] space-y-3 rounded-sm px-4 py-3", m.failed && "border-s-[3px]! border-s-stamp!")}>
                 <p className="sr-only">{t.chatAssistant}:</p>
                 <p className="leading-relaxed whitespace-pre-wrap">{m.text}</p>
                 {m.evidenceIds.length > 0 && (
-                  <div className="border-t border-dashed border-border pt-2.5">
+                  <div className="border-t border-dashed border-rule pt-2.5">
                     <EvidenceChips ids={m.evidenceIds} t={t} lang={lang} />
                   </div>
                 )}
@@ -184,20 +188,16 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
         )}
       </ol>
       {/* Outside the aria-live list, so the status is announced once and not as a list addition. */}
-      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground empty:hidden">
-        {pending && (
-          <>
-            <Loader2Icon className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
-            {t.chatThinking}
-          </>
-        )}
-      </p>
+      {/* The live region stays mounted so the loader's caption is announced when it appears. */}
+      <div aria-live="polite" className="self-start empty:hidden">
+        {pending && <NotebookLoader size="sm" label={t.chatThinking} />}
+      </div>
       <div ref={endRef} />
 
       <button
         type="button"
         onClick={() => setManual(true)}
-        className="inline-flex h-11 items-center gap-1.5 self-start rounded-lg px-1 text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="inline-flex h-11 items-center gap-1.5 self-start rounded-md px-1 text-sm font-bold text-green underline decoration-green/40 underline-offset-[6px] outline-none hover:decoration-green focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <PencilLineIcon className="size-4" aria-hidden />
         {t.askManual}

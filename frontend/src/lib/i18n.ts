@@ -345,6 +345,7 @@ const ar = {
   sendingCode: "بنبعت الكود",
   checkingCode: "بنتأكد من الكود",
   welcomeBody: "دفترك جاهز. بنفتح أول صفحة.",
+  savedStamp: "اتسجّل",
 } as const;
 
 export type DictKey = keyof typeof ar;
@@ -683,6 +684,7 @@ const en: Dict = {
   sendingCode: "Sending the code",
   checkingCode: "Checking the code",
   welcomeBody: "Your ledger is ready. Opening the first page.",
+  savedStamp: "Logged",
 };
 
 export const DICTS: Record<Lang, Dict> = { ar, en };
