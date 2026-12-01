@@ -1,13 +1,12 @@
 import { z } from "zod";
 import { getDb, type Db } from "@/db/client";
-import { toPiasters } from "@/domain/money";
-import { currentUserId, NoProfileError } from "@/lib/session";
+import { toPiasters } from "@masroof/domain/money";
 import { todayCairo } from "@/lib/today";
 import { createGoal, listGoalViews } from "@/services/goals";
 
-export type GoalsDeps = { getDb: () => Db | Promise<Db> | Promise<Db>; today: () => string };
+export type GoalsDeps = { getDb: () => Db | Promise<Db>; today: () => string };
 
-const defaultDeps: GoalsDeps = { getDb: () => getDb(), today: () => todayCairo() };
+export const defaultDeps: GoalsDeps = { getDb: () => getDb(), today: () => todayCairo() };
 
 const MAX_NAME = 60;
 
@@ -44,16 +43,16 @@ function error(status: number, message: string): Response {
 }
 
 function failure(e: unknown, what: string): Response {
-  if (e instanceof NoProfileError) return error(409, "no profile");
   console.error(`goals ${what} failed`, e instanceof Error ? e.name : typeof e);
   return error(500, `could not ${what} goals`);
 }
 
 /** GET /api/goals -> `{ goals: GoalView[] }` (money in piasters; `plan` null without a deadline). 409 no profile. */
-export async function handleGetGoals(deps: GoalsDeps = defaultDeps): Promise<Response> {
+export async function handleGetGoals(userId: number | null, deps: GoalsDeps = defaultDeps): Promise<Response> {
+  if (userId === null) return error(409, "no profile");
   try {
     const db = await deps.getDb();
-    return Response.json({ goals: await listGoalViews(db, await currentUserId(db), deps.today()) });
+    return Response.json({ goals: await listGoalViews(db, userId, deps.today()) });
   } catch (e) {
     return failure(e, "read");
   }
@@ -64,7 +63,7 @@ export async function handleGetGoals(deps: GoalsDeps = defaultDeps): Promise<Res
  * after today), monthlyContribution? (EGP, default 0) }` -> 201 `{ id, goal: GoalView }`.
  * Errors: 400 invalid body, 409 no profile.
  */
-export async function handlePostGoals(req: Request, deps: GoalsDeps = defaultDeps): Promise<Response> {
+export async function handlePostGoals(req: Request, userId: number | null, deps: GoalsDeps = defaultDeps): Promise<Response> {
   let json: unknown;
   try {
     json = await req.json();
@@ -76,9 +75,10 @@ export async function handlePostGoals(req: Request, deps: GoalsDeps = defaultDep
   const today = deps.today();
   if (parsed.data.deadline <= today) return error(400, "deadline must be after today");
 
+  if (userId === null) return error(409, "no profile");
   try {
     const db = await deps.getDb();
-    const goal = await createGoal(db, await currentUserId(db), today, parsed.data);
+    const goal = await createGoal(db, userId, today, parsed.data);
     return Response.json({ id: goal.id, goal }, { status: 201 });
   } catch (e) {
     return failure(e, "save");

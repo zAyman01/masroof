@@ -1,5 +1,5 @@
-import { toPiasters } from "@/domain/money";
-import type { Piasters } from "@/domain/types";
+import { toPiasters } from "@masroof/domain/money";
+import type { Piasters } from "@masroof/domain/types";
 import type { DictKey } from "./i18n";
 
 export type Flag = "amount_invalid" | "date_out_of_range" | "possible_duplicate" | "low_confidence";

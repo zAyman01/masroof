@@ -1,14 +1,13 @@
 import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
-import { createUser, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
-import { toPiasters } from "@/domain/money";
-import { foldText } from "@/domain/text";
-import { currentUserId, NoProfileError } from "@/lib/session";
+import { createUserForAuth, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
+import { toPiasters } from "@masroof/domain/money";
+import { foldText } from "@masroof/domain/text";
 
 export type SettingsDeps = { getDb: () => Db | Promise<Db> };
 
-const defaultDeps: SettingsDeps = { getDb: () => getDb() };
+export const defaultDeps: SettingsDeps = { getDb: () => getDb() };
 
 const MAX_FIXED_ITEMS = 50;
 
@@ -47,10 +46,10 @@ function error(status: number, message: string): Response {
  * GET /api/settings -> `{ name, language, salary, payDay, fixedItems: [{ id, name, categoryKey, expected }] }`
  * with money in piasters. 404 when no profile exists yet.
  */
-export async function handleGetSettings(deps: SettingsDeps = defaultDeps): Promise<Response> {
+export async function handleGetSettings(userId: number | null, deps: SettingsDeps = defaultDeps): Promise<Response> {
+  if (userId === null) return error(404, "no profile");
   try {
     const db = await deps.getDb();
-    const userId = await currentUserId(db);
     const user = await getUser(db, userId);
     const keyById = new Map((await getCategories(db)).map((c) => [c.id, c.key]));
     const fixedItems = (await listFixedItems(db, userId)).map((i) => ({
@@ -67,7 +66,6 @@ export async function handleGetSettings(deps: SettingsDeps = defaultDeps): Promi
       fixedItems,
     });
   } catch (e) {
-    if (e instanceof NoProfileError) return error(404, "no profile");
     console.error("settings read failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not read settings");
   }
@@ -75,12 +73,31 @@ export async function handleGetSettings(deps: SettingsDeps = defaultDeps): Promi
 
 /**
  * POST /api/settings `{ name, language, salary (EGP), payDay, fixedItems: [{ name, categoryKey, expected (EGP) }] }`
- * -> `{ userId }`. Creates the single local profile, or updates it when one exists.
+ * -> `{ userId }`. Creates the profile for this login (`viewer.authId`) when it has none, else updates it.
+ * Idempotent per login: a double submit never creates a second user.
  * A fixed item whose name (case/spacing-insensitive) and category match an existing one updates it;
  * otherwise it is added. Existing items missing from the request are left alone.
  * Fixed items must use a fixed-nature expense category. 400 on invalid input.
  */
-export async function handlePostSettings(req: Request, deps: SettingsDeps = defaultDeps): Promise<Response> {
+/**
+ * Saves for one login run one at a time, so a double submit cannot insert the same fixed item twice
+ * (both would read the item list before either writes). In-process: the backend runs as one process.
+ */
+const saving = new Map<string, Promise<unknown>>();
+function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (saving.get(key) ?? Promise.resolve()).then(fn, fn);
+  const settled = run.catch(() => {});
+  saving.set(key, settled);
+  void settled.then(() => {
+    if (saving.get(key) === settled) saving.delete(key);
+  });
+  return run;
+}
+
+export async function handlePostSettings(
+  req: Request,
+  viewer: { authId: string; userId: number | null },
+  deps: SettingsDeps = defaultDeps): Promise<Response> {
   let json: unknown;
   try {
     json = await req.json();
@@ -94,7 +111,7 @@ export async function handlePostSettings(req: Request, deps: SettingsDeps = defa
   try {
     const db = await deps.getDb();
     const categoryByKey = new Map((await getCategories(db)).map((c) => [c.key, c]));
-    const items = [];
+    const items: { name: string; categoryId: number; expectedAmount: number }[] = [];
     for (const item of body.fixedItems) {
       const category = categoryByKey.get(item.categoryKey);
       if (!category || category.kind !== "expense" || category.nature !== "fixed") {
@@ -104,20 +121,16 @@ export async function handlePostSettings(req: Request, deps: SettingsDeps = defa
     }
 
     const profile = { name: body.name, language: body.language, salary: body.salary, payDay: body.payDay };
-    let userId: number;
-    try {
-      userId = await currentUserId(db);
-      await updateUser(db, userId, profile);
-    } catch (e) {
-      if (!(e instanceof NoProfileError)) throw e;
-      userId = await createUser(db, profile);
-    }
-
-    const existing = await listFixedItems(db, userId);
-    for (const item of items) {
-      const match = existing.find((x) => x.categoryId === item.categoryId && foldText(x.name) === foldText(item.name));
-      await upsertFixedItem(db, userId, match ? { ...item, id: match.id } : item);
-    }
+    const userId = await oneAtATime(viewer.authId, async () => {
+      const id = viewer.userId ?? (await createUserForAuth(db, viewer.authId, profile));
+      await updateUser(db, id, profile);
+      const existing = await listFixedItems(db, id);
+      for (const item of items) {
+        const match = existing.find((x) => x.categoryId === item.categoryId && foldText(x.name) === foldText(item.name));
+        await upsertFixedItem(db, id, match ? { ...item, id: match.id } : item);
+      }
+      return id;
+    });
     return Response.json({ userId });
   } catch (e) {
     console.error("settings save failed", e instanceof Error ? e.name : typeof e);

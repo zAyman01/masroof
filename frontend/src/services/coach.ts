@@ -1,5 +1,5 @@
-import type { Finding } from "../domain/finding";
-import type { Piasters } from "../domain/types";
+import type { Finding } from "@masroof/domain/finding";
+import type { Piasters } from "@masroof/domain/types";
 
 export type TargetKind = "weekly_allowance" | "category_cap" | "goal_boost" | "bill_review";
 export type Target = {

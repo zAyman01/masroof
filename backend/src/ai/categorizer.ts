@@ -1,4 +1,4 @@
-import { foldText } from "../domain/text";
+import { foldText } from "@masroof/domain/text";
 
 /** Expense category keys (SPEC §5 seed). Kept in sync with src/db/categories.ts by a test. */
 export const EXPENSE_CATEGORY_KEYS = [

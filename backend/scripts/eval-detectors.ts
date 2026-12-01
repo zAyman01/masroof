@@ -11,8 +11,8 @@
  */
 import { getDb, migrate } from "../src/db/client";
 import { generateControl, generateKarim, loadLedger, type SeedLedger } from "../src/db/seed-data";
-import { runDetectors } from "../src/domain/detectors";
-import type { LedgerSnapshot } from "../src/domain/snapshot";
+import { runDetectors } from "@masroof/domain/detectors";
+import type { LedgerSnapshot } from "@masroof/domain/snapshot";
 import { buildSnapshot } from "../src/services/ledger";
 import { DETECTOR_TYPES, emptyScore, fmt, KARIM_EXPECTED, precision, recall, scoreScenario, seriesId, sumCounts } from "./detector-score";
 

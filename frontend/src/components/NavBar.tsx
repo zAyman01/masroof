@@ -2,7 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboardIcon, LightbulbIcon, MessageCircleIcon, PlusIcon, SettingsIcon, TargetIcon, type LucideIcon } from "lucide-react";
+import {
+  LayoutDashboardIcon,
+  LightbulbIcon,
+  LogOutIcon,
+  MessageCircleIcon,
+  PlusIcon,
+  SettingsIcon,
+  TargetIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Dict } from "@/lib/i18n";
 
@@ -12,10 +21,14 @@ const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
 
 /**
  * Brand and settings in the top bar. The five main links sit in the top bar from `sm` up and in a
- * bottom tab bar on phones (thumb reach). Before setup only the brand shows.
+ * bottom tab bar on phones (thumb reach). Before setup only the brand shows. Sign out shows
+ * everywhere except /login (the proxy keeps signed-out visitors on /login).
  */
 export function NavBar({ t, hasProfile }: { t: Dict; hasProfile: boolean }) {
   const pathname = usePathname();
+  const signedIn = pathname !== "/login";
+  // Full navigation (not <Link>, which could prefetch it): the route clears the httpOnly session.
+  const signOut = () => window.location.assign("/auth/signout");
   const links: NavLink[] = hasProfile
     ? [
         { href: "/dashboard", label: t.navDashboard, icon: LayoutDashboardIcon },
@@ -68,6 +81,19 @@ export function NavBar({ t, hasProfile }: { t: Dict; hasProfile: boolean }) {
               <SettingsIcon className="size-5" aria-hidden />
               <span className="sr-only">{t.navSetup}</span>
             </Link>
+          )}
+          {signedIn && (
+            <button
+              type="button"
+              onClick={signOut}
+              className={cn(
+                "ms-1 inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground",
+                focusRing,
+              )}
+            >
+              <LogOutIcon className="size-5 rtl:rotate-180" aria-hidden />
+              <span className="sr-only">{t.signOut}</span>
+            </button>
           )}
         </div>
       </header>

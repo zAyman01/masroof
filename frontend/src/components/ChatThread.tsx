@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { CheckCircle2Icon, Loader2Icon, RotateCcwIcon, SendIcon } from "lucide-react";
 import type { Draft } from "@/lib/drafts";
@@ -64,7 +65,7 @@ export function ChatThread({
     setMessages(thread);
     let reply: ChatMessage;
     try {
-      const res = await fetch("/api/agent", {
+      const res = await apiFetch("/api/agent", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ history: buildHistory(thread) }),

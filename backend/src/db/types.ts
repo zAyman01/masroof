@@ -1,4 +1,4 @@
-import type { Category, Nature, Piasters, Txn } from "../domain/types";
+import type { Category, Nature, Piasters, Txn } from "@masroof/domain/types";
 
 export type Language = "ar" | "en";
 export type TxnSource = "voice" | "text" | "form" | "salary" | "seed";
@@ -82,8 +82,11 @@ export interface Db {
   listCategories(): Promise<Category[]>;
   categoryIdByKey(key: string): Promise<number | null>;
 
-  firstUserId(): Promise<number | null>;
   createUser(u: NewUser): Promise<number>;
+  /** User id linked to this auth id (Supabase `sub`), or null. */
+  userIdByAuthId(authId: string): Promise<number | null>;
+  /** Creates the user for this auth id, or returns the existing one. Never creates a second row. */
+  createUserForAuth(authId: string, u: NewUser): Promise<number>;
   getUser(id: number): Promise<User | null>;
   updateUser(id: number, u: NewUser): Promise<number>;
   close(): Promise<void>;

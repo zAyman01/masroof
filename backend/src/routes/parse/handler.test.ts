@@ -55,7 +55,7 @@ beforeEach(async () => {
 
 describe("POST /api/parse", async () => {
   it("parses text into drafts", async () => {
-    const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), deps());
+    const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), userId, deps());
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.drafts).toHaveLength(1);
@@ -76,37 +76,37 @@ describe("POST /api/parse", async () => {
         source: "text",
       },
     ]);
-    const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), deps({ now: () => new Date() }));
+    const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), userId, deps({ now: () => new Date() }));
     const { drafts } = await res.json();
     expect(drafts[0].categoryKey).toBe("eating_out");
     expect(drafts[0].flags).toContain("possible_duplicate");
   });
 
   it("parses multipart audio, stripping mime parameters", async () => {
-    const res = await handleParse(audioReq(1000, "audio/webm;codecs=opus"), deps());
+    const res = await handleParse(audioReq(1000, "audio/webm;codecs=opus"), userId, deps());
     expect(res.status).toBe(200);
     expect((await res.json()).drafts).toHaveLength(1);
     expect(JSON.stringify(seen[0])).toContain('"mimeType":"audio/webm"');
   });
 
   it("400 on bad JSON input", async () => {
-    expect((await handleParse(jsonReq({ text: "" }), deps())).status).toBe(400);
-    expect((await handleParse(jsonReq({ text: "   " }), deps())).status).toBe(400);
-    expect((await handleParse(jsonReq({ text: "x".repeat(1001) }), deps())).status).toBe(400);
-    expect((await handleParse(jsonReq({ nope: 1 }), deps())).status).toBe(400);
+    expect((await handleParse(jsonReq({ text: "" }), userId, deps())).status).toBe(400);
+    expect((await handleParse(jsonReq({ text: "   " }), userId, deps())).status).toBe(400);
+    expect((await handleParse(jsonReq({ text: "x".repeat(1001) }), userId, deps())).status).toBe(400);
+    expect((await handleParse(jsonReq({ nope: 1 }), userId, deps())).status).toBe(400);
     const broken = new Request(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: "{" });
-    expect((await handleParse(broken, deps())).status).toBe(400);
+    expect((await handleParse(broken, userId, deps())).status).toBe(400);
     expect(seen).toHaveLength(0);
   });
 
   it("400 on multipart without audio", async () => {
     const form = new FormData();
     form.append("text", "hi");
-    expect((await handleParse(new Request(URL_, { method: "POST", body: form }), deps())).status).toBe(400);
+    expect((await handleParse(new Request(URL_, { method: "POST", body: form }), userId, deps())).status).toBe(400);
   });
 
   it("413 on audio over 5 MB", async () => {
-    const res = await handleParse(audioReq(5 * 1024 * 1024 + 1), deps());
+    const res = await handleParse(audioReq(5 * 1024 * 1024 + 1), userId, deps());
     expect(res.status).toBe(413);
     expect(seen).toHaveLength(0);
   });
@@ -117,25 +117,26 @@ describe("POST /api/parse", async () => {
       headers: { "content-type": "multipart/form-data; boundary=x", "content-length": String(50 * 1024 * 1024) },
       body: "--x--",
     });
-    expect((await handleParse(req, deps())).status).toBe(413);
+    expect((await handleParse(req, userId, deps())).status).toBe(413);
   });
 
   it("415 on non-audio upload or unknown content type", async () => {
-    expect((await handleParse(audioReq(10, "image/png"), deps())).status).toBe(415);
+    expect((await handleParse(audioReq(10, "image/png"), userId, deps())).status).toBe(415);
     const plain = new Request(URL_, { method: "POST", headers: { "content-type": "text/plain" }, body: "hi" });
-    expect((await handleParse(plain, deps())).status).toBe(415);
+    expect((await handleParse(plain, userId, deps())).status).toBe(415);
     expect(seen).toHaveLength(0);
   });
 
   it("422 when the model returns invalid JSON", async () => {
     replies = ["not json"];
-    const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), deps());
+    const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), userId, deps());
     expect(res.status).toBe(422);
   });
 
   it("503 when GEMINI_API_KEY is not set", async () => {
     const res = await handleParse(
       jsonReq({ text: "اوبر ٢٥٠" }),
+      userId,
       deps({
         getClient: () => {
           throw new MissingApiKeyError();
@@ -147,9 +148,7 @@ describe("POST /api/parse", async () => {
   });
 
   it("409 when there is no profile", async () => {
-    const empty = await getDb(":memory:");
-    await migrate(empty);
-    const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), deps({ getDb: () => empty }));
+    const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), null, deps());
     expect(res.status).toBe(409);
   });
 
@@ -159,7 +158,7 @@ describe("POST /api/parse", async () => {
         throw new Error("network down");
       },
     };
-    const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), deps({ getClient: () => failing }));
+    const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), userId, deps({ getClient: () => failing }));
     expect(res.status).toBe(502);
     expect(JSON.stringify(await res.json())).not.toContain("network down");
   });
@@ -174,7 +173,7 @@ describe("POST /api/parse", async () => {
 
     it("serves the cached demo drafts when the flag is set and the model call fails", async () => {
       vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
-      const res = await handleParse(jsonReq({ text: "anything" }), deps({ getClient: () => failing }));
+      const res = await handleParse(jsonReq({ text: "anything" }), userId, deps({ getClient: () => failing }));
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.demoFallback).toBe(true);
@@ -184,25 +183,25 @@ describe("POST /api/parse", async () => {
     });
 
     it("still 502 without the flag", async () => {
-      const res = await handleParse(jsonReq({ text: "anything" }), deps({ getClient: () => failing }));
+      const res = await handleParse(jsonReq({ text: "anything" }), userId, deps({ getClient: () => failing }));
       expect(res.status).toBe(502);
     });
 
     it("never in a production build", async () => {
       vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
       vi.stubEnv("NODE_ENV", "production");
-      const res = await handleParse(jsonReq({ text: "anything" }), deps({ getClient: () => failing }));
+      const res = await handleParse(jsonReq({ text: "anything" }), userId, deps({ getClient: () => failing }));
       expect(res.status).toBe(502);
     });
 
     it("does not replace a successful parse or a bad model reply", async () => {
       vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
-      const ok = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), deps());
+      const ok = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), userId, deps());
       const okBody = await ok.json();
       expect(okBody.demoFallback).toBeUndefined();
       expect(okBody.drafts).toHaveLength(1);
       replies = ["not json"];
-      const bad = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), deps());
+      const bad = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), userId, deps());
       expect(bad.status).toBe(422);
     });
 
@@ -217,7 +216,7 @@ describe("POST /api/parse", async () => {
       }));
       try {
         const { handleParse: handle } = await import("./handler");
-        const res = await handle(jsonReq({ text: "anything" }), deps());
+        const res = await handle(jsonReq({ text: "anything" }), userId, deps());
         expect(res.status).toBe(502);
         expect((await res.json()).demoFallback).toBeUndefined();
       } finally {
@@ -230,6 +229,7 @@ describe("POST /api/parse", async () => {
       vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
       const res = await handleParse(
         jsonReq({ text: "anything" }),
+        userId,
         deps({
           getClient: () => {
             throw new MissingApiKeyError();

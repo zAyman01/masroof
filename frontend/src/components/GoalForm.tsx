@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { PlusIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -70,7 +71,7 @@ export function GoalForm({ t, today }: { t: Dict; today: string }) {
     setSubmitting(true);
     setError(null);
     try {
-      const res = await fetch("/api/goals", {
+      const res = await apiFetch("/api/goals", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

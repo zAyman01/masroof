@@ -1,5 +1,5 @@
-import type { GoalPlan } from "../domain/formulas";
-import type { Piasters } from "../domain/types";
+import type { GoalPlan } from "@masroof/domain/formulas";
+import type { Piasters } from "@masroof/domain/types";
 
 export type Goal = {
   id: number;

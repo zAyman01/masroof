@@ -6,6 +6,7 @@ import { handleGetGoals, handlePostGoals, type GoalsDeps } from "./handler";
 
 const TODAY = "2026-11-29";
 let db: Db;
+let userId: number | null;
 const deps = (): GoalsDeps => ({ getDb: () => db, today: () => TODAY });
 
 function post(body: unknown): Request {
@@ -21,28 +22,29 @@ const valid = { name: "Laptop", target: "20,000", saved: 0, deadline: "2027-05-2
 beforeEach(async () => {
   db = await getDb(":memory:");
   await migrate(db);
+  userId = null;
 });
 
 describe("/api/goals with no profile", async () => {
   it("GET and POST are 409", async () => {
-    expect((await handleGetGoals(deps())).status).toBe(409);
-    expect((await handlePostGoals(post(valid), deps())).status).toBe(409);
+    expect((await handleGetGoals(userId, deps())).status).toBe(409);
+    expect((await handlePostGoals(post(valid), userId, deps())).status).toBe(409);
   });
 });
 
 describe("/api/goals for a brand-new user", () => {
   beforeEach(async () => {
-    await createUser(db, { name: "Mona", language: "ar", salary: 1_000_000, payDay: 25 });
+    userId = await createUser(db, { name: "Mona", language: "ar", salary: 1_000_000, payDay: 25 });
   });
 
   it("GET lists no goals", async () => {
-    const res = await handleGetGoals(deps());
+    const res = await handleGetGoals(userId, deps());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ goals: [] });
   });
 
   it("POST creates a goal whose plan is 'unknown' (no history), without crashing", async () => {
-    const res = await handlePostGoals(post(valid), deps());
+    const res = await handlePostGoals(post(valid), userId, deps());
     expect(res.status).toBe(201);
     const { goal } = await res.json();
     expect(goal).toMatchObject({ name: "Laptop", target: 2_000_000, saved: 0, deadline: "2027-05-29", monthlyContribution: 0 });
@@ -51,13 +53,12 @@ describe("/api/goals for a brand-new user", () => {
 });
 
 describe("/api/goals on the Karim seed", () => {
-  let userId: number;
   beforeEach(async () => {
     userId = await loadLedger(db, generateKarim(TODAY));
   });
 
   it("GET returns the seed goal (no deadline, so no plan) in piasters", async () => {
-    const body = await (await handleGetGoals(deps())).json();
+    const body = await (await handleGetGoals(userId, deps())).json();
     expect(body.goals).toHaveLength(1);
     expect(body.goals[0]).toMatchObject({
       name: "Emergency fund",
@@ -72,6 +73,7 @@ describe("/api/goals on the Karim seed", () => {
   it("POST converts EGP (separators, Arabic digits) and returns a plan with options", async () => {
     const res = await handlePostGoals(
       post({ name: "  Car  ", target: "٢٠٠٬٠٠٠", saved: "1,000.50", deadline: "2027-05-29", monthlyContribution: "500" }),
+      userId,
       deps(),
     );
     expect(res.status).toBe(201);
@@ -83,11 +85,11 @@ describe("/api/goals on the Karim seed", () => {
       expect(c).toMatchObject({ categoryKey: expect.any(String), nameAr: expect.any(String), nameEn: expect.any(String) });
       expect(Number.isInteger(c.amount)).toBe(true);
     }
-    expect(await listGoals(db, userId)).toHaveLength(2);
+    expect(await listGoals(db, userId!)).toHaveLength(2);
   });
 
   it("POST a small goal is feasible", async () => {
-    const { goal } = await (await handlePostGoals(post({ ...valid, target: 600 }), deps())).json();
+    const { goal } = await (await handlePostGoals(post({ ...valid, target: 600 }), userId, deps())).json();
     expect(goal.plan).toMatchObject({ feasible: true, required: 10_000 });
   });
 
@@ -107,14 +109,14 @@ describe("/api/goals on the Karim seed", () => {
     ["negative monthly", { monthlyContribution: -1 }],
     ["unknown field", { extra: 1 }],
   ])("POST rejects %s with 400", async (_n, over) => {
-    const before = (await listGoals(db, userId)).length;
-    const res = await handlePostGoals(post({ ...valid, ...over }), deps());
+    const before = (await listGoals(db, userId!)).length;
+    const res = await handlePostGoals(post({ ...valid, ...over }), userId, deps());
     expect(res.status).toBe(400);
-    expect(await listGoals(db, userId)).toHaveLength(before);
+    expect(await listGoals(db, userId!)).toHaveLength(before);
   });
 
   it("POST rejects invalid JSON with 400", async () => {
     const req = new Request("http://localhost/api/goals", { method: "POST", body: "{" });
-    expect((await handlePostGoals(req, deps())).status).toBe(400);
+    expect((await handlePostGoals(req, userId, deps())).status).toBe(400);
   });
 });

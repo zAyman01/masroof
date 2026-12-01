@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Finding } from "@/domain/finding";
+import type { Finding } from "@masroof/domain/finding";
 import { buildHistory, MAX_HISTORY, MAX_TEXT, type ChatMessage } from "./chat";
 import { monthsToTarget, progressPct } from "./goals";
 import { DICTS } from "./i18n";

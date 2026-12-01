@@ -1,7 +1,7 @@
 import type { TargetKind } from "@/services/coach";
-import type { Finding } from "@/domain/finding";
-import { formatMoney } from "@/domain/money";
-import type { Piasters } from "@/domain/types";
+import type { Finding } from "@masroof/domain/finding";
+import { formatMoney } from "@masroof/domain/money";
+import type { Piasters } from "@masroof/domain/types";
 import { localDigits, type Dict, type Lang } from "./i18n";
 
 const DAYS_PER_WEEK = 7;

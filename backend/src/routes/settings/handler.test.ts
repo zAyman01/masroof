@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb, migrate, type Db } from "@/db/client";
-import { getUser, listFixedItems } from "@/db/repo";
+import { countRows, getUser, listFixedItems } from "@/db/repo";
 import { handleGetSettings, handlePostSettings, type SettingsDeps } from "./handler";
 
 let db: Db;
 const deps = (): SettingsDeps => ({ getDb: () => db });
+const newLogin = { authId: "auth-a", userId: null };
 
 function post(body: unknown): Request {
   return new Request("http://localhost/api/settings", {
@@ -32,16 +33,16 @@ beforeEach(async () => {
 
 describe("/api/settings", async () => {
   it("GET is 404 with no profile", async () => {
-    expect((await handleGetSettings(deps())).status).toBe(404);
+    expect((await handleGetSettings(null, deps())).status).toBe(404);
   });
 
   it("POST creates the profile and GET returns it in piasters", async () => {
-    const res = await handlePostSettings(post(profile), deps());
+    const res = await handlePostSettings(post(profile), newLogin, deps());
     expect(res.status).toBe(200);
     const { userId } = await res.json();
     expect(await getUser(db, userId)).toMatchObject({ name: "Mona", salary: 1_250_050, payDay: 25 });
 
-    const got = await handleGetSettings(deps());
+    const got = await handleGetSettings(userId, deps());
     expect(got.status).toBe(200);
     const body = await got.json();
     expect(body).toMatchObject({ name: "Mona", language: "ar", salary: 1_250_050, payDay: 25 });
@@ -52,9 +53,10 @@ describe("/api/settings", async () => {
   });
 
   it("POST again updates the same profile without duplicating fixed items", async () => {
-    const { userId } = await (await handlePostSettings(post(profile), deps())).json();
+    const { userId } = await (await handlePostSettings(post(profile), newLogin, deps())).json();
     const res = await handlePostSettings(
       post({ ...profile, name: "Mona K", salary: 13000, payDay: 28, fixedItems: [{ name: "rent", categoryKey: "rent", expected: 4500 }] }),
+      { authId: "auth-a", userId },
       deps(),
     );
     expect(res.status).toBe(200);
@@ -78,13 +80,31 @@ describe("/api/settings", async () => {
     ["income category as fixed item", { fixedItems: [{ name: "x", categoryKey: "salary", expected: 1 }] }],
     ["zero expected", { fixedItems: [{ name: "x", categoryKey: "rent", expected: 0 }] }],
   ])("POST rejects %s with 400", async (_name, over) => {
-    const res = await handlePostSettings(post({ ...profile, ...over }), deps());
+    const res = await handlePostSettings(post({ ...profile, ...over }), newLogin, deps());
     expect(res.status).toBe(400);
-    expect(await handleGetSettings(deps())).toHaveProperty("status", 404);
+    expect(await countRows(db, "users")).toBe(0);
   });
 
   it("POST rejects invalid JSON with 400", async () => {
     const req = new Request("http://localhost/api/settings", { method: "POST", body: "{" });
-    expect((await handlePostSettings(req, deps())).status).toBe(400);
+    expect((await handlePostSettings(req, newLogin, deps())).status).toBe(400);
+  });
+
+  it("first POST for a new login creates one user; second updates it", async () => {
+    const r1 = await handlePostSettings(post(profile), newLogin, deps());
+    const { userId } = await r1.json();
+    const r2 = await handlePostSettings(post({ ...profile, name: "Mona 2" }), { authId: "auth-a", userId }, deps());
+    expect(r2.status).toBe(200);
+    expect(await countRows(db, "users")).toBe(1);
+    expect((await getUser(db, userId)).name).toBe("Mona 2");
+  });
+
+  it("two parallel first POSTs leave one user", async () => {
+    await Promise.all([
+      handlePostSettings(post(profile), newLogin, deps()),
+      handlePostSettings(post(profile), newLogin, deps()),
+    ]);
+    expect(await countRows(db, "users")).toBe(1);
+    expect(await countRows(db, "fixedItems")).toBe(profile.fixedItems.length);
   });
 });

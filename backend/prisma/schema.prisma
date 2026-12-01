@@ -55,6 +55,8 @@ model User {
   salary          Int
   payDay          Int               @map("pay_day")
   createdAt       Int               @default(0) @map("created_at")
+  authId          String?           @unique @map("auth_id") @db.Uuid
+  channelLinks    ChannelLink[]
   fixedItems      FixedItem[]
   transactions    Transaction[]
   merchantMemory  MerchantMemory[]
@@ -64,6 +66,25 @@ model User {
   findingFeedback FindingFeedback[]
 
   @@map("users")
+}
+
+enum Channel {
+  telegram
+  webpush
+  expo
+}
+
+model ChannelLink {
+  id        Int     @id @default(autoincrement())
+  userId    Int     @map("user_id")
+  channel   Channel
+  address   String
+  createdAt Int     @default(0) @map("created_at")
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([channel, address])
+  @@index([userId])
+  @@map("channel_links")
 }
 
 model Category {

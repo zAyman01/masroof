@@ -1,4 +1,4 @@
-import { formatMoney } from "../domain/money";
+import { formatMoney } from "@masroof/domain/money";
 
 /** Tool results keyed by tool-call id: `{ t1: {...}, t2: {...} }`. */
 export type ToolResults = Record<string, Record<string, unknown>>;

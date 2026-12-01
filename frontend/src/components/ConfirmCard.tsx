@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -93,7 +94,7 @@ export function ConfirmCard({
     setSubmitting(true);
     setError(null);
     try {
-      const res = await fetch("/api/entries", {
+      const res = await apiFetch("/api/entries", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(buildEntriesPayload(batchId, source, drafts, edited)),

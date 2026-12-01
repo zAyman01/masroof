@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { handleParse } from "./handler";
+import type { AppEnv } from "../../auth/middleware";
+import { defaultDeps, handleParse } from "./handler";
 
-export const parseRoute = new Hono();
-parseRoute.post("/", (c) => handleParse(c.req.raw));
+export const parseRoute = new Hono<AppEnv>();
+parseRoute.post("/", (c) => handleParse(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));

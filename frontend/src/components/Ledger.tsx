@@ -1,11 +1,12 @@
 "use client";
 
 import { useRef, useState, useSyncExternalStore } from "react";
+import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { formatMoney } from "@/domain/money";
+import { formatMoney } from "@masroof/domain/money";
 import { catName } from "@/lib/category-options";
 import type { LedgerRow } from "@/lib/dashboard";
 import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";
@@ -37,7 +38,7 @@ export function Ledger({ rows, t, lang, title }: { rows: LedgerRow[]; t: Dict; l
 
   async function restore(id: number) {
     try {
-      const res = await fetch(`/api/entries/${id}`, {
+      const res = await apiFetch(`/api/entries/${id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ restore: true }),
@@ -54,7 +55,7 @@ export function Ledger({ rows, t, lang, title }: { rows: LedgerRow[]; t: Dict; l
     if (busyRef.current.has(id)) return;
     setBusy(id, true);
     try {
-      const res = await fetch(`/api/entries/${id}`, { method: "DELETE" });
+      const res = await apiFetch(`/api/entries/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error(String(res.status));
       toast(`${t.deleted} ${localDigits(`#${id}`, lang)}`, {
         duration: 8000,

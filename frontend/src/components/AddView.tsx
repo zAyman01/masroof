@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { Loader2Icon } from "lucide-react";
 import type { Draft } from "@/lib/drafts";
@@ -59,8 +60,8 @@ export function AddView({
     try {
       const res =
         body instanceof FormData
-          ? await fetch("/api/parse", { method: "POST", body })
-          : await fetch("/api/parse", {
+          ? await apiFetch("/api/parse", { method: "POST", body })
+          : await apiFetch("/api/parse", {
               method: "POST",
               headers: { "content-type": "application/json" },
               body: JSON.stringify(body),

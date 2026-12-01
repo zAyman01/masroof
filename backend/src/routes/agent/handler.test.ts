@@ -9,6 +9,7 @@ const NOW = new Date(Date.UTC(2026, 10, 29, 10));
 
 let db: Db;
 let reqs: ChatRequest[];
+let uid: number | null;
 
 function model(reply = "Hello."): AgentModel {
   return {
@@ -34,18 +35,19 @@ describe("POST /api/agent", () => {
     db = await getDb(":memory:");
     await migrate(db);
     reqs = [];
+    uid = null;
   });
 
   it("200: returns the runAgent output", async () => {
-    await loadLedger(db, generateKarim("2026-11-29"));
-    const res = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), deps());
+    uid = await loadLedger(db, generateKarim("2026-11-29"));
+    const res = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), uid, deps());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ text: "Hello.", evidenceIds: [] });
     expect(reqs[0].systemInstruction).toContain("2026-11-29");
   });
 
   it("400 on invalid bodies", async () => {
-    await loadLedger(db, generateKarim("2026-11-29"));
+    uid = await loadLedger(db, generateKarim("2026-11-29"));
     const bad = [
       {},
       { history: [] },
@@ -56,13 +58,13 @@ describe("POST /api/agent", () => {
       { history: [{ role: "user", text: "hi" }, { role: "model", text: "Hello." }] },
       { history: [{ role: "model", text: "Hello." }, { role: "user", text: "hi" }] },
     ];
-    for (const b of bad) expect((await handleAgent(post(b), deps())).status, JSON.stringify(b).slice(0, 60)).toBe(400);
+    for (const b of bad) expect((await handleAgent(post(b), uid, deps())).status, JSON.stringify(b).slice(0, 60)).toBe(400);
     const broken = new Request(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: "{" });
-    expect((await handleAgent(broken, deps())).status).toBe(400);
+    expect((await handleAgent(broken, uid, deps())).status).toBe(400);
   });
 
   it("merges adjacent same-role messages before the model sees them", async () => {
-    await loadLedger(db, generateKarim("2026-11-29"));
+    uid = await loadLedger(db, generateKarim("2026-11-29"));
     const history = [
       { role: "user", text: "first" },
       { role: "user", text: "second" },
@@ -70,7 +72,7 @@ describe("POST /api/agent", () => {
       { role: "model", text: "b" },
       { role: "user", text: "third" },
     ];
-    const res = await handleAgent(post({ history }), deps());
+    const res = await handleAgent(post({ history }), uid, deps());
     expect(res.status).toBe(200);
     expect(reqs[0].contents.map((c) => [c.role, c.parts.map((p) => p.text).join("|")])).toEqual([
       ["user", "first\n\nsecond"],
@@ -82,6 +84,7 @@ describe("POST /api/agent", () => {
   it("503 when the key is missing", async () => {
     const res = await handleAgent(
       post({ history: [{ role: "user", text: "hi" }] }),
+      uid,
       deps({
         getClient: () => {
           throw new MissingApiKeyError();
@@ -92,12 +95,12 @@ describe("POST /api/agent", () => {
   });
 
   it("409 with no profile", async () => {
-    const res = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), deps());
+    const res = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), uid, deps());
     expect(res.status).toBe(409);
   });
 
   it("502 generic on model errors, without leaking the message", async () => {
-    await loadLedger(db, generateKarim("2026-11-29"));
+    uid = await loadLedger(db, generateKarim("2026-11-29"));
     const failing: AgentModel = {
       async chat() {
         throw new Error("secret upstream detail");
@@ -106,7 +109,7 @@ describe("POST /api/agent", () => {
         return "{}";
       },
     };
-    const res = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), deps({ getClient: () => failing }));
+    const res = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), uid, deps({ getClient: () => failing }));
     expect(res.status).toBe(502);
     expect(JSON.stringify(await res.json())).not.toContain("secret");
   });

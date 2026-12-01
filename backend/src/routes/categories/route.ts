@@ -1,12 +1,11 @@
 import { Hono } from "hono";
+import type { AppEnv } from "../../auth/middleware";
 import { getCategories } from "../../db/categories";
-import { getDb } from "../../db/client";
 
-export const categoriesRoute = new Hono();
+export const categoriesRoute = new Hono<AppEnv>();
 
 categoriesRoute.get("/", async (c) => {
-  const db = await getDb();
-  const categories = await getCategories(db);
+  const categories = await getCategories(c.var.db);
   return c.json({
     categories: categories.map(({ key, nameAr, nameEn, kind, nature }) => ({ key, nameAr, nameEn, kind, nature })),
   });

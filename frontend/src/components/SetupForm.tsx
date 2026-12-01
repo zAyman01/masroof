@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
@@ -12,7 +13,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { catName, type CategoryOption } from "@/lib/category-options";
 import { egpTextToPiasters } from "@/lib/drafts";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
-import { normalizeDigits } from "@/domain/text";
+import { normalizeDigits } from "@masroof/domain/text";
 
 type ItemRow = { rowId: number; name: string; categoryKey: string; expected: string; saved: boolean };
 
@@ -77,7 +78,7 @@ export function SetupForm({
     if (Object.keys(e).length > 0) return;
     setBusy(true);
     try {
-      const res = await fetch("/api/settings", {
+      const res = await apiFetch("/api/settings", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

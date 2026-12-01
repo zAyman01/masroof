@@ -254,6 +254,14 @@ const ar = {
   targetSpentOf: "{spent} من {limit}",
   targetNoProgress: "مفيش رقم نتابعه. راجعها لما الفاتورة تيجي.",
   dialogClose: "إغلاق",
+  loginTitle: "سجّل دخولك",
+  emailLabel: "الإيميل",
+  sendCode: "ابعت الكود",
+  codeLabel: "الكود اللي وصلك (٦ أرقام)",
+  verifyCode: "ادخل",
+  codeSent: "بعتنالك كود على إيميلك.",
+  loginError: "ما قدرناش نكمّل. راجع الإيميل أو الكود وجرّب تاني.",
+  signOut: "خروج",
 } as const;
 
 export type DictKey = keyof typeof ar;
@@ -501,6 +509,14 @@ const en: Dict = {
   targetSpentOf: "{spent} of {limit}",
   targetNoProgress: "Nothing to track. Review it when the bill arrives.",
   dialogClose: "Close",
+  loginTitle: "Sign in",
+  emailLabel: "Email",
+  sendCode: "Send code",
+  codeLabel: "The 6-digit code we emailed you",
+  verifyCode: "Sign in",
+  codeSent: "We sent a code to your email.",
+  loginError: "That did not work. Check the email or code and try again.",
+  signOut: "Sign out",
 };
 
 export const DICTS: Record<Lang, Dict> = { ar, en };

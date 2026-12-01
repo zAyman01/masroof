@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runDetectors } from "../src/domain/detectors";
+import { runDetectors } from "@masroof/domain/detectors";
 import {
   DETECTOR_TYPES,
   emptyScore,

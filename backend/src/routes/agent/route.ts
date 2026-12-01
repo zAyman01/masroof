@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { handleAgent } from "./handler";
+import type { AppEnv } from "../../auth/middleware";
+import { defaultDeps, handleAgent } from "./handler";
 
-export const agentRoute = new Hono();
-agentRoute.post("/", (c) => handleAgent(c.req.raw));
+export const agentRoute = new Hono<AppEnv>();
+agentRoute.post("/", (c) => handleAgent(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));

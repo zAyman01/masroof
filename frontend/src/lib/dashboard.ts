@@ -1,4 +1,4 @@
-import type { Category, Nature, Piasters, Txn } from "@/domain/types";
+import type { Category, Nature, Piasters, Txn } from "@masroof/domain/types";
 
 export type LedgerRow = {
   id: number;

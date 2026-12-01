@@ -1,18 +1,19 @@
 import { Hono } from "hono";
-import { getDb } from "../../db/client";
-import { categoryTotals } from "../../domain/aggregates";
-import { safeToSpend } from "../../domain/formulas";
-import { currentUserId, NoProfileError } from "../../lib/session";
-import { todayCairo } from "../../lib/today";
-import { buildSnapshot } from "../../services/ledger";
+import type { AppEnv } from "../../auth/middleware";
+import { categoryTotals } from "@masroof/domain/aggregates";
+import { safeToSpend } from "@masroof/domain/formulas";
+import { resolveToday } from "../../lib/today";
+import { buildSnapshot, ledgerRows } from "../../services/ledger";
 
-export const dashboardRoute = new Hono();
+export const dashboardRoute = new Hono<AppEnv>();
 
 dashboardRoute.get("/", async (c) => {
+  const userId = c.var.userId;
+  if (userId === null) return c.json({ error: "no profile" }, 409);
   try {
-    const db = await getDb();
-    const userId = await currentUserId(db);
-    const today = c.req.query("today") ?? todayCairo();
+    const db = c.var.db;
+    const today = resolveToday(c.req.query("today"));
+    if (today === null) return c.json({ error: "today must be YYYY-MM-DD" }, 400);
     const snapshot = await buildSnapshot(db, userId, today);
     const sts = safeToSpend(snapshot);
     const { cycle, txns } = snapshot.current;
@@ -24,28 +25,7 @@ dashboardRoute.get("/", async (c) => {
       ledgerRows: ledgerRows(txns, snapshot.categories),
     });
   } catch (e) {
-    if (e instanceof NoProfileError) return c.json({ error: "no profile" }, 409);
     console.error("dashboard failed", e instanceof Error ? e.name : typeof e);
     return c.json({ error: "could not load dashboard" }, 500);
   }
 });
-
-function ledgerRows(txns: any[], categories: Record<number, any>) {
-  return [...txns]
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
-    .map((t) => {
-      const cat = categories[t.categoryId];
-      return {
-        id: t.id,
-        date: t.date,
-        amount: t.amount,
-        type: t.type,
-        nature: t.nature,
-        categoryKey: cat?.key ?? "",
-        nameAr: cat?.nameAr ?? "",
-        nameEn: cat?.nameEn ?? "",
-        note: t.note,
-        merchantNorm: t.merchantNorm,
-      };
-    });
-}

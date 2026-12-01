@@ -1,3 +1,6 @@
+import { redirect } from "next/navigation";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
 const BACKEND_ORIGIN = process.env.BACKEND_ORIGIN ?? "http://127.0.0.1:3001";
 
 export class BackendError extends Error {
@@ -9,12 +12,32 @@ export class BackendError extends Error {
   }
 }
 
-export async function backendFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export type GetToken = () => Promise<string | null>;
+
+/** The signed-in user's Supabase access token, or null. The backend verifies it. */
+export async function defaultGetToken(): Promise<string | null> {
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
+/**
+ * Server-side call to the backend with the session's Bearer token.
+ * 401 (session the backend rejects) signs out and lands on /login; other errors throw `BackendError`.
+ */
+export async function backendFetch<T>(path: string, init?: RequestInit, getToken: GetToken = defaultGetToken): Promise<T> {
+  const token = await getToken();
   const res = await fetch(`${BACKEND_ORIGIN}${path}`, {
     ...init,
     cache: "no-store",
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers ?? {}),
+    },
   });
+  // Signs out first: the proxy would bounce a still-valid Supabase session from /login back to /.
+  if (res.status === 401) redirect("/auth/signout");
   if (!res.ok) {
     let message = `backend ${res.status}`;
     try {
@@ -26,7 +49,14 @@ export async function backendFetch<T>(path: string, init?: RequestInit): Promise
   return (await res.json()) as T;
 }
 
-export async function getProfile() {
-  const data = await backendFetch<{ profile: { id: number; name: string; language: "ar" | "en"; salary: number; payDay: number } | null }>("/api/profile");
+/** The user's profile; null before setup or when nobody is signed in (e.g. on /login). */
+export async function getProfile(getToken: GetToken = defaultGetToken) {
+  const token = await getToken();
+  if (!token) return null;
+  const data = await backendFetch<{ profile: { id: number; name: string; language: "ar" | "en"; salary: number; payDay: number } | null }>(
+    "/api/profile",
+    undefined,
+    async () => token,
+  );
   return data.profile;
 }

@@ -1,4 +1,6 @@
 supabase/
+# App code, not the Supabase CLI folder.
+!frontend/src/lib/supabase/
 node_modules/
 .next/
 out/

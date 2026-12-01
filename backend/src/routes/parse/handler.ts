@@ -5,18 +5,17 @@ import { parseEntries, ParseError, type ParseInput } from "@/ai/parser";
 import { postProcess } from "@/ai/postprocess";
 import { getDb, type Db } from "@/db/client";
 import { listMerchantMemoryKeys, listRecentTxns } from "@/db/repo";
-import { CONFIG } from "@/domain/config";
-import { currentUserId, NoProfileError } from "@/lib/session";
+import { CONFIG } from "@masroof/domain/config";
 import { todayCairo } from "@/lib/today";
 import { MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured } from "@/ai/whisper";
 
 export type ParseDeps = {
   getClient: () => ModelClient;
-  getDb: () => Db | Promise<Db> | Promise<Db>;
+  getDb: () => Db | Promise<Db>;
   now: () => Date;
 };
 
-const defaultDeps: ParseDeps = { getClient: () => getModel(), getDb: () => getDb(), now: () => new Date() };
+export const defaultDeps: ParseDeps = { getClient: () => getModel(), getDb: () => getDb(), now: () => new Date() };
 
 const { maxAudioBytes, maxTextChars } = CONFIG.capture;
 /** Multipart framing on top of the audio bytes; a declared length above cap + this is rejected unread. */
@@ -73,7 +72,7 @@ async function readInput(req: Request): Promise<ParseInput | Response> {
  * With DEMO_PARSE_FALLBACK=1 (non-production), a failed model call returns the cached demo
  * drafts plus `demoFallback: true` instead of 502 (see src/ai/demo-fallback.ts).
  */
-export async function handleParse(req: Request, deps: ParseDeps = defaultDeps): Promise<Response> {
+export async function handleParse(req: Request, userId: number | null, deps: ParseDeps = defaultDeps): Promise<Response> {
   const rawInput = await readInput(req);
   if (rawInput instanceof Response) return rawInput;
 
@@ -91,8 +90,8 @@ export async function handleParse(req: Request, deps: ParseDeps = defaultDeps): 
 
   try {
     const client = deps.getClient();
+    if (userId === null) return error(409, "no profile");
     const db = await deps.getDb();
-    const userId = await currentUserId(db);
     const now = deps.now();
     const nowMs = now.getTime();
     const ctx = {
@@ -127,7 +126,6 @@ export async function handleParse(req: Request, deps: ParseDeps = defaultDeps): 
     return Response.json({ drafts });
   } catch (e) {
     if (e instanceof MissingApiKeyError) return error(503, "GEMINI_API_KEY not set");
-    if (e instanceof NoProfileError) return error(409, "no profile");
     if (e instanceof ParseError) return error(422, "could not understand the model reply");
     console.error("parse failed", e instanceof Error ? e.name : typeof e);
     return error(502, "model unavailable");

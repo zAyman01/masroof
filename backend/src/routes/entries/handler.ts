@@ -2,25 +2,17 @@ import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
 import { insertTxns, setMerchantMemory, type NewTxn } from "@/db/repo";
-import { normalizeMerchant } from "@/domain/text";
-import { currentUserId, NoProfileError } from "@/lib/session";
+import { isRealDate } from "@/lib/today";
+import { normalizeMerchant } from "@masroof/domain/text";
 
 export type EntriesDeps = { getDb: () => Db | Promise<Db> };
 
-const defaultDeps: EntriesDeps = { getDb: () => getDb() };
+export const defaultDeps: EntriesDeps = { getDb: () => getDb() };
 
 const MAX_ENTRIES = 20;
 const MAX_BATCH_ID = 100;
 const MAX_NOTE = 200;
 const MAX_MERCHANT = 60;
-
-/** `YYYY-MM-DD` that is a real calendar date (rejects 2026-02-30). */
-function isRealDate(s: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m) return false;
-  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return new Date(ms).toISOString().slice(0, 10) === s;
-}
 
 // Only the fields the server trusts are read; draftId, confidence and flags are stripped.
 const entrySchema = z.object({
@@ -53,7 +45,7 @@ function error(status: number, message: string): Response {
  * `corrected` entries with a non-empty merchant and a known category go to merchant memory.
  * Errors: 400 invalid body, 409 no profile.
  */
-export async function handleEntries(req: Request, deps: EntriesDeps = defaultDeps): Promise<Response> {
+export async function handleEntries(req: Request, userId: number | null, deps: EntriesDeps = defaultDeps): Promise<Response> {
   let json: unknown;
   try {
     json = await req.json();
@@ -65,8 +57,8 @@ export async function handleEntries(req: Request, deps: EntriesDeps = defaultDep
   const body = parsed.data;
 
   try {
+    if (userId === null) return error(409, "no profile");
     const db = await deps.getDb();
-    const userId = await currentUserId(db);
     const categories = new Map((await getCategories(db)).map((c) => [c.key, c]));
 
     const rows: NewTxn[] = [];
@@ -94,7 +86,6 @@ export async function handleEntries(req: Request, deps: EntriesDeps = defaultDep
 
     return Response.json({ ids });
   } catch (e) {
-    if (e instanceof NoProfileError) return error(409, "no profile");
     console.error("entries failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not save entries");
   }

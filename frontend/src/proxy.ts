@@ -1,0 +1,61 @@
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_COOKIE_OPTIONS, supabaseEnv } from "@/lib/supabase/env";
+
+const BACKEND_ORIGIN = process.env.BACKEND_ORIGIN ?? "http://127.0.0.1:3001";
+
+/**
+ * Refreshes the Supabase session on every request. Pages need a signed-in user (else /login);
+ * /api/* is forwarded to the backend with the session's access token as a Bearer header, and
+ * without one the backend answers 401.
+ */
+export async function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  const refreshed: { name: string; value: string; options: CookieOptions }[] = [];
+  const { url, key } = supabaseEnv();
+  const supabase = createServerClient(url, key, {
+    cookieOptions: SESSION_COOKIE_OPTIONS,
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet) {
+        for (const c of cookiesToSet) {
+          request.cookies.set(c.name, c.value);
+          refreshed.push(c);
+        }
+      },
+    },
+  });
+  // Verifies the access token locally against the project's JWKS (no Auth server round trip)
+  // and refreshes it when expired.
+  const { data: claims } = await supabase.auth.getClaims();
+  const signedIn = Boolean(claims?.claims);
+
+  let response: NextResponse;
+  if (pathname.startsWith("/api/")) {
+    const headers = new Headers(request.headers);
+    // The backend reads identity only from the Bearer token; session cookies (incl. the refresh
+    // token) and any browser-sent Authorization stay here.
+    headers.delete("authorization");
+    headers.delete("cookie");
+    if (signedIn) {
+      const { data } = await supabase.auth.getSession();
+      if (data.session) headers.set("authorization", `Bearer ${data.session.access_token}`);
+    }
+    response = NextResponse.rewrite(new URL(pathname + search, BACKEND_ORIGIN), { request: { headers } });
+  } else if (!signedIn && pathname !== "/login") {
+    response = NextResponse.redirect(new URL("/login", request.url));
+  } else if (signedIn && pathname === "/login") {
+    response = NextResponse.redirect(new URL("/", request.url));
+  } else {
+    // Pass the refreshed cookies on so Server Components read the new session.
+    response = NextResponse.next({ request });
+  }
+  for (const { name, value, options } of refreshed) response.cookies.set(name, value, options);
+  return response;
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.[^/]+$).*)"],
+};

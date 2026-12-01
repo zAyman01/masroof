@@ -1,7 +1,7 @@
-import { CONFIG } from "../domain/config";
-import { toPiasters } from "../domain/money";
-import { normalizeDigits, normalizeMerchant } from "../domain/text";
-import type { Piasters } from "../domain/types";
+import { CONFIG } from "@masroof/domain/config";
+import { toPiasters } from "@masroof/domain/money";
+import { normalizeDigits, normalizeMerchant } from "@masroof/domain/text";
+import type { Piasters } from "@masroof/domain/types";
 import { categorize } from "./categorizer";
 
 /** One entry as returned by Gemini, before any validation. */

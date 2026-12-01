@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Category, Txn } from "@/domain/types";
+import type { Category, Txn } from "@masroof/domain/types";
 import { ledgerRows } from "./dashboard";
 
 const cats: Record<number, Category> = {

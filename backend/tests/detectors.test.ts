@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { runDetectors } from "../src/domain/detectors";
-import type { Finding } from "../src/domain/finding";
-import type { LedgerSnapshot } from "../src/domain/snapshot";
+import { runDetectors } from "@masroof/domain/detectors";
+import type { Finding } from "@masroof/domain/finding";
+import type { LedgerSnapshot } from "@masroof/domain/snapshot";
 import { controlSnapshot, karimSnapshot, TODAYS } from "./helpers/snapshots";
 
 describe.each(TODAYS)("core detectors on seed data, today=%s", (today) => {

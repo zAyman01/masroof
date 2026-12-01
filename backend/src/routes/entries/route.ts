@@ -1,8 +1,13 @@
 import { Hono } from "hono";
-import { handleEntries } from "./handler";
-import { handleDeleteEntry, handlePatchEntry } from "./[id]/handler";
+import type { AppEnv } from "../../auth/middleware";
+import { defaultDeps as entriesDeps, handleEntries } from "./handler";
+import { defaultDeps as entryDeps, handleDeleteEntry, handlePatchEntry } from "./[id]/handler";
 
-export const entriesRoute = new Hono();
-entriesRoute.post("/", (c) => handleEntries(c.req.raw));
-entriesRoute.delete("/:id", (c) => handleDeleteEntry(c.req.param("id")));
-entriesRoute.patch("/:id", (c) => handlePatchEntry(c.req.raw, c.req.param("id")));
+export const entriesRoute = new Hono<AppEnv>();
+entriesRoute.post("/", (c) => handleEntries(c.req.raw, c.var.userId, { ...entriesDeps, getDb: () => c.var.db }));
+entriesRoute.delete("/:id", (c) =>
+  handleDeleteEntry(c.req.param("id"), c.var.userId, { ...entryDeps, getDb: () => c.var.db }),
+);
+entriesRoute.patch("/:id", (c) =>
+  handlePatchEntry(c.req.raw, c.req.param("id"), c.var.userId, { ...entryDeps, getDb: () => c.var.db }),
+);
