@@ -2,7 +2,6 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { TableIcon, BarChart3Icon } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Dict } from "@/lib/i18n";
 
 /** A real table for the "view as table" alternative: every chart ships one. */
@@ -14,7 +13,7 @@ export function ChartTable({ caption, headers, rows }: { caption: string; header
         <thead>
           <tr>
             {headers.map((h) => (
-              <th key={h} scope="col" className="border-b border-border px-2 py-1.5 text-start font-medium text-muted-foreground">
+              <th key={h} scope="col" className="border-b-2 border-margin px-2 py-1.5 text-start text-xs font-bold text-margin">
                 {h}
               </th>
             ))}
@@ -22,7 +21,7 @@ export function ChartTable({ caption, headers, rows }: { caption: string; header
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i} className="border-b border-border/50 last:border-0">
+            <tr key={i} className="border-b border-rule last:border-0">
               {r.map((c, j) => (
                 <td key={j} className="num px-2 py-1.5">
                   {c}
@@ -37,7 +36,7 @@ export function ChartTable({ caption, headers, rows }: { caption: string; header
 }
 
 /**
- * Card around a chart: title, a one-sentence summary (also the screen-reader description), a
+ * A chart on the ledger page: title, a one-sentence summary (also the screen-reader description), a
  * "view as table" toggle that swaps the chart for `table`, and an empty state. `children` is the chart.
  */
 export function ChartFrame({
@@ -58,11 +57,13 @@ export function ChartFrame({
   const [asTable, setAsTable] = useState(false);
   const id = useId();
   return (
-    <Card>
-      <CardHeader className="flex-row items-start justify-between gap-3">
+    <section aria-labelledby={`${id}-t`} className="min-w-0">
+      <div className="mb-3.5 flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <CardTitle id={`${id}-t`}>{title}</CardTitle>
-          <p id={`${id}-s`} className="text-sm text-muted-foreground">
+          <h2 id={`${id}-t`} className="font-display text-2xl leading-snug font-bold">
+            {title}
+          </h2>
+          <p id={`${id}-s`} className="text-sm text-ink-2">
             {empty ? t.chartEmpty : summary}
           </p>
         </div>
@@ -71,20 +72,20 @@ export function ChartFrame({
             type="button"
             aria-pressed={asTable}
             onClick={() => setAsTable((v) => !v)}
-            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-green underline decoration-margin underline-offset-[6px] outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             {asTable ? <BarChart3Icon className="size-4" aria-hidden /> : <TableIcon className="size-4" aria-hidden />}
             {asTable ? t.chartViewChart : t.chartViewTable}
           </button>
         )}
-      </CardHeader>
-      {!empty && (
-        <CardContent>
-          <div role="group" aria-labelledby={`${id}-t`} aria-describedby={`${id}-s`}>
-            {asTable ? table : children}
-          </div>
-        </CardContent>
+      </div>
+      {empty ? (
+        <div aria-hidden className="graph-paper h-32 border border-rule opacity-60" />
+      ) : (
+        <div role="group" aria-labelledby={`${id}-t`} aria-describedby={`${id}-s`}>
+          {asTable ? table : children}
+        </div>
       )}
-    </Card>
+    </section>
   );
 }

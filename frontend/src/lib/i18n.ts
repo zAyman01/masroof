@@ -318,6 +318,20 @@ const ar = {
   signOut: "خروج",
   loaderOpening: "بنفتح الدفتر",
   loaderFetching: "بنجيب أرقام الشهر",
+  ledgerOf: "دفتر {month}",
+  pageOf: "صفحة {d} من {n}",
+  daysLeftNote: "فاضل {n} يوم",
+  overStamp: "تجاوزت",
+  emptyLedger: "الدفتر لسه فاضي",
+  emptyLedgerBody: "سجّل أول مصروف بصوتك أو بالكتابة، والصفحة تبدأ تتملي.",
+  pageTotal: "إجمالي الصفحة",
+  runOutHere: "هنا تخلص · يوم {d}",
+  greetMorning: "صباح الخير يا {name}",
+  greetEvening: "مساء الخير يا {name}",
+  tblDate: "التاريخ",
+  tblItem: "البيان",
+  tblAmount: "المبلغ",
+  tblActions: "إجراءات",
 } as const;
 
 export type DictKey = keyof typeof ar;
@@ -629,6 +643,20 @@ const en: Dict = {
   signOut: "Sign out",
   loaderOpening: "Opening your ledger",
   loaderFetching: "Fetching this month's numbers",
+  ledgerOf: "{month} ledger",
+  pageOf: "Page {d} of {n}",
+  daysLeftNote: "{n} days left",
+  overStamp: "Over",
+  emptyLedger: "Your ledger is still empty",
+  emptyLedgerBody: "Log your first expense by voice or text and the page starts filling in.",
+  pageTotal: "Page total",
+  runOutHere: "Runs out · day {d}",
+  greetMorning: "Good morning, {name}",
+  greetEvening: "Good evening, {name}",
+  tblDate: "Date",
+  tblItem: "Item",
+  tblAmount: "Amount",
+  tblActions: "Actions",
 };
 
 export const DICTS: Record<Lang, Dict> = { ar, en };

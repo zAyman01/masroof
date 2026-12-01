@@ -2,6 +2,8 @@
 
 import { useInView, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { formatMoney } from "@masroof/domain/money";
+import type { Lang } from "@/lib/i18n";
 import { countAt } from "@/lib/motion";
 
 /**
@@ -41,4 +43,9 @@ export function CountUp({
       <span className="sr-only">{format(value)}</span>
     </span>
   );
+}
+
+/** `CountUp` for a money value, formatted with `formatMoney` (usable from server components). */
+export function MoneyCountUp({ value, lang, className }: { value: number; lang: Lang; className?: string }) {
+  return <CountUp value={value} format={(v) => formatMoney(v, lang)} className={className} />;
 }
