@@ -8,6 +8,9 @@ const ar = {
   navDashboard: "لوحة المصروف",
   navSetup: "الإعدادات",
   skipToContent: "انتقل إلى المحتوى",
+  themeLight: "الوضع الفاتح",
+  themeDark: "الوضع الداكن",
+  themeSystem: "حسب الجهاز",
 
   // Setup
   setupTitle: "خلّينا نجهّز حسابك",
@@ -274,6 +277,9 @@ const en: Dict = {
   navDashboard: "Dashboard",
   navSetup: "Settings",
   skipToContent: "Skip to content",
+  themeLight: "Light theme",
+  themeDark: "Dark theme",
+  themeSystem: "System theme",
 
   setupTitle: "Let's set up your account",
   setupEditTitle: "Settings",
