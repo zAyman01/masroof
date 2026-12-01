@@ -1,9 +1,10 @@
 import { Hono } from "hono";
+import type { AppEnv } from "../../auth/middleware";
 import { getDb } from "../../db/client";
 import { getUser } from "../../db/repo";
 import { currentUserId, NoProfileError } from "../../lib/session";
 
-export const profileRoute = new Hono();
+export const profileRoute = new Hono<AppEnv>();
 
 profileRoute.get("/", async (c) => {
   try {

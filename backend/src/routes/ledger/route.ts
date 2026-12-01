@@ -1,10 +1,11 @@
 import { Hono } from "hono";
+import type { AppEnv } from "../../auth/middleware";
 import { getDb } from "../../db/client";
 import { currentUserId, NoProfileError } from "../../lib/session";
 import { todayCairo } from "../../lib/today";
 import { buildSnapshot } from "../../services/ledger";
 
-export const ledgerRoute = new Hono();
+export const ledgerRoute = new Hono<AppEnv>();
 
 ledgerRoute.get("/", async (c) => {
   try {

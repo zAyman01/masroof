@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { AppEnv } from "../../auth/middleware";
 import { getDb } from "../../db/client";
 import { detectRecurring } from "@masroof/domain/recurring";
 import { safeToSpend } from "@masroof/domain/formulas";
@@ -7,7 +8,7 @@ import { todayCairo } from "../../lib/today";
 import { getFindings } from "../../services/coach";
 import { buildSnapshot } from "../../services/ledger";
 
-export const insightsRoute = new Hono();
+export const insightsRoute = new Hono<AppEnv>();
 
 insightsRoute.get("/", async (c) => {
   try {

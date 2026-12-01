@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { AppEnv } from "../../auth/middleware";
 import { getDb } from "../../db/client";
 import { categoryTotals } from "@masroof/domain/aggregates";
 import { safeToSpend } from "@masroof/domain/formulas";
@@ -6,7 +7,7 @@ import { currentUserId, NoProfileError } from "../../lib/session";
 import { todayCairo } from "../../lib/today";
 import { buildSnapshot } from "../../services/ledger";
 
-export const dashboardRoute = new Hono();
+export const dashboardRoute = new Hono<AppEnv>();
 
 dashboardRoute.get("/", async (c) => {
   try {
