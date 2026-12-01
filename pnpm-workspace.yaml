@@ -1,3 +1,7 @@
+packages:
+  - frontend
+  - backend
+
 allowBuilds:
   # Ships prebuilt binaries (prebuilds/win32-x64.node). pnpm otherwise forces a
   # node-gyp rebuild because binding.gyp is present, which needs Python + MSVC.
