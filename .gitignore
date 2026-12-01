@@ -3,6 +3,7 @@ node_modules/
 out/
 coverage/
 data/
+backend/generated/
 .env*.local
 .env
 *.tsbuildinfo

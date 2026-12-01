@@ -1,0 +1,17 @@
+[
+  { "id": "01", "text": "صرفت ٢٥٠ بنزين وبعدين ١٢٠ سوبرماركت", "expected": [{ "amount": 250, "categoryKey": "transport_fuel" }, { "amount": 120, "categoryKey": "groceries" }] },
+  { "id": "02", "text": "دفعت ١٬٢٥٠ جنيه فاتورة الكهرباء", "expected": [{ "amount": 1250, "categoryKey": "electricity" }] },
+  { "id": "03", "text": "اتغديت كشري في المطعم بـ 85 جنيه", "expected": [{ "amount": 85, "categoryKey": "eating_out" }] },
+  { "id": "04", "text": "شربت قهوة في ستاربكس بـ ٩٥ جنيه", "expected": [{ "amount": 95, "categoryKey": "coffee_snacks" }] },
+  { "id": "05", "text": "شحنت رصيد فودافون بـ 200 جنيه", "expected": [{ "amount": 200, "categoryKey": "internet_mobile" }] },
+  { "id": "06", "text": "اشتريت دوا من الصيدلية بـ ٣٤٠ جنيه", "expected": [{ "amount": 340, "categoryKey": "health" }] },
+  { "id": "07", "text": "نزل المرتب النهارده ١٥٬٠٠٠ جنيه", "expected": [{ "amount": 15000, "categoryKey": "salary" }] },
+  { "id": "08", "text": "ركبت أوبر بـ 75 وبعدين اشتريت شاي وبسكوت بـ 30", "expected": [{ "amount": 75, "categoryKey": "transport_fuel" }, { "amount": 30, "categoryKey": "coffee_snacks" }] },
+  { "id": "09", "text": "اشتريت قميص من زارا بـ 1,200 جنيه", "expected": [{ "amount": 1200, "categoryKey": "shopping" }] },
+  { "id": "10", "text": "جبت خضار وفاكهة امبارح بـ ١٨٠ جنيه", "expected": [{ "amount": 180, "categoryKey": "groceries" }] },
+  { "id": "11", "text": "دفعت باقة الانترنت ٣٥٠ جنيه وكشف الدكتور ٤٠٠", "expected": [{ "amount": 350, "categoryKey": "internet_mobile" }, { "amount": 400, "categoryKey": "health" }] },
+  { "id": "12", "text": "طلبت بيتزا من طلبات بـ 260 جنيه", "expected": [{ "amount": 260, "categoryKey": "eating_out" }] },
+  { "id": "13", "text": "فولت العربية بـ ٥٠٠ جنيه، واشتريت قهوة بـ ٦٠، وجبت عيش وجبنة من السوبرماركت بـ ١١٠", "expected": [{ "amount": 500, "categoryKey": "transport_fuel" }, { "amount": 60, "categoryKey": "coffee_snacks" }, { "amount": 110, "categoryKey": "groceries" }] },
+  { "id": "14", "text": "دفعت ٢٬٥٠٠ جنيه كهرباء الشهر ده", "expected": [{ "amount": 2500, "categoryKey": "electricity" }] },
+  { "id": "15", "text": "اشتريت جزمة بـ 900 وتيشيرت بـ ٤٥٠ ودفعت 60 تاكسي", "expected": [{ "amount": 900, "categoryKey": "shopping" }, { "amount": 450, "categoryKey": "shopping" }, { "amount": 60, "categoryKey": "transport_fuel" }] }
+]

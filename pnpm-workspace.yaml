@@ -5,8 +5,10 @@ packages:
 allowBuilds:
   # Ships prebuilt binaries (prebuilds/win32-x64.node). pnpm otherwise forces a
   # node-gyp rebuild because binding.gyp is present, which needs Python + MSVC.
+  "@prisma/engines": true
   better-sqlite3: false
   esbuild: true
+  prisma: true
   protobufjs: false
   sharp: true
   unrs-resolver: false
