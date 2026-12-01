@@ -69,10 +69,12 @@ DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.poole
 DIRECT_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
 
 PORT=3001
+# Browser origins allowed by CORS (comma-separated). Add the Vercel domain in production.
+FRONTEND_ORIGINS=http://localhost:3000
 GEMINI_API_KEY=your_gemini_api_key
 GEMINI_MODEL=gemini-3.5-flash
 
-# Supabase Storage (bill evidence images)
+# Supabase project URL. Used for Auth (JWT verification against its JWKS) and Storage.
 SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 SUPABASE_STORAGE_BUCKET=bill-evidence
@@ -95,6 +97,9 @@ WHISPER_MODEL=whisper-large-v3-turbo
 
 ```env
 BACKEND_ORIGIN=http://127.0.0.1:3001
+# Supabase Auth (Project Settings → API): project URL and publishable/anon key
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_publishable_key
 ```
 
 > Do not commit `.env` files. They are gitignored.
@@ -121,6 +126,16 @@ pnpm --filter masroof-backend db:seed
 
 The seed creates a demo user, 16 categories, 7 fixed items, 1 goal, and ~336 transactions anchored to the current date.
 
+Apply the auth migration (`users.auth_id`, `channel_links`) with `pnpm --filter masroof-backend db:migrate:deploy`. It only adds a column and a table.
+
+To see the demo ledger under your own login: start the app, sign in once at `/login`, copy your user id from the Supabase dashboard (Authentication → Users), then run:
+
+```bash
+pnpm --filter masroof-backend db:seed <your-auth-user-uuid>
+```
+
+Existing rows are never attached to a login automatically; a new login starts at `/setup`.
+
 ### 4. Run the app
 
 Run backend and frontend in separate terminals:
@@ -130,7 +145,7 @@ pnpm --filter masroof-backend dev   # http://localhost:3001
 pnpm --filter masroof-frontend dev  # http://localhost:3000
 ```
 
-Open http://localhost:3000. The frontend proxies `/api/*` requests to `BACKEND_ORIGIN`.
+Open http://localhost:3000. You are sent to `/login`: enter your email, then the 6-digit code from the email. `frontend/src/proxy.ts` forwards `/api/*` to `BACKEND_ORIGIN` with your session token as `Authorization: Bearer`; the backend rejects every `/api/*` request except `/api/categories` without a valid token (401).
 
 ## Supabase project setup
 
@@ -143,6 +158,15 @@ supabase link --project-ref <project-ref>
 ```
 
 Get the project DB connection strings from the Supabase dashboard (Project Settings → Database). Use the **transaction pooler** URL for `DATABASE_URL` and the **session pooler/direct** URL for `DIRECT_URL`.
+
+### Auth settings (dashboard, no code)
+
+Check these before a demo:
+
+- **JWT signing keys on.** The backend verifies tokens against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` (ES256/RS256). Older projects sign with a shared HS256 secret and publish no keys; enable JWT signing keys under Project Settings → JWT Keys.
+- **Email OTP template.** Authentication → Emails → Magic Link must include `{{ .Token }}` so the email carries the 6-digit code (the app does not use links, which open the wrong browser from an installed PWA).
+- **Custom SMTP for the demo.** Supabase's built-in sender allows only a few emails per hour. Configure custom SMTP (for example Resend's free tier) under Authentication → SMTP Settings.
+- Signup is open with no limits (hackathon demo). Add an allowlist or per-user caps on `/api/agent` and `/api/parse` before any public launch.
 
 ### Storage buckets
 

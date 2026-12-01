@@ -20,13 +20,14 @@ Each phase is shippable on its own. Do them in order: every later phase depends 
 
 ### Phase 1: Identity and multi-user (blocker for everything else)
 
-- Add auth with Supabase Auth (decided).
-- Replace `currentUserId(db)` with a Hono middleware that reads the verified user from the request and puts `userId` on the context. Routes stop calling `currentUserId`.
-- Add a `ChannelLink` table: `userId`, `channel` (`telegram` | `webpush` | `expo`), `address` (Telegram `chat_id`, push subscription JSON, or Expo token), `createdAt`, unique on `(channel, address)`.
-- Restrict CORS to the frontend origin(s).
-- Run the repo test suite against Postgres too (a test database or Supabase branch), not only `MemoryDb`.
+- [x] Add auth with Supabase Auth (decided). Email one-time code at `/login`.
+- [x] Replace `currentUserId(db)` with a Hono middleware that reads the verified user from the request and puts `userId` on the context. Routes stop calling `currentUserId`.
+- [x] Add a `ChannelLink` table: `userId`, `channel` (`telegram` | `webpush` | `expo`), `address` (Telegram `chat_id`, push subscription JSON, or Expo token), `createdAt`, unique on `(channel, address)`.
+- [x] Restrict CORS to the frontend origin(s) (`FRONTEND_ORIGINS`).
+- [ ] Run the repo test suite against Postgres too (a test database or Supabase branch), not only `MemoryDb`. Deferred.
+- [ ] Manual sign-in check with real Supabase keys, and the dashboard settings in README "Auth settings".
 
-Done when: two accounts can use the app at once and never see each other's data, with a test proving it.
+Done when: two accounts can use the app at once and never see each other's data, with a test proving it. Proven by `backend/tests/isolation.test.ts`.
 
 ### Phase 2: One agent entry point for every channel
 
