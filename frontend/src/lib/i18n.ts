@@ -12,6 +12,9 @@ const ar = {
   themeDark: "الوضع الداكن",
   themeSystem: "حسب الجهاز",
   signIn: "دخول",
+  navHome: "الرئيسية",
+  navAsk: "اسأل",
+  navLedger: "السجل",
 
   // Setup
   setupTitle: "خلّينا نجهّز حسابك",
@@ -282,6 +285,9 @@ const en: Dict = {
   themeDark: "Dark theme",
   themeSystem: "System theme",
   signIn: "Sign in",
+  navHome: "Home",
+  navAsk: "Ask",
+  navLedger: "Ledger",
 
   setupTitle: "Let's set up your account",
   setupEditTitle: "Settings",
