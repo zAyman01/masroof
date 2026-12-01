@@ -17,9 +17,9 @@ export default async function LedgerPage() {
 
   return (
     <div className="space-y-6">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-bold leading-snug sm:text-3xl">{t.recordsTitle}</h1>
-        <p className="max-w-prose text-sm text-muted-foreground">{t.recordsIntro}</p>
+      <header className="space-y-2 border-b-[3px] border-double border-ink pb-3">
+        <h1 className="font-display text-[clamp(1.875rem,4.8vw,2.75rem)] leading-tight font-bold">{t.recordsTitle}</h1>
+        <p className="max-w-prose text-ink-2">{t.recordsIntro}</p>
       </header>
       <LedgerView rows={data.rows} t={t} lang={lang} title={t.recordsTitle} />
     </div>

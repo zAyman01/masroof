@@ -479,6 +479,11 @@
     stroke-dashoffset: -60;
   }
 }
+.nb-still *,
+.nb-still *::before,
+.nb-still *::after {
+  animation: none !important;
+}
 .nb-caption {
   font: 400 1.5rem var(--font-hand);
   font-family: var(--font-hand);

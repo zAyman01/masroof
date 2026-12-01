@@ -45,10 +45,10 @@ export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lan
   const eta = goal.deadline === null ? monthsToTarget(goal.target, goal.saved, goal.monthlyContribution) : null;
 
   return (
-    <article className="space-y-4 rounded-2xl bg-card p-5 shadow-[var(--shadow-1)] ring-1 ring-border">
+    <article className="sheet ruled pad-margin space-y-4 py-5 pe-5">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-lg font-semibold">{goal.name}</h3>
-        <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        <h3 className="font-display text-2xl font-bold">{goal.name}</h3>
+        <p className="flex items-center gap-1.5 text-sm text-ink-2">
           <CalendarIcon className="size-4" aria-hidden />
           {goal.deadline ? <span className="num">{fill(t.goalBy, { date: longDate(goal.deadline, lang) })}</span> : t.goalNoDeadline}
         </p>
@@ -56,26 +56,26 @@ export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lan
 
       <div className="flex items-center gap-4">
         <ProgressRing pct={pct} label={fill(t.goalRingLabel, { pct: localDigits(pct, lang) })} />
-        <p className="num text-sm text-muted-foreground">
+        <p className="num text-sm text-ink-2">
           {fill(t.goalSavedOf, { saved: money(goal.saved), target: money(goal.target) })}
         </p>
       </div>
 
-      {reached && <p className="text-sm font-medium text-primary">{t.goalReached}</p>}
+      {reached && <p className="font-hand text-2xl text-green">{t.goalReached}</p>}
 
       {plan && !reached && (
-        <div className="space-y-3 border-t border-border pt-4">
+        <div className="space-y-3 border-t border-rule pt-4">
           <div className="flex items-baseline justify-between gap-4">
-            <span className="text-sm text-muted-foreground">{t.goalRequired}</span>
-            <span className="num text-2xl font-bold tracking-tight">{money(plan.required)}</span>
+            <span className="text-sm text-ink-2">{t.goalRequired}</span>
+            <span className="num font-display text-3xl font-bold">{money(plan.required)}</span>
           </div>
           {verdict && verdict.text && (
             <p
               className={cn(
-                "rounded-xl px-3 py-2 text-sm",
-                verdict.tone === "ok" && "bg-primary/8 text-primary",
-                verdict.tone === "no" && "bg-flag-soft text-flag",
-                verdict.tone === "unknown" && "bg-muted text-muted-foreground",
+                "border-s-[3px] px-3 py-1.5 text-sm",
+                verdict.tone === "ok" && "border-green text-green",
+                verdict.tone === "no" && "border-amber bg-note text-note-ink",
+                verdict.tone === "unknown" && "border-rule text-ink-2",
               )}
             >
               {verdict.text}
@@ -87,7 +87,7 @@ export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lan
               <ul className="space-y-1.5 text-sm">
                 {options.map((o) => (
                   <li key={o} className="flex gap-2">
-                    <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-fixed" />
+                    <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-amber" />
                     <span className="num">{o}</span>
                   </li>
                 ))}
@@ -98,7 +98,7 @@ export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lan
       )}
 
       {!plan && !reached && (
-        <p className="num border-t border-border pt-4 text-sm text-muted-foreground">
+        <p className="num border-t border-rule pt-4 text-sm text-ink-2">
           {eta !== null
             ? fill(t.goalNoDeadlineEta, { amount: money(goal.monthlyContribution), n: localDigits(eta, lang) })
             : t.goalNoDeadlineNoEta}

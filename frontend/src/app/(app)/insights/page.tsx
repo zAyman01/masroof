@@ -44,7 +44,7 @@ function TargetRow({ label, progress, t, lang }: { label: string; progress: Targ
     return (
       <div className="space-y-1">
         <p className="font-medium">{label}</p>
-        <p className="text-sm text-muted-foreground">{t.targetNoProgress}</p>
+        <p className="text-sm text-ink-2">{t.targetNoProgress}</p>
       </div>
     );
   }
@@ -55,7 +55,7 @@ function TargetRow({ label, progress, t, lang }: { label: string; progress: Targ
     <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <p className="font-medium">{label}</p>
-        <p className={cn("num text-sm", over ? "font-semibold text-over" : "text-muted-foreground")}>{text}</p>
+        <p className={cn("num text-sm", over ? "font-semibold text-stamp" : "text-ink-2")}>{text}</p>
       </div>
       <div
         role="progressbar"
@@ -63,11 +63,11 @@ function TargetRow({ label, progress, t, lang }: { label: string; progress: Targ
         aria-valuemax={100}
         aria-valuenow={pct}
         aria-label={`${label}: ${text}`}
-        className="h-2 overflow-hidden rounded-full bg-secondary"
+        className="h-2 overflow-hidden rounded-full bg-paper-2"
       >
-        <div className={cn("h-full rounded-full", over ? "bg-over" : "bg-variable")} style={{ width: `${pct}%` }} />
+        <div className={cn("h-full rounded-full", over ? "bg-stamp" : "bg-green")} style={{ width: `${pct}%` }} />
       </div>
-      <p className="text-xs text-muted-foreground">{progress.basis === "week" ? t.targetBasisWeek : t.targetBasisCycle}</p>
+      <p className="text-xs text-ink-2">{progress.basis === "week" ? t.targetBasisWeek : t.targetBasisCycle}</p>
     </div>
   );
 }
@@ -104,9 +104,9 @@ export default async function InsightsPage() {
 
   return (
     <div className="space-y-8">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-bold leading-snug sm:text-3xl">{t.insightsTitle}</h1>
-        <p className="max-w-prose text-sm text-muted-foreground">{t.insightsIntro}</p>
+      <header className="space-y-2 border-b-[3px] border-double border-ink pb-3">
+        <h1 className="font-display text-[clamp(1.875rem,4.8vw,2.75rem)] leading-tight font-bold">{t.insightsTitle}</h1>
+        <p className="max-w-prose text-ink-2">{t.insightsIntro}</p>
       </header>
 
       <section aria-labelledby="findings-title" className="space-y-4">
@@ -114,15 +114,15 @@ export default async function InsightsPage() {
           {t.findingsHeading}
         </h2>
         {coach.suppressed ? (
-          <div className="flex gap-3 rounded-2xl bg-paper p-5 ring-1 ring-border">
-            <HourglassIcon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+          <div className="flex gap-3 rounded-sm bg-note p-5 text-note-ink shadow-[var(--shadow-1)]">
+            <HourglassIcon className="mt-0.5 size-5 shrink-0" aria-hidden />
             <div className="space-y-1">
               <p className="font-semibold">{t.insightsNotEnough}</p>
-              <p className="text-sm text-muted-foreground">{t.insightsNotEnoughHint}</p>
+              <p className="text-sm">{t.insightsNotEnoughHint}</p>
             </div>
           </div>
         ) : findings.length === 0 ? (
-          <p className="rounded-2xl bg-card p-5 text-sm text-muted-foreground ring-1 ring-border">{t.insightsNone}</p>
+          <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.insightsNone}</p>
         ) : (
           <ol className="space-y-4">
             {findings.map((f) => (
@@ -135,13 +135,13 @@ export default async function InsightsPage() {
       </section>
 
       <section aria-labelledby="targets-title" className="space-y-3">
-        <h2 id="targets-title" className="text-base font-semibold">
+        <h2 id="targets-title" className="kicker">
           {t.targetsTitle}
         </h2>
         {coach.targets.length === 0 ? (
-          <p className="rounded-2xl bg-card p-5 text-sm text-muted-foreground ring-1 ring-border">{t.targetsEmpty}</p>
+          <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.targetsEmpty}</p>
         ) : (
-          <ul className="divide-y divide-border rounded-2xl bg-card ring-1 ring-border">
+          <ul className="ruled divide-y divide-rule border-y border-rule">
             {coach.targets.map(({ target, progress }) => {
               const cat = target.categoryId !== null ? categoriesById[target.categoryId] : undefined;
               return (
@@ -155,30 +155,30 @@ export default async function InsightsPage() {
       </section>
 
       <section aria-labelledby="subs-title" className="space-y-3">
-        <h2 id="subs-title" className="text-base font-semibold">
+        <h2 id="subs-title" className="kicker">
           {t.subsTitle}
         </h2>
         {subscriptions.length === 0 ? (
-          <p className="rounded-2xl bg-card p-5 text-sm text-muted-foreground ring-1 ring-border">{t.subsEmpty}</p>
+          <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.subsEmpty}</p>
         ) : (
-          <ul className="divide-y divide-border rounded-2xl bg-card ring-1 ring-border">
+          <ul className="ruled divide-y divide-rule border-y border-rule">
             {subscriptions.map((r) => {
               const pct = r.priceChangePct;
               const pctText = pct === null ? null : localDigits(Math.abs(pct), lang).replace(".", lang === "ar" ? "٫" : ".");
               return (
                 <li key={r.seriesKey} className="flex items-center gap-3 px-4 py-3">
-                  <RepeatIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <RepeatIcon className="size-4 shrink-0 text-ink-2" aria-hidden />
                   <div className="min-w-0 flex-1">
                     <p dir="auto" className="truncate font-medium">
                       {displayMerchant(r.merchantNorm)}
                     </p>
-                    <p className="num text-xs text-muted-foreground">{fill(t.subsCharges, { n: localDigits(r.amounts.length, lang) })}</p>
+                    <p className="num text-xs text-ink-2">{fill(t.subsCharges, { n: localDigits(r.amounts.length, lang) })}</p>
                   </div>
                   {pct !== null && pct !== 0 && (
                     <span
                       className={cn(
                         "num shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
-                        pct > 0 ? "bg-flag-soft text-flag" : "bg-primary/10 text-primary",
+                        pct > 0 ? "bg-note text-note-ink" : "bg-green-soft text-green",
                       )}
                     >
                       {fill(pct > 0 ? t.subsUp : t.subsDown, { pct: pctText ?? "" })}

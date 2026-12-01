@@ -19,12 +19,12 @@ export default async function GoalsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-bold leading-snug sm:text-3xl">{t.goalsTitle}</h1>
-        <p className="max-w-prose text-sm text-muted-foreground">{t.goalsIntro}</p>
+      <header className="space-y-2 border-b-[3px] border-double border-ink pb-3">
+        <h1 className="font-display text-[clamp(1.875rem,4.8vw,2.75rem)] leading-tight font-bold">{t.goalsTitle}</h1>
+        <p className="max-w-prose text-ink-2">{t.goalsIntro}</p>
       </header>
       {data.goals.length === 0 ? (
-        <p className="rounded-2xl bg-card p-5 text-sm text-muted-foreground ring-1 ring-border">{t.goalsEmpty}</p>
+        <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.goalsEmpty}</p>
       ) : (
         <ul className="space-y-4">
           {data.goals.map((g) => (

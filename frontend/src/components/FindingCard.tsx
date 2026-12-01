@@ -124,37 +124,37 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
     <article
       aria-labelledby={`${ids}-title`}
       className={cn(
-        "relative space-y-4 overflow-hidden rounded-2xl bg-card p-5 shadow-[var(--shadow-1)] ring-1 ring-border",
-        "before:absolute before:inset-y-0 before:start-0 before:w-1",
-        review ? "before:bg-fixed" : "before:bg-variable",
+        "relative space-y-4 rounded-sm p-5 shadow-[var(--shadow-1)]",
+        // Notes pinned in the margin: a review is a yellow note in amber pencil, a saving is paper with a green rule.
+        review ? "bg-note text-note-ink" : "border-t-[3px] border-green bg-paper",
       )}
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-            <span className={cn("rounded-full px-2 py-0.5", review ? "bg-fixed/12 text-fixed" : "bg-variable/12 text-primary")}>
+            <span className={cn("kicker", review ? "text-note-ink" : "text-green")}>
               {review ? t.cardReview : t.cardReduce}
             </span>
-            <span className="inline-flex items-center gap-1 text-muted-foreground">
+            <span className={cn("inline-flex items-center gap-1", review ? "text-note-ink" : "text-ink-2")}>
               {f.confidence === "high" ? <ShieldCheckIcon className="size-3.5" aria-hidden /> : <ShieldIcon className="size-3.5" aria-hidden />}
               {f.confidence === "high" ? t.confHigh : t.confMedium}
             </span>
           </div>
-          <h3 id={`${ids}-title`} className="text-lg leading-snug font-semibold">
+          <h3 id={`${ids}-title`} className="font-display text-xl leading-snug font-bold">
             {f.title}
           </h3>
         </div>
         <div className="shrink-0 text-end">
-          <p className="text-xs text-muted-foreground">{f.impact === null ? t.impactTiming : t.impactMonthly}</p>
-          {f.impact !== null && <p className="num text-xl font-bold tracking-tight">{formatMoney(f.impact, lang)}</p>}
+          <p className={cn("text-xs", review ? "text-note-ink" : "text-ink-2")}>{f.impact === null ? t.impactTiming : t.impactMonthly}</p>
+          {f.impact !== null && <p className={cn("num font-display text-2xl font-bold", !review && "text-green")}>{formatMoney(f.impact, lang)}</p>}
         </div>
       </div>
 
-      <p className="num text-sm leading-relaxed text-muted-foreground">{f.body}</p>
+      <p className={cn("num text-sm leading-relaxed", review ? "text-note-ink" : "text-ink-2")}>{f.body}</p>
 
       <EvidenceChips ids={f.evidenceIds} t={t} lang={lang} />
 
-      <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+      <div className={cn("flex flex-wrap gap-2 border-t border-dashed pt-4", review ? "border-note-ink/30" : "border-rule")}>
         <Button type="button" className="h-10" disabled={busy} onClick={openAccept}>
           <CheckIcon aria-hidden />
           {t.actAccept}
@@ -170,7 +170,7 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
         <Button
           type="button"
           variant="ghost"
-          className="h-10 text-muted-foreground ms-auto"
+          className="h-10 opacity-80 ms-auto"
           disabled={busy}
           onClick={() => void act("not_helpful")}
         >
@@ -182,12 +182,12 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
       <dialog
         ref={dialogRef}
         aria-labelledby={`${ids}-dlg`}
-        className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl bg-card p-0 text-foreground shadow-xl ring-1 ring-border backdrop:bg-foreground/30"
+        className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-sm bg-paper p-0 text-ink shadow-xl ring-1 ring-rule backdrop:bg-black/40"
       >
         <form onSubmit={confirmAccept} className="space-y-4 p-5">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
-              <h4 id={`${ids}-dlg`} className="text-lg font-semibold">
+              <h4 id={`${ids}-dlg`} className="font-display text-xl font-bold">
                 {t.acceptTitle}
               </h4>
               <p className="text-sm text-muted-foreground">{f.title}</p>

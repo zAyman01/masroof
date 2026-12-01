@@ -9,20 +9,7 @@ import { cn } from "@/lib/utils";
 export function NotebookLoader({ label, size = "md", className }: { label: string; size?: "sm" | "md"; className?: string }) {
   return (
     <div role="status" aria-live="polite" className={cn("nb-loader", size === "sm" ? "nb-sm" : "nb-md", className)}>
-      <div className="nb" aria-hidden>
-        <div className="nb-cover" />
-        <div className="nb-half nb-half-start" />
-        <div className="nb-half nb-half-end" />
-        <svg className="nb-scrib" viewBox="0 0 44 60" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-          <path d="M42 8 C30 6 18 10 4 8" />
-          <path d="M42 22 C28 20 16 24 8 22" />
-          <path d="M42 36 C32 34 20 38 12 36" />
-        </svg>
-        <div className="nb-leaf" />
-        <div className="nb-leaf" />
-        <div className="nb-leaf" />
-        <div className="nb-spine" />
-      </div>
+      <NotebookArt />
       <p className={size === "sm" ? "sr-only" : "nb-caption"}>
         {label}
         <span aria-hidden className="nb-dot">.</span>
@@ -30,5 +17,25 @@ export function NotebookLoader({ label, size = "md", className }: { label: strin
         <span aria-hidden className="nb-dot">.</span>
       </p>
     </div>
+  );
+}
+
+/** The notebook drawing alone. Wrapped in `.nb-still` it stays open and motionless (offline page). */
+export function NotebookArt() {
+  return (
+  <div className="nb" aria-hidden>
+    <div className="nb-cover" />
+    <div className="nb-half nb-half-start" />
+    <div className="nb-half nb-half-end" />
+    <svg className="nb-scrib" viewBox="0 0 44 60" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+      <path d="M42 8 C30 6 18 10 4 8" />
+      <path d="M42 22 C28 20 16 24 8 22" />
+      <path d="M42 36 C32 34 20 38 12 36" />
+    </svg>
+    <div className="nb-leaf" />
+    <div className="nb-leaf" />
+    <div className="nb-leaf" />
+    <div className="nb-spine" />
+  </div>
   );
 }

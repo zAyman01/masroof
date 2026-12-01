@@ -34,6 +34,9 @@ describe("ledger tokens in globals.css", () => {
     it(`${block}: note-ink on note is at least 4.5:1`, () => {
       expect(contrastRatio(tk["note-ink"], tk.note)).toBeGreaterThanOrEqual(4.5);
     });
+    it(`${block}: green on green-soft is at least 4.5:1 (selected filters, badges)`, () => {
+      expect(contrastRatio(tk.green, tk["green-soft"])).toBeGreaterThanOrEqual(4.5);
+    });
     it(`${block}: pencil on paper is at least 3:1 (display-size unlit words)`, () => {
       expect(contrastRatio(tk.pencil, tk.paper)).toBeGreaterThanOrEqual(3);
     });
