@@ -3,7 +3,7 @@ import { completedCycles, cycleFor, daysElapsed } from "@masroof/domain/cycle";
 import type { Cycle } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
 import { getDb, migrate } from "./client";
-import { ensureSalary, listFixedItems, listGoals, listTxns } from "./repo";
+import { ensureSalary, listFixedItems, listGoals, listTxns, userIdByAuthId } from "./repo";
 import { generateControl, generateKarim, loadLedger, type SeedLedger, type SeedTxn } from "./seed-data";
 
 const EGP = 100;
@@ -248,5 +248,15 @@ describe("loadLedger", () => {
     const controlId = await loadLedger(db, generateControl(today));
     expect(controlId).not.toBe(userId);
     expect(await listTxns(db, userId, "2000-01-01", "2999-12-31")).toHaveLength(k.txns.length);
+  });
+});
+
+describe("loadLedger with an authId", () => {
+  it("attaches the demo user to that login", async () => {
+    const db = await getDb(":memory:");
+    await migrate(db);
+    const authId = "11111111-1111-1111-1111-111111111111";
+    const userId = await loadLedger(db, generateKarim("2026-11-29"), authId);
+    expect(await userIdByAuthId(db, authId)).toBe(userId);
   });
 });
