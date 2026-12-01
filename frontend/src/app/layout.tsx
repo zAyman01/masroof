@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Sans_Arabic } from "next/font/google";
+import { Amiri, Aref_Ruqaa, IBM_Plex_Sans_Arabic } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { dict, dirOf } from "@/lib/i18n";
 import { resolveLang } from "@/lib/lang";
@@ -13,6 +13,23 @@ const plexArabic = IBM_Plex_Sans_Arabic({
   display: "swap",
 });
 
+/** Display headings and big numbers. Covers Latin too, so English display uses it as well. */
+const amiri = Amiri({
+  variable: "--font-amiri",
+  subsets: ["arabic", "latin"],
+  weight: ["400", "700"],
+  display: "swap",
+});
+
+/** Short handwritten accents only, never body text, labels, inputs or money. Not preloaded. */
+const ruqaa = Aref_Ruqaa({
+  variable: "--font-ruqaa",
+  subsets: ["arabic"],
+  weight: ["400", "700"],
+  display: "swap",
+  preload: false,
+});
+
 export const metadata: Metadata = {
   title: { default: "Masroof — مصروف", template: "%s" },
   description: "مصروف: سجّل مصاريفك بصوتك واعرف تقدر تصرف كام النهارده.",
@@ -23,7 +40,10 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#0f6b5c",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f4e9c8" },
+    { media: "(prefers-color-scheme: dark)", color: "#1d1910" },
+  ],
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
@@ -32,11 +52,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const t = dict(lang);
   const dir = dirOf(lang);
   return (
-    <html lang={lang} dir={dir} className={`${plexArabic.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang={lang} dir={dir} className={`${plexArabic.variable} ${amiri.variable} ${ruqaa.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="flex min-h-full flex-col bg-background text-foreground">
+      <body className="flex min-h-full flex-col bg-desk text-foreground">
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:ring-2 focus:ring-ring"

@@ -54,94 +54,143 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+@theme inline {
+  --color-desk: var(--desk);
+  --color-paper-2: var(--paper-2);
+  --color-rule: var(--rule);
+  --color-margin: var(--margin);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-pencil: var(--pencil);
+  --color-green: var(--green);
+  --color-green-soft: var(--green-soft);
+  --color-amber: var(--amber);
+  --color-stamp: var(--stamp);
+  --color-note: var(--note);
+  --color-note-ink: var(--note-ink);
+  --color-blue: var(--blue);
+  --color-cover: var(--cover);
+  --color-cover-fg: var(--cover-fg);
+  --color-foil: var(--foil);
+  --font-display: var(--font-amiri), "Noto Naskh Arabic", "Times New Roman", serif;
+  --font-hand: var(--font-ruqaa), var(--font-amiri), serif;
+}
+
 :root {
-  /* Masroof: Nile-green ink on a cool paper ground. */
-  --paper: #eef3f1;
-  --background: #f5f8f7;
-  --foreground: #14302b;
-  --card: #ffffff;
-  --card-foreground: #14302b;
-  --popover: #ffffff;
-  --popover-foreground: #14302b;
-  --primary: #0f6b5c;
-  --primary-foreground: #ffffff;
-  --secondary: #e4ece9;
-  --secondary-foreground: #14302b;
-  --muted: #e9efed;
-  --muted-foreground: #4e6560;
-  --accent: #e4ece9;
-  --accent-foreground: #14302b;
-  --destructive: #b42318;
-  --border: #d6e0dc;
-  --input: #c3d0cb;
-  --ring: #0f6b5c;
-  --fixed: #5a6fd0;
-  --variable: #17917b;
-  --flag: #b45309;
-  --flag-soft: #fff4e5;
-  --over: #b42318;
-  --chart-1: #17917b;
-  --chart-2: #5a6fd0;
-  --chart-3: #d0821a;
-  --chart-4: #c2457f;
-  --chart-5: #8aa39c;
-  --surface-raised: #ffffff;
+  /* دفتر قديم, day: yellowed ruled paper on a desk, Nile-green ink. Text pairs are checked by
+     contrast.test.ts (>= 4.5:1 on paper; pencil >= 3:1, display size only). margin and pencil
+     are darker than the prototype so they pass. */
+  --desk: #d9ceb0;
+  --paper: #f4e9c8;
+  --paper-2: #ecdfb8;
+  --rule: #c9c3a2;
+  --margin: #a83a2a;
+  --ink: #2a241a;
+  --ink-2: #594f3b;
+  --pencil: #8a7f5e;
+  --green: #0f5f51;
+  --green-soft: #dfe2c2;
+  --amber: #8a4a08;
+  --stamp: #a3324a;
+  --note: #f7d96f;
+  --note-ink: #3f3108;
+  --blue: #34468f;
+  --cover: #0f4f44;
+  --cover-2: #0b3e35;
+  --cover-fg: #dbe9e1;
+  --foil: #c8b77e;
+  --grain-blend: multiply;
+  --grain-opacity: 0.5;
+  --to-start: to left;
+  --margin-x: 1.75rem;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--paper);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: var(--green);
+  --primary-foreground: var(--paper);
+  --secondary: var(--paper-2);
+  --secondary-foreground: var(--ink);
+  --muted: var(--paper-2);
+  --muted-foreground: var(--ink-2);
+  --accent: var(--paper-2);
+  --accent-foreground: var(--ink);
+  --destructive: var(--margin);
+  --border: var(--rule);
+  --input: #9c9272;
+  --ring: var(--green);
+  /* Chart marks (validate_palette.js on paper, see chart-colors.ts): 1 actual spend, 2 fixed,
+     3 projection, 4 overspend. */
+  --chart-1: #00896a;
+  --chart-2: #4d62c4;
+  --chart-3: #b66a00;
+  --chart-4: #b03c86;
+  --chart-5: #594f3b;
+  --variable: var(--chart-1);
+  --fixed: var(--chart-2);
+  --flag: var(--amber);
+  --flag-soft: var(--paper-2);
+  --over: var(--stamp);
+  --surface-raised: var(--paper);
   --tab-height: 4rem;
-  --shadow-1: 0 1px 2px rgb(20 48 43 / 0.06), 0 1px 3px rgb(20 48 43 / 0.08);
-  --shadow-2: 0 4px 12px rgb(20 48 43 / 0.10), 0 2px 4px rgb(20 48 43 / 0.06);
-  --radius: 0.75rem;
-  --sidebar: #f5f8f7;
-  --sidebar-foreground: #14302b;
-  --sidebar-primary: #0f6b5c;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e4ece9;
-  --sidebar-accent-foreground: #14302b;
-  --sidebar-border: #d6e0dc;
-  --sidebar-ring: #0f6b5c;
+  --shadow-1: 0 1px 1px rgb(28 38 34 / 0.08), 0 4px 12px -6px rgb(28 38 34 / 0.2);
+  --shadow-2: 0 1px 1px rgb(28 38 34 / 0.08), 0 10px 30px -8px rgb(28 38 34 / 0.25);
+  --radius: 0.375rem;
+  --sidebar: var(--paper-2);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--green);
+  --sidebar-primary-foreground: var(--paper);
+  --sidebar-accent: var(--paper);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--rule);
+  --sidebar-ring: var(--green);
+}
+
+:root[dir="ltr"] {
+  --to-start: to right;
+}
+
+@media (min-width: 640px) {
+  :root {
+    --margin-x: 3.25rem;
+  }
 }
 
 .dark {
-  /* Masroof dark: deep green-black ground, desaturated tonal steps (not an inversion). */
-  --paper: #0b1613;
-  --background: #0f1c19;
-  --foreground: #e6f0ed;
-  --card: #162825;
-  --card-foreground: #e6f0ed;
-  --popover: #162825;
-  --popover-foreground: #e6f0ed;
-  --primary: #3fbfa5;
-  --primary-foreground: #06201b;
-  --secondary: #1d322e;
-  --secondary-foreground: #e6f0ed;
-  --muted: #1d322e;
-  --muted-foreground: #9db5ae;
-  --accent: #1d322e;
-  --accent-foreground: #e6f0ed;
-  --destructive: #f08a80;
-  --border: #2a423d;
-  --input: #35504a;
-  --ring: #3fbfa5;
-  --fixed: #6f84e6;
-  --variable: #25a28a;
-  --flag: #f0b45a;
-  --flag-soft: #2e2412;
-  --over: #f08a80;
-  --chart-1: #25a28a;
-  --chart-2: #6f84e6;
-  --chart-3: #c27f26;
-  --chart-4: #cc5886;
-  --chart-5: #6f8a83;
-  --surface-raised: #1b312d;
-  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-2: 0 4px 12px rgb(0 0 0 / 0.45);
-  --sidebar: #0f1c19;
-  --sidebar-foreground: #e6f0ed;
-  --sidebar-primary: #3fbfa5;
-  --sidebar-primary-foreground: #06201b;
-  --sidebar-accent: #1d322e;
-  --sidebar-accent-foreground: #e6f0ed;
-  --sidebar-border: #2a423d;
-  --sidebar-ring: #3fbfa5;
+  /* Desk lamp at night: warm dark paper, light ink. Same checks as :root. */
+  --desk: #0d0b07;
+  --paper: #1d1910;
+  --paper-2: #252015;
+  --rule: #353020;
+  --margin: #d06a58;
+  --ink: #efe5c8;
+  --ink-2: #bdb090;
+  --pencil: #7a7052;
+  --green: #7fd3b8;
+  --green-soft: #22301f;
+  --amber: #edb65f;
+  --stamp: #e47a92;
+  --note: #3f3516;
+  --note-ink: #f3e4ad;
+  --blue: #9eacec;
+  --cover: #0b2b25;
+  --cover-2: #071f1a;
+  --cover-fg: #cfe0d8;
+  --foil: #b7a76f;
+  --grain-blend: screen;
+  --grain-opacity: 0.22;
+  --input: #6b6248;
+  --chart-1: #2aa688;
+  --chart-2: #7083e0;
+  --chart-3: #c98420;
+  --chart-4: #d0578f;
+  --chart-5: #bdb090;
+  --shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 6px 16px -8px rgb(0 0 0 / 0.7);
+  --shadow-2: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 16px 40px -10px rgb(0 0 0 / 0.7);
+  color-scheme: dark;
 }
 
 @layer base {
@@ -149,14 +198,128 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-desk text-foreground;
   }
   html {
     @apply font-sans;
   }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
   .num {
+    font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Night-desk lamp: a faint warm glow at the top of the viewport, dark only, static. */
+.dark body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(60% 50% at 70% 0%, rgb(233 177 94 / 0.1), transparent 70%);
+}
+
+@utility sheet {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background-color: var(--paper);
+  border-radius: 3px;
+  box-shadow: var(--shadow-2);
+}
+
+/* 32px ruled baseline plus the red double margin on the inline-start side. */
+@utility ruled {
+  background-image:
+    linear-gradient(var(--to-start), transparent var(--margin-x), var(--margin) var(--margin-x), var(--margin) calc(var(--margin-x) + 1.5px), transparent calc(var(--margin-x) + 1.5px), transparent calc(var(--margin-x) + 5px), var(--margin) calc(var(--margin-x) + 5px), var(--margin) calc(var(--margin-x) + 6.5px), transparent calc(var(--margin-x) + 6.5px)),
+    repeating-linear-gradient(to bottom, transparent 0 31px, var(--rule) 31px 32px);
+  background-position: 0 0, 0 14px;
+}
+
+/* Content padding that clears the ruled margin. */
+@utility pad-margin {
+  padding-inline-start: calc(var(--margin-x) + 1.25rem);
+}
+
+@utility grain {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: var(--grain-blend);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .27 0 0 0 0 .12 0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+}
+
+@utility foxing {
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(140% 90% at 50% 50%, transparent 60%, color-mix(in srgb, var(--amber) 16%, transparent) 100%);
+  }
+}
+
+/* Diagonal pen hatch in the current colour: tells fixed from variable without colour. */
+@utility hatch {
+  background-image: repeating-linear-gradient(-45deg, currentColor 0 1.5px, transparent 1.5px 6px);
+}
+
+/* Graph paper behind charts. */
+@utility graph-paper {
+  background-image: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+@utility kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--margin);
+  &::after {
+    content: "";
+    flex: 0 0 3.75rem;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.6;
+  }
+}
+
+/* A rubber stamp: double border, rotated, uneven ink. */
+@utility stamp {
+  display: inline-grid;
+  place-items: center;
+  text-align: center;
+  color: var(--stamp);
+  border: 3px double currentColor;
+  border-radius: 8px;
+  padding: 6px 14px;
+  font: 700 1.125rem/1.2 var(--font-display);
+  opacity: 0.9;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.6' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.4 1.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+@utility tape {
+  position: absolute;
+  width: 6rem;
+  height: 1.625rem;
+  background: color-mix(in srgb, var(--note) 70%, transparent);
+  opacity: 0.8;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  z-index: 3;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -164,6 +327,13 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
