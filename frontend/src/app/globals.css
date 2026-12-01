@@ -345,3 +345,194 @@
     animation: none !important;
   }
 }
+
+/* ---------- Notebook loader (components/NotebookLoader.tsx) ---------- */
+.nb-loader {
+  display: inline-grid;
+  justify-items: center;
+  gap: 1.375rem;
+}
+.nb-md .nb {
+  font-size: 10px;
+}
+.nb-sm .nb {
+  font-size: 2.2px;
+}
+.nb {
+  position: relative;
+  width: 15em;
+  height: 10em;
+  perspective: 70em;
+}
+.nb-cover {
+  position: absolute;
+  inset: -0.7em -0.8em;
+  background: var(--cover);
+  border-radius: 0.5em;
+  box-shadow: var(--shadow-2);
+}
+.nb-half,
+.nb-leaf {
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 100%;
+  background-color: var(--paper);
+  background-image: repeating-linear-gradient(to bottom, transparent 0 1.1em, var(--rule) 1.1em 1.2em);
+  background-position: 0 0.8em;
+}
+.nb-half-start {
+  inset-inline-start: 0;
+}
+.nb-half-start::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 1em;
+  width: 0.15em;
+  background: var(--margin);
+}
+.nb-half-end,
+.nb-leaf {
+  inset-inline-end: 0;
+}
+.nb-spine {
+  position: absolute;
+  inset-inline-start: calc(50% - 0.1em);
+  top: 0;
+  width: 0.2em;
+  height: 100%;
+  background: rgb(0 0 0 / 0.25);
+  z-index: 5;
+}
+/* RTL: the inline-end (left) leaf turns over the spine to the right. LTR mirrors. */
+.nb-leaf {
+  transform-origin: right center;
+  animation: nb-leaf 1.8s cubic-bezier(0.45, 0.05, 0.35, 1) infinite;
+  box-shadow: inset -0.8em 0 1.2em -1em rgb(0 0 0 / 0.4);
+}
+.nb-leaf + .nb-leaf {
+  animation-delay: 0.3s;
+}
+.nb-leaf + .nb-leaf + .nb-leaf {
+  animation-delay: 0.6s;
+}
+[dir="ltr"] .nb-leaf {
+  transform-origin: left center;
+  animation-name: nb-leaf-ltr;
+  box-shadow: inset 0.8em 0 1.2em -1em rgb(0 0 0 / 0.4);
+}
+@keyframes nb-leaf {
+  0% {
+    transform: rotateY(0);
+  }
+  55%,
+  100% {
+    transform: rotateY(180deg);
+  }
+}
+@keyframes nb-leaf-ltr {
+  0% {
+    transform: rotateY(0);
+  }
+  55%,
+  100% {
+    transform: rotateY(-180deg);
+  }
+}
+.nb-scrib {
+  position: absolute;
+  inset-inline-start: 1.6em;
+  top: 1.8em;
+  width: 4.4em;
+  height: 6em;
+  color: var(--green);
+  z-index: 4;
+}
+.nb-scrib path {
+  stroke-dasharray: 60;
+  animation: nb-scrib 1.8s ease-in-out infinite;
+}
+.nb-scrib path:nth-child(2) {
+  animation-delay: 0.25s;
+}
+.nb-scrib path:nth-child(3) {
+  animation-delay: 0.5s;
+}
+@keyframes nb-scrib {
+  0% {
+    stroke-dashoffset: 60;
+  }
+  45%,
+  80% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -60;
+  }
+}
+.nb-caption {
+  font: 400 1.5rem var(--font-hand);
+  color: var(--ink-2);
+}
+.nb-dot {
+  display: inline-block;
+  animation: nb-dot 1.2s infinite;
+}
+.nb-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.nb-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes nb-dot {
+  50% {
+    opacity: 0.2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nb-leaf,
+  .nb-scrib path,
+  .nb-dot {
+    animation: none;
+  }
+  .nb-scrib path {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ---------- Suspense reveal (Next view-transitions guide) ---------- */
+:root {
+  --duration-exit: 150ms;
+  --duration-enter: 210ms;
+  --duration-move: 400ms;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(.slide-down) {
+  animation:
+    var(--duration-exit) ease-out both vt-fade reverse,
+    var(--duration-exit) ease-out both vt-slide-y reverse;
+}
+::view-transition-new(.slide-up) {
+  animation:
+    var(--duration-enter) ease-in var(--duration-exit) both vt-fade,
+    var(--duration-move) ease-in both vt-slide-y;
+}
+@keyframes vt-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes vt-slide-y {
+  from {
+    transform: translateY(10px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}

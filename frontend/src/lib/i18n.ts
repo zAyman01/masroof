@@ -316,6 +316,8 @@ const ar = {
   codeSent: "بعتنالك كود على إيميلك.",
   loginError: "ما قدرناش نكمّل. راجع الإيميل أو الكود وجرّب تاني.",
   signOut: "خروج",
+  loaderOpening: "بنفتح الدفتر",
+  loaderFetching: "بنجيب أرقام الشهر",
 } as const;
 
 export type DictKey = keyof typeof ar;
@@ -625,6 +627,8 @@ const en: Dict = {
   codeSent: "We sent a code to your email.",
   loginError: "That did not work. Check the email or code and try again.",
   signOut: "Sign out",
+  loaderOpening: "Opening your ledger",
+  loaderFetching: "Fetching this month's numbers",
 };
 
 export const DICTS: Record<Lang, Dict> = { ar, en };
