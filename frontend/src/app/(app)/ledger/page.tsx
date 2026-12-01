@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Ledger } from "@/components/Ledger";
+import { LedgerView } from "@/components/LedgerView";
 import { backendFetch } from "@/lib/backend";
 import type { LedgerRow } from "@/lib/dashboard";
 import { dict } from "@/lib/i18n";
@@ -21,7 +21,7 @@ export default async function LedgerPage() {
         <h1 className="text-2xl font-bold leading-snug sm:text-3xl">{t.recordsTitle}</h1>
         <p className="max-w-prose text-sm text-muted-foreground">{t.recordsIntro}</p>
       </header>
-      <Ledger rows={data.rows} t={t} lang={lang} title={t.recordsTitle} />
+      <LedgerView rows={data.rows} t={t} lang={lang} title={t.recordsTitle} />
     </div>
   );
 }

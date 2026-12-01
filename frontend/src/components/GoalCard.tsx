@@ -1,4 +1,5 @@
 import { CalendarIcon } from "lucide-react";
+import { ProgressRing } from "@/components/ProgressRing";
 import { formatMoney } from "@masroof/domain/money";
 import { catName } from "@/lib/category-options";
 import { monthsToTarget, progressPct } from "@/lib/goals";
@@ -44,7 +45,7 @@ export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lan
   const eta = goal.deadline === null ? monthsToTarget(goal.target, goal.saved, goal.monthlyContribution) : null;
 
   return (
-    <article className="space-y-4 rounded-2xl bg-card p-5 ring-1 ring-border">
+    <article className="space-y-4 rounded-2xl bg-card p-5 shadow-[var(--shadow-1)] ring-1 ring-border">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 className="text-lg font-semibold">{goal.name}</h3>
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -53,17 +54,8 @@ export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lan
         </p>
       </header>
 
-      <div className="space-y-1.5">
-        <div
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct}
-          aria-label={fill(t.goalSavedOf, { saved: money(goal.saved), target: money(goal.target) })}
-          className="h-2.5 overflow-hidden rounded-full bg-secondary"
-        >
-          <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
-        </div>
+      <div className="flex items-center gap-4">
+        <ProgressRing pct={pct} label={fill(t.goalRingLabel, { pct: localDigits(pct, lang) })} />
         <p className="num text-sm text-muted-foreground">
           {fill(t.goalSavedOf, { saved: money(goal.saved), target: money(goal.target) })}
         </p>

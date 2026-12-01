@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
-import { BellOffIcon, CheckIcon, ThumbsDownIcon, XIcon } from "lucide-react";
+import { BellOffIcon, CheckIcon, ShieldCheckIcon, ShieldIcon, ThumbsDownIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { EvidenceChips } from "@/components/EvidenceChips";
 import { Button } from "@/components/ui/button";
@@ -124,7 +124,7 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
     <article
       aria-labelledby={`${ids}-title`}
       className={cn(
-        "relative space-y-4 overflow-hidden rounded-2xl bg-card p-5 ring-1 ring-border",
+        "relative space-y-4 overflow-hidden rounded-2xl bg-card p-5 shadow-[var(--shadow-1)] ring-1 ring-border",
         "before:absolute before:inset-y-0 before:start-0 before:w-1",
         review ? "before:bg-fixed" : "before:bg-variable",
       )}
@@ -135,7 +135,10 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
             <span className={cn("rounded-full px-2 py-0.5", review ? "bg-fixed/12 text-fixed" : "bg-variable/12 text-primary")}>
               {review ? t.cardReview : t.cardReduce}
             </span>
-            <span className="text-muted-foreground">{f.confidence === "high" ? t.confHigh : t.confMedium}</span>
+            <span className="inline-flex items-center gap-1 text-muted-foreground">
+              {f.confidence === "high" ? <ShieldCheckIcon className="size-3.5" aria-hidden /> : <ShieldIcon className="size-3.5" aria-hidden />}
+              {f.confidence === "high" ? t.confHigh : t.confMedium}
+            </span>
           </div>
           <h3 id={`${ids}-title`} className="text-lg leading-snug font-semibold">
             {f.title}

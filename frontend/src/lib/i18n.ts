@@ -178,6 +178,12 @@ const ar = {
 
   // Chat
   chatTitle: "اسأل مصروف",
+  filterSearch: "ابحث في البنود",
+  filterAll: "الكل",
+  filterNature: "ثابت أو متغير",
+  filterCount: "{n} بند",
+  filterNone: "مفيش بنود بالشكل ده.",
+  goalRingLabel: "{pct}٪ من الهدف",
   askTitle: "اسأل أو سجّل",
   askIntro: "اكتب أو قول اللي صرفته أو اسأل عن فلوسك. مفيش حاجة بتتحفظ غير لما تدوس حفظ.",
   askMic: "سجّل صوت",
@@ -483,6 +489,12 @@ const en: Dict = {
   evidenceMore: "and {n} more",
 
   chatTitle: "Ask Masroof",
+  filterSearch: "Search records",
+  filterAll: "All",
+  filterNature: "Fixed or variable",
+  filterCount: "{n} records",
+  filterNone: "No records match.",
+  goalRingLabel: "{pct}% of the goal",
   askTitle: "Ask or log",
   askIntro: "Type or say what you spent, or ask about your money. Nothing is saved until you tap Save.",
   askMic: "Record voice",
