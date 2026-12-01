@@ -18,10 +18,13 @@ importers:
         version: 2.1.11(hono@4.13.23)
       '@langchain/core':
         specifier: ^1.5.1
-        version: 1.5.1(ws@8.23.1)
+        version: 1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1)
       '@langchain/google':
         specifier: ^0.2.17
-        version: 0.2.17(@langchain/core@1.5.1(ws@8.23.1))(supports-color@7.2.0)
+        version: 0.2.17(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(supports-color@7.2.0)
+      '@langchain/openai':
+        specifier: ^1.8.5
+        version: 1.8.5(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)
       '@prisma/adapter-pg':
         specifier: 7.10.1
         version: 7.10.1
@@ -36,7 +39,7 @@ importers:
         version: 4.13.23
       langchain:
         specifier: ^1.6.8
-        version: 1.6.8(@langchain/core@1.5.1(ws@8.23.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(ws@8.23.1)
+        version: 1.6.8(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(ws@8.23.1)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -784,6 +787,12 @@ packages:
     peerDependencies:
       '@langchain/core': ^1.3.4
       zod: ^3.25.32 || ^4.2.0
+
+  '@langchain/openai@1.8.5':
+    resolution: {integrity: sha512-BOwfSNIquC+8E5hJqoYiO7PTuXDo271bMNHeKk+KYFG9+mY5cJ9O5gfnvhEy0Y+AlE6gi5XfVtVrWbvRcZs2iA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@langchain/core': ^1.5.0
 
   '@langchain/protocol@0.0.21':
     resolution: {integrity: sha512-HJS8Cd5GJ437MIrCnbrPHx0FJcluyOk5HdZzD081ap4SBzfWpAj/6AtI7fqpNSMo6VZEoEdaN9fIts8R0XR1AQ==}
@@ -3237,6 +3246,33 @@ packages:
     resolution: {integrity: sha512-7x81NCL719oNbsq/3mh+hVrAWmFuEYUqrq/Iw3kUzH8ReypT9QQ0BLoJS7/G9k6N81XjW4qHWtjWwe/9eLy1EQ==}
     engines: {node: '>=12'}
 
+  openai@7.65.0:
+    resolution: {integrity: sha512-n7tmWKiUptMIugQMGAEDsfeu8MsPLR4uHPFWRcUjy7Mn2w968TuAUMGOlvnh/AghLF1iz4zYop2RoxfHZFKaEw==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
+      '@smithy/hash-node': '>=4.3.0 <5'
+      '@smithy/signature-v4': '>=5.4.0 <6'
+      google-auth-library: '>=9.15.1 <12'
+      undici: '>=5 <9'
+      ws: ^8.21.0
+      zod: ^3.25 || ^4.0
+    peerDependenciesMeta:
+      '@aws-sdk/credential-provider-node':
+        optional: true
+      '@smithy/hash-node':
+        optional: true
+      '@smithy/signature-v4':
+        optional: true
+      google-auth-library:
+        optional: true
+      undici:
+        optional: true
+      ws:
+        optional: true
+      zod:
+        optional: true
+
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
@@ -4658,12 +4694,12 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@langchain/core@1.5.1(ws@8.23.1)':
+  '@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1)':
     dependencies:
       '@cfworker/json-schema': 4.1.7
       '@standard-schema/spec': 1.1.0
       js-tiktoken: 1.0.21
-      langsmith: 0.14.0(ws@8.23.1)
+      langsmith: 0.14.0(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1)
       mustache: 4.2.0
       p-queue: 6.6.2
       zod: 4.6.7
@@ -4674,22 +4710,22 @@ snapshots:
       - openai
       - ws
 
-  '@langchain/google@0.2.17(@langchain/core@1.5.1(ws@8.23.1))(supports-color@7.2.0)':
+  '@langchain/google@0.2.17(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(supports-color@7.2.0)':
     dependencies:
-      '@langchain/core': 1.5.1(ws@8.23.1)
+      '@langchain/core': 1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1)
       eventsource-parser: 4.1.3
       google-auth-library: 11.3.4(supports-color@7.2.0)
       jose: 6.2.18
     transitivePeerDependencies:
       - supports-color
 
-  '@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.1(ws@8.23.1))':
+  '@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))':
     dependencies:
-      '@langchain/core': 1.5.1(ws@8.23.1)
+      '@langchain/core': 1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1)
 
-  '@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.1(ws@8.23.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@langchain/core': 1.5.1(ws@8.23.1)
+      '@langchain/core': 1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1)
       '@langchain/protocol': 0.0.21
       '@types/json-schema': 7.0.15
       p-queue: 9.3.5
@@ -4698,17 +4734,31 @@ snapshots:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
 
-  '@langchain/langgraph@1.7.5(@langchain/core@1.5.1(ws@8.23.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7)':
+  '@langchain/langgraph@1.7.5(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7)':
     dependencies:
-      '@langchain/core': 1.5.1(ws@8.23.1)
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.1(ws@8.23.1))
-      '@langchain/langgraph-sdk': 1.17.0(@langchain/core@1.5.1(ws@8.23.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@langchain/core': 1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))
+      '@langchain/langgraph-sdk': 1.17.0(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@langchain/protocol': 0.0.21
       '@standard-schema/spec': 1.1.0
       zod: 4.6.7
     transitivePeerDependencies:
       - react
       - react-dom
+
+  '@langchain/openai@1.8.5(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)':
+    dependencies:
+      '@langchain/core': 1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1)
+      js-tiktoken: 1.0.21
+      openai: 7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - google-auth-library
+      - undici
+      - ws
 
   '@langchain/protocol@0.0.21': {}
 
@@ -6851,12 +6901,12 @@ snapshots:
 
   kleur@4.1.5: {}
 
-  langchain@1.6.8(@langchain/core@1.5.1(ws@8.23.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(ws@8.23.1):
+  langchain@1.6.8(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(ws@8.23.1):
     dependencies:
-      '@langchain/core': 1.5.1(ws@8.23.1)
-      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.1(ws@8.23.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7)
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.1(ws@8.23.1))
-      langsmith: 0.14.0(ws@8.23.1)
+      '@langchain/core': 1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1)
+      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.1(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1))
+      langsmith: 0.14.0(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -6867,10 +6917,11 @@ snapshots:
       - react-dom
       - ws
 
-  langsmith@0.14.0(ws@8.23.1):
+  langsmith@0.14.0(openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7))(ws@8.23.1):
     dependencies:
       p-queue: 6.6.2
     optionalDependencies:
+      openai: 7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7)
       ws: 8.23.1
 
   language-subtag-registry@0.3.23: {}
@@ -7206,6 +7257,13 @@ snapshots:
       define-lazy-prop: 2.0.0
       is-docker: 2.2.1
       is-wsl: 2.2.0
+
+  openai@7.65.0(google-auth-library@11.3.4(supports-color@7.2.0))(undici@7.30.2)(ws@8.23.1)(zod@4.6.7):
+    optionalDependencies:
+      google-auth-library: 11.3.4(supports-color@7.2.0)
+      undici: 7.30.2
+      ws: 8.23.1
+      zod: 4.6.7
 
   optionator@0.9.4:
     dependencies:

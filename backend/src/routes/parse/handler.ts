@@ -8,6 +8,7 @@ import { listMerchantMemoryKeys, listRecentTxns } from "@/db/repo";
 import { CONFIG } from "@/domain/config";
 import { currentUserId, NoProfileError } from "@/lib/session";
 import { todayCairo } from "@/lib/today";
+import { MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured } from "@/ai/whisper";
 
 export type ParseDeps = {
   getClient: () => ModelClient;
@@ -73,8 +74,20 @@ async function readInput(req: Request): Promise<ParseInput | Response> {
  * drafts plus `demoFallback: true` instead of 502 (see src/ai/demo-fallback.ts).
  */
 export async function handleParse(req: Request, deps: ParseDeps = defaultDeps): Promise<Response> {
-  const input = await readInput(req);
-  if (input instanceof Response) return input;
+  const rawInput = await readInput(req);
+  if (rawInput instanceof Response) return rawInput;
+
+  let input: ParseInput = rawInput;
+  try {
+    if ("audio" in input && input.audio && whisperConfigured()) {
+      const transcript = await transcribeWithWhisper(input.audio);
+      input = { text: transcript.text };
+    }
+  } catch (e) {
+    if (e instanceof MissingWhisperKeyError) return error(503, "WHISPER_API_KEY not set");
+    console.error("whisper transcription failed", e instanceof Error ? e.name : typeof e);
+    return error(502, "transcription unavailable");
+  }
 
   try {
     const client = deps.getClient();

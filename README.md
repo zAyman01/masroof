@@ -71,6 +71,21 @@ PORT=3001
 GEMINI_API_KEY=your_gemini_api_key
 GEMINI_MODEL=gemini-3.5-flash
 
+# Supabase Storage (bill evidence images)
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
+SUPABASE_STORAGE_BUCKET=bill-evidence
+
+# OpenRouter thinking model (LangChain ChatOpenAI-compatible)
+OPENROUTER_API_KEY=your_openrouter_key
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_THINKING_MODEL=deepseek/deepseek-r1
+
+# Whisper speech-to-text (OpenAI-compatible /audio/transcriptions)
+WHISPER_API_KEY=your_whisper_or_openai_key
+WHISPER_BASE_URL=https://api.openai.com/v1
+WHISPER_MODEL=whisper-1
+
 # Demo only: failed /api/parse calls return cached demo drafts. Never in production builds.
 # DEMO_PARSE_FALLBACK=1
 ```
@@ -130,7 +145,19 @@ Get the project DB connection strings from the Supabase dashboard (Project Setti
 
 ### Storage buckets
 
-No Supabase Storage buckets are required by the current Masroof MVP. Audio is sent to `/api/parse` for transcription/parsing and is not stored in Supabase Storage.
+The Supabase project includes a private Storage bucket for bill/evidence uploads:
+
+- **`bill-evidence`** (private, 10 MB file limit, `image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf`)
+
+Created via SQL on the project:
+
+```sql
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('bill-evidence', 'bill-evidence', false, 10485760, array['image/jpeg','image/png','image/webp','image/heic','image/heif','application/pdf'])
+on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+```
+
+Audio is still sent to `/api/parse` for transcription/parsing and is not stored in Storage. Bill images can be attached as transaction evidence (`transactions.evidence_path`) and stored in `bill-evidence`.
 
 ## Useful commands
 
@@ -166,7 +193,9 @@ No Supabase Storage buckets are required by the current Masroof MVP. Audio is se
 - [x] Supabase project created (`masroof-mvp`, `oxqccfabaaaeezynmdxg`, eu-central-1)
 - [x] Schema pushed and initial migration baselined
 - [x] Demo seed applied
-- [x] No Supabase Storage buckets required for current MVP
+- [x] Supabase Storage bucket `bill-evidence` created for bill/evidence uploads
+- [x] OpenRouter thinking-model LangChain wrapper added (`backend/src/ai/openrouter.ts`)
+- [x] Whisper speech-to-text wrapper added (`backend/src/ai/whisper.ts`); `/api/parse` uses Whisper when `WHISPER_API_KEY` is set
 - [ ] Live agent eval and voice eval rerun (needs Gemini quota)
 
 ## Trust and safety
