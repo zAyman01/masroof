@@ -41,6 +41,7 @@ export function ConfirmCard({
   today,
   onCancel,
   onSaved,
+  compact = false,
 }: {
   t: Dict;
   lang: Lang;
@@ -49,8 +50,10 @@ export function ConfirmCard({
   categories: CategoryOption[];
   today: string;
   onCancel: () => void;
-  /** Called after a successful save instead of going to the dashboard (chat stays in place). */
-  onSaved?: () => void;
+  /** Called with the saved ids after a successful save instead of going to the dashboard (Ask stays in place). */
+  onSaved?: (ids: number[]) => void;
+  /** Inside a chat thread: no heading or intro, the thread already says what this is. */
+  compact?: boolean;
 }) {
   const router = useRouter();
   const ids = useId();
@@ -105,13 +108,13 @@ export function ConfirmCard({
       }
       if (!res.ok) throw new Error(String(res.status));
       if (onSaved) {
-        toast.success(edited.length > 1 ? t.savedMany : t.saved);
+        const { ids: savedIds } = (await res.json()) as { ids: number[] };
         router.refresh();
-        onSaved();
+        onSaved(savedIds);
         return;
       }
       toast.success(edited.length > 1 ? t.savedMany : t.saved, {
-        action: { label: t.addMore, onClick: () => router.push("/add") },
+        action: { label: t.addMore, onClick: () => router.push("/ask") },
       });
       router.push("/dashboard");
       router.refresh();
@@ -125,7 +128,7 @@ export function ConfirmCard({
 
   return (
     <section aria-labelledby={`${ids}-title`} className="space-y-5">
-      <div className="space-y-1">
+      <div className={cn("space-y-1", compact && "sr-only")}>
         <h2 id={`${ids}-title`} className="text-xl font-bold">
           {t.confirmTitle}
         </h2>
