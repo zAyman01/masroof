@@ -5,7 +5,7 @@ export function ProgressRing({ pct, label, className }: { pct: number; label: st
   const r = 28;
   const c = 2 * Math.PI * r;
   return (
-    <svg viewBox="0 0 72 72" role="img" aria-label={label} className={cn("size-16 shrink-0 -rotate-90 rtl:rotate-90", className)}>
+    <svg viewBox="0 0 72 72" role="img" aria-label={label} className={cn("size-16 shrink-0 -rotate-90 rtl:-scale-y-100", className)}>
       <circle cx="36" cy="36" r={r} fill="none" strokeWidth="8" className="stroke-secondary" />
       <circle
         cx="36"

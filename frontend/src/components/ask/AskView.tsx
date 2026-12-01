@@ -40,6 +40,10 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
   const inFlight = useRef(false);
   const counter = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
@@ -48,11 +52,11 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
   const nextId = (role: string) => `${role}-${++counter.current}`;
 
   /** Runs one request; `build` turns the response into the model's reply. Returns false when the user was sent to setup. */
-  async function run(thread: ChatMessage[], request: () => Promise<Response>, build: (res: Response) => Promise<ChatMessage>) {
+  async function run(update: (m: ChatMessage[]) => ChatMessage[], request: () => Promise<Response>, build: (res: Response) => Promise<ChatMessage>) {
     if (inFlight.current) return;
     inFlight.current = true;
     setPending(true);
-    setMessages(thread);
+    setMessages(update);
     let reply: ChatMessage;
     try {
       const res = await request();
@@ -67,14 +71,16 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
       inFlight.current = false;
       setPending(false);
     }
-    setMessages([...thread, reply]);
+    // Functional: anything added while the request was pending (a manual draft, a saved card) stays.
+    setMessages((m) => [...m, reply]);
   }
 
   const failed = (text: string): ChatMessage => ({ id: nextId("model"), role: "model", text, evidenceIds: [], failed: true });
 
-  function ask(thread: ChatMessage[]) {
+  function ask(update: (m: ChatMessage[]) => ChatMessage[]) {
+    const thread = update(messagesRef.current);
     return run(
-      thread,
+      update,
       () =>
         apiFetch("/api/agent", {
           method: "POST",
@@ -93,7 +99,7 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
 
   function parse(body: FormData | { text: string }) {
     return run(
-      messages,
+      (m) => m,
       () =>
         body instanceof FormData
           ? apiFetch("/api/parse", { method: "POST", body })
@@ -115,7 +121,8 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
   function send(text: string) {
     const q = text.trim().slice(0, MAX_TEXT);
     if (!q || inFlight.current) return;
-    void ask([...messages, { id: nextId("user"), role: "user", text: q, evidenceIds: [] }]);
+    const msg: ChatMessage = { id: nextId("user"), role: "user", text: q, evidenceIds: [] };
+    void ask((m) => [...m, msg]);
   }
 
   function onAudio(audio: Blob) {
@@ -161,8 +168,9 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
                     <EvidenceChips ids={m.evidenceIds} t={t} lang={lang} />
                   </div>
                 )}
-                {m.failed && m.id === lastId && (
-                  <Button type="button" variant="outline" size="sm" className="h-11" onClick={() => void ask(messages.filter((x) => x.id !== m.id))} disabled={pending}>
+                {/* Retry re-asks the agent, so only an agent failure (it follows a user message) can retry. */}
+                {m.failed && m.id === lastId && messages.at(-2)?.role === "user" && (
+                  <Button type="button" variant="outline" size="sm" className="h-11" onClick={() => void ask((all) => all.filter((x) => x.id !== m.id))} disabled={pending}>
                     <RotateCcwIcon aria-hidden />
                     {t.chatRetry}
                   </Button>
