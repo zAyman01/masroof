@@ -332,6 +332,19 @@ const ar = {
   tblItem: "البيان",
   tblAmount: "المبلغ",
   tblActions: "إجراءات",
+  notebookOwner: "هذا الدفتر ملك:",
+  welcomeStamp: "أهلاً بيك",
+  coverTitle: "دفتر مصروف",
+  coverSub: "حسابات الشهر",
+  loginSub: "هنبعتلك كود من ٦ أرقام على إيميلك. مفيش باسورد.",
+  loginCodeTitle: "اكتب الكود",
+  changeEmail: "غيّر الإيميل",
+  otpDigit: "رقم {n} من ٦",
+  otpGroup: "كود الدخول",
+  loginExample: "آمن النهارده (مثال)",
+  sendingCode: "بنبعت الكود",
+  checkingCode: "بنتأكد من الكود",
+  welcomeBody: "دفترك جاهز. بنفتح أول صفحة.",
 } as const;
 
 export type DictKey = keyof typeof ar;
@@ -657,6 +670,19 @@ const en: Dict = {
   tblItem: "Item",
   tblAmount: "Amount",
   tblActions: "Actions",
+  notebookOwner: "This ledger belongs to:",
+  welcomeStamp: "Welcome",
+  coverTitle: "Masroof ledger",
+  coverSub: "Monthly accounts",
+  loginSub: "We'll email you a 6-digit code. No password.",
+  loginCodeTitle: "Enter the code",
+  changeEmail: "Change email",
+  otpDigit: "Digit {n} of 6",
+  otpGroup: "Sign-in code",
+  loginExample: "Safe today (example)",
+  sendingCode: "Sending the code",
+  checkingCode: "Checking the code",
+  welcomeBody: "Your ledger is ready. Opening the first page.",
 };
 
 export const DICTS: Record<Lang, Dict> = { ar, en };

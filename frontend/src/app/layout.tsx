@@ -33,7 +33,7 @@ const ruqaa = Aref_Ruqaa({
 
 /** Without JavaScript, motion entrances never run: show every element in its final state. */
 const NO_MOTION_CSS =
-  "[data-m]{opacity:1!important;clip-path:none!important;transform:none!important;stroke-dasharray:none!important;stroke-dashoffset:0!important}";
+  "[data-m]{opacity:1!important;clip-path:none!important;transform:none!important;stroke-dasharray:none!important;stroke-dashoffset:0!important}[data-m=cover]{display:none!important}";
 
 export const metadata: Metadata = {
   title: { default: "Masroof — مصروف", template: "%s" },

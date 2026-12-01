@@ -4,5 +4,6 @@ import { resolveLang } from "@/lib/lang";
 
 export default async function LoginPage() {
   // Signed out: the language is the marketing cookie, else Arabic.
-  return <LoginForm t={dict(await resolveLang())} />;
+  const lang = await resolveLang();
+  return <LoginForm t={dict(lang)} lang={lang} />;
 }

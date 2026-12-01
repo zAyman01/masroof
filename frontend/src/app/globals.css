@@ -339,6 +339,9 @@
     stroke-dasharray: none !important;
     stroke-dashoffset: 0 !important;
   }
+  [data-m="cover"] {
+    display: none !important;
+  }
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
