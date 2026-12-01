@@ -14,7 +14,7 @@ export function HowItWorks({ c }: { c: MarketingCopy }) {
       <ol className="grid gap-4 md:grid-cols-3">
         {steps.map(([title, body], i) => (
           <li key={title} className="space-y-2 rounded-2xl bg-card p-5 shadow-[var(--shadow-1)] ring-1 ring-border">
-            <span aria-hidden className="grid size-9 place-items-center rounded-full bg-primary/10 text-sm font-bold text-primary num">
+            <span aria-hidden className="grid size-9 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground num">
               {i + 1}
             </span>
             <h3 className="text-lg font-semibold">{title}</h3>

@@ -205,6 +205,15 @@ Audio is still sent to `/api/parse` for transcription/parsing and is not stored 
 | `pnpm --filter masroof-backend eval` | 15-case agent eval (needs Gemini key/quota) |
 | `pnpm --filter masroof-backend eval:voice` | Voice parse eval (needs Gemini key/quota) |
 
+## Frontend structure and PWA
+
+- `frontend/src/app/(marketing)`: public landing page (`/`) and `/login`. Language for signed-out visitors is the `masroof-lang` cookie, set through `GET /lang?to=ar|en`.
+- `frontend/src/app/(app)`: signed-in app (`/dashboard`, `/ask`, `/insights`, `/goals`, `/ledger`, `/setup`). `/add` and `/chat` redirect to `/ask`.
+- `Ask` takes typed or spoken text; nothing is saved until you tap Save, and Undo follows a save.
+- Dashboard charts use Recharts through `components/ui/chart.tsx`; every number comes from `@masroof/domain` (`series.ts` adds `dailySeries` and `cycleHistory`).
+- PWA: `app/manifest.ts`, `public/sw.js` (shell only, never caches `/api`), `/offline`. Install from the browser menu or the in-app prompt. No push yet.
+- Brand assets are built with `node frontend/scripts/build-icons.mjs`.
+
 ## Migration status
 
 - [x] Workspace split into `frontend/` and `backend/`
