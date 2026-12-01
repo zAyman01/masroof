@@ -5,9 +5,9 @@ import { CategoryBarsChart } from "@/components/dashboard/CategoryBarsChart";
 import { CycleBarsChart } from "@/components/dashboard/CycleBarsChart";
 import { KpiTile } from "@/components/dashboard/KpiTile";
 import { RecentLedger } from "@/components/dashboard/RecentLedger";
-import { Reveal } from "@/components/dashboard/Reveal";
 import { SpendVsIncomeChart } from "@/components/dashboard/SpendVsIncomeChart";
 import { TopInsight } from "@/components/dashboard/TopInsight";
+import { Settle } from "@/components/motion/Settle";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SafeToSpendCard } from "@/components/SafeToSpendCard";
 import type { Finding } from "@masroof/domain/finding";
@@ -64,34 +64,34 @@ export default async function DashboardPage() {
       </header>
 
       <InstallPrompt t={t} />
-      <Reveal i={i++}>
+      <Settle i={i++}>
         <SafeToSpendCard s={sts} t={t} lang={lang} burn={data.daily.points.map((p) => p.spendTotal)} />
-      </Reveal>
+      </Settle>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {kpis.map((k) => (
-          <Reveal key={k.label} i={i++}>
+          <Settle key={k.label} i={i++}>
             <KpiTile {...k} />
-          </Reveal>
+          </Settle>
         ))}
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Reveal i={i++} className="lg:col-span-2">
+        <Settle i={i++} className="lg:col-span-2">
           <SpendVsIncomeChart daily={data.daily} income={sts.income} t={t} lang={lang} />
-        </Reveal>
-        <Reveal i={i++}>
+        </Settle>
+        <Settle i={i++}>
           <CycleBarsChart history={data.history} t={t} lang={lang} />
-        </Reveal>
-        <Reveal i={i++}>
+        </Settle>
+        <Settle i={i++}>
           <CategoryBarsChart totals={data.categoryTotals} t={t} lang={lang} />
-        </Reveal>
+        </Settle>
       </div>
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
-        <Reveal i={i++}>
+        <Settle i={i++}>
           <RecentLedger rows={data.ledgerRows} t={t} lang={lang} />
-        </Reveal>
-        <Reveal i={i++}>
+        </Settle>
+        <Settle i={i++}>
           <TopInsight finding={insights.findings[0]} categories={insights.categories} t={t} lang={lang} />
-        </Reveal>
+        </Settle>
       </div>
     </div>
   );

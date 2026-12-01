@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Amiri, Aref_Ruqaa, IBM_Plex_Sans_Arabic } from "next/font/google";
+import { MotionRoot } from "@/components/motion/MotionRoot";
 import { Toaster } from "@/components/ui/sonner";
 import { dict, dirOf } from "@/lib/i18n";
 import { resolveLang } from "@/lib/lang";
@@ -30,6 +31,10 @@ const ruqaa = Aref_Ruqaa({
   preload: false,
 });
 
+/** Without JavaScript, motion entrances never run: show every element in its final state. */
+const NO_MOTION_CSS =
+  "[data-m]{opacity:1!important;clip-path:none!important;transform:none!important;stroke-dasharray:none!important;stroke-dashoffset:0!important}";
+
 export const metadata: Metadata = {
   title: { default: "Masroof — مصروف", template: "%s" },
   description: "مصروف: سجّل مصاريفك بصوتك واعرف تقدر تصرف كام النهارده.",
@@ -55,6 +60,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html lang={lang} dir={dir} className={`${plexArabic.variable} ${amiri.variable} ${ruqaa.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <noscript>
+          <style>{NO_MOTION_CSS}</style>
+        </noscript>
       </head>
       <body className="flex min-h-full flex-col bg-desk text-foreground">
         <a
@@ -63,7 +71,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         >
           {t.skipToContent}
         </a>
-        {children}
+        <MotionRoot dir={dir}>{children}</MotionRoot>
         <Toaster dir={dir} position="bottom-center" mobileOffset={{ bottom: 84 }} />
       </body>
     </html>

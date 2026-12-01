@@ -331,6 +331,14 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  /* Motion entrances (components/motion) render their final state, even before hydration. */
+  [data-m] {
+    opacity: 1 !important;
+    clip-path: none !important;
+    transform: none !important;
+    stroke-dasharray: none !important;
+    stroke-dashoffset: 0 !important;
+  }
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
