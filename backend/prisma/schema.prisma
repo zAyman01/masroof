@@ -1,0 +1,182 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Language {
+  ar
+  en
+}
+
+enum CategoryKind {
+  expense
+  income
+}
+
+enum Nature {
+  fixed
+  variable
+}
+
+enum TxnType {
+  income
+  expense
+}
+
+enum TxnSource {
+  voice
+  text
+  form
+  salary
+  seed
+}
+
+enum TargetKind {
+  weekly_allowance
+  category_cap
+  goal_boost
+  bill_review
+}
+
+enum FindingStatus {
+  accepted
+  dismissed
+  snoozed
+}
+
+model User {
+  id              Int               @id @default(autoincrement())
+  name            String
+  language        Language
+  salary          Int
+  payDay          Int               @map("pay_day")
+  createdAt       Int               @default(0) @map("created_at")
+  fixedItems      FixedItem[]
+  transactions    Transaction[]
+  merchantMemory  MerchantMemory[]
+  goals           Goal[]
+  targets         Target[]
+  findingStates   FindingState[]
+  findingFeedback FindingFeedback[]
+
+  @@map("users")
+}
+
+model Category {
+  id             Int              @id @default(autoincrement())
+  key            String           @unique
+  nameAr         String           @map("name_ar")
+  nameEn         String           @map("name_en")
+  kind           CategoryKind
+  nature         Nature
+  essential      Boolean
+  fixedItems     FixedItem[]
+  transactions   Transaction[]
+  merchantMemory MerchantMemory[]
+  targets        Target[]
+
+  @@map("categories")
+}
+
+model FixedItem {
+  id             Int      @id @default(autoincrement())
+  userId         Int      @map("user_id")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  categoryId     Int      @map("category_id")
+  category       Category @relation(fields: [categoryId], references: [id])
+  expectedAmount Int      @map("expected_amount")
+
+  @@index([userId], name: "fixed_items_user_idx")
+  @@map("fixed_items")
+}
+
+model Transaction {
+  id            Int        @id @default(autoincrement())
+  userId        Int        @map("user_id")
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          String
+  amount        Int
+  type          TxnType
+  categoryId    Int        @map("category_id")
+  category      Category   @relation(fields: [categoryId], references: [id])
+  merchantNorm  String     @default("") @map("merchant_norm")
+  note          String     @default("")
+  natureOverride Nature?   @map("nature_override")
+  source        TxnSource
+  batchId       String     @map("batch_id")
+  batchIndex    Int        @default(0) @map("batch_index")
+  evidencePath  String?    @map("evidence_path")
+  deletedAt     Int?       @map("deleted_at")
+  createdAt     Int        @default(0) @map("created_at")
+
+  @@unique([userId, batchId, batchIndex], name: "transactions_batch_uq")
+  @@index([userId, date], name: "transactions_user_date_idx")
+  @@map("transactions")
+}
+
+model MerchantMemory {
+  userId       Int      @map("user_id")
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  merchantNorm String   @map("merchant_norm")
+  categoryId   Int      @map("category_id")
+  category     Category @relation(fields: [categoryId], references: [id])
+
+  @@id([userId, merchantNorm], name: "merchant_memory_pk")
+  @@map("merchant_memory")
+}
+
+model Goal {
+  id                  Int      @id @default(autoincrement())
+  userId              Int      @map("user_id")
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                String
+  target              Int
+  saved               Int      @default(0)
+  deadline            String?
+  monthlyContribution Int      @default(0) @map("monthly_contribution")
+
+  @@index([userId], name: "goals_user_idx")
+  @@map("goals")
+}
+
+model Target {
+  id          Int        @id @default(autoincrement())
+  userId      Int        @map("user_id")
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  findingKey  String     @map("finding_key")
+  kind        TargetKind
+  categoryId  Int?       @map("category_id")
+  category    Category?  @relation(fields: [categoryId], references: [id])
+  amount      Int?
+  fromCycle   String     @map("from_cycle")
+  createdOn   String?    @map("created_on")
+
+  @@index([userId], name: "targets_user_idx")
+  @@map("targets")
+}
+
+model FindingState {
+  userId      Int           @map("user_id")
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  findingKey  String        @map("finding_key")
+  status      FindingStatus
+  untilCycle  String?       @map("until_cycle")
+
+  @@id([userId, findingKey], name: "finding_state_pk")
+  @@map("finding_state")
+}
+
+model FindingFeedback {
+  userId          Int    @map("user_id")
+  user            User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  findingType     String @map("finding_type")
+  notHelpfulCount Int    @default(0) @map("not_helpful_count")
+
+  @@id([userId, findingType], name: "finding_feedback_pk")
+  @@map("finding_feedback")
+}

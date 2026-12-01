@@ -1,8 +1,10 @@
+supabase/
 node_modules/
 .next/
 out/
 coverage/
 data/
+backend/generated/
 .env*.local
 .env
 *.tsbuildinfo

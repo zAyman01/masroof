@@ -1,0 +1,196 @@
+import type { Cycle, Txn } from "../domain/types";
+import type { Db } from "./client";
+
+export type {
+  FindingStateInput,
+  FindingStateRow,
+  FindingStatus,
+  FixedItem,
+  FixedItemInput,
+  Goal,
+  GoalInput,
+  Language,
+  NewTarget,
+  NewTxn,
+  NewUser,
+  RecentTxnRow,
+  Target,
+  TargetKind,
+  TxnSource,
+  User,
+} from "./types";
+import type {
+  FindingStateInput,
+  FindingStateRow,
+  FixedItem,
+  FixedItemInput,
+  Goal,
+  GoalInput,
+  NewTarget,
+  NewTxn,
+  NewUser,
+  RecentTxnRow,
+  Target,
+  User,
+} from "./types";
+import { getCategories } from "./categories";
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_NOTE = 200;
+
+// ---------------------------------------------------------------- users
+
+export async function createUser(db: Db, u: NewUser): Promise<number> {
+  return db.createUser(u);
+}
+
+export async function getUser(db: Db, userId: number): Promise<User> {
+  const row = await db.getUser(userId);
+  if (!row) throw new Error(`User not found: ${userId}`);
+  return row;
+}
+
+/** Replaces the user's profile fields. Throws if the user does not exist. */
+export async function updateUser(db: Db, userId: number, u: NewUser): Promise<void> {
+  if ((await db.updateUser(userId, u)) === 0) throw new Error(`User not found: ${userId}`);
+}
+
+// --------------------------------------------------------- transactions
+
+/** True if this user owns the transaction, soft-deleted or not. Lets undo/restore tell 404 from a no-op. */
+export function txnExists(db: Db, userId: number, id: number): Promise<boolean> {
+  return db.txnExists(userId, id);
+}
+
+/**
+ * Non-deleted transactions with `from <= date <= to` (inclusive, YYYY-MM-DD),
+ * oldest first: ordered by date, then id. `nature` is `nature_override ?? category.nature`.
+ */
+export function listTxns(db: Db, userId: number, from: string, to: string): Promise<Txn[]> {
+  return db.listTxns(userId, from, to);
+}
+
+export function listRecentTxns(db: Db, userId: number, sinceMs: number): Promise<RecentTxnRow[]> {
+  return db.listRecentTxns(userId, sinceMs);
+}
+
+function assertValid(t: NewTxn): void {
+  if (!Number.isSafeInteger(t.amount) || t.amount <= 0) {
+    throw new Error(`Invalid amount (positive integer piasters required): ${t.amount}`);
+  }
+  if (!DATE_RE.test(t.date)) throw new Error(`Invalid date: ${t.date}`);
+  if (t.note.length > MAX_NOTE) throw new Error(`Note exceeds ${MAX_NOTE} characters`);
+}
+
+/**
+ * Inserts one batch atomically and returns the new ids in input order.
+ * Idempotent: if (userId, batchId) already has rows (even soft-deleted ones),
+ * nothing is inserted and the existing ids are returned in their original order.
+ */
+export async function insertTxns(db: Db, userId: number, batchId: string, rows: NewTxn[]): Promise<number[]> {
+  rows.forEach(assertValid);
+  return db.insertTxns(userId, batchId, rows);
+}
+
+/** Soft delete (Undo). A no-op for another user's id or an already-deleted row. */
+export function softDeleteTxn(db: Db, userId: number, id: number): Promise<void> {
+  return db.softDeleteTxn(userId, id);
+}
+
+export function restoreTxn(db: Db, userId: number, id: number): Promise<void> {
+  return db.restoreTxn(userId, id);
+}
+
+/**
+ * One salary income per user and cycle, dated cycle.start, using the user's current salary.
+ * Idempotent through insertTxns with batchId `salary:<cycle.start>`.
+ */
+export async function ensureSalary(db: Db, userId: number, cycle: Cycle): Promise<void> {
+  const user = await getUser(db, userId);
+  if (user.salary <= 0) return;
+  const salary = (await getCategories(db)).find((c) => c.key === "salary");
+  if (!salary) throw new Error("Salary category missing: run db:migrate:deploy and db:seed first");
+  await insertTxns(db, userId, `salary:${cycle.start}`, [
+    {
+      date: cycle.start,
+      amount: user.salary,
+      type: "income",
+      categoryId: salary.id,
+      merchantNorm: "salary",
+      note: "",
+      source: "salary",
+    },
+  ]);
+}
+
+// ---------------------------------------------------------- fixed items
+
+export function listFixedItems(db: Db, userId: number): Promise<FixedItem[]> {
+  return db.listFixedItems(userId);
+}
+
+/** Inserts (no id) or updates (id) a fixed item; returns its id. Throws if the id is not this user's. */
+export function upsertFixedItem(db: Db, userId: number, item: FixedItemInput): Promise<number> {
+  return db.upsertFixedItem(userId, item);
+}
+
+// ---------------------------------------------------------------- goals
+
+export function listGoals(db: Db, userId: number): Promise<Goal[]> {
+  return db.listGoals(userId);
+}
+
+/** Inserts (no id) or updates (id) a goal; returns its id. Throws if the id is not this user's. */
+export function upsertGoal(db: Db, userId: number, goal: GoalInput): Promise<number> {
+  return db.upsertGoal(userId, goal);
+}
+
+// ------------------------------------------------------ merchant memory
+
+/** The category id the user last assigned to this normalized merchant, or null. */
+export function getMerchantMemory(db: Db, userId: number, merchantNorm: string): Promise<number | null> {
+  return db.getMerchantMemory(userId, merchantNorm);
+}
+
+/** All of the user's merchant memory as merchantNorm -> category key. */
+export function listMerchantMemoryKeys(db: Db, userId: number): Promise<Record<string, string>> {
+  return db.listMerchantMemoryKeys(userId);
+}
+
+export function setMerchantMemory(db: Db, userId: number, merchantNorm: string, categoryId: number): Promise<void> {
+  return db.setMerchantMemory(userId, merchantNorm, categoryId);
+}
+
+// ------------------------------------------------- findings and feedback
+
+export function getFindingStates(db: Db, userId: number): Promise<FindingStateRow[]> {
+  return db.getFindingStates(userId);
+}
+
+/** Sets (replaces) the state for a finding key. */
+export function setFindingState(db: Db, userId: number, s: FindingStateInput): Promise<void> {
+  return db.setFindingState(userId, s);
+}
+
+/** Not-helpful counts keyed by finding type. Types never voted on are absent. */
+export function getFeedback(db: Db, userId: number): Promise<Record<string, number>> {
+  return db.getFeedback(userId);
+}
+
+export function incrementFeedback(db: Db, userId: number, findingType: string): Promise<void> {
+  return db.incrementFeedback(userId, findingType);
+}
+
+// -------------------------------------------------------------- targets
+
+export function insertTarget(db: Db, userId: number, t: NewTarget): Promise<number> {
+  return db.insertTarget(userId, t);
+}
+
+export function listTargets(db: Db, userId: number): Promise<Target[]> {
+  return db.listTargets(userId);
+}
+
+export function countRows(db: Db, table: Parameters<Db["countRows"]>[0]): Promise<number> {
+  return db.countRows(table);
+}

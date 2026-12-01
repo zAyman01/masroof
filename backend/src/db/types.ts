@@ -1,0 +1,115 @@
+import type { Category, Nature, Piasters, Txn } from "../domain/types";
+
+export type Language = "ar" | "en";
+export type TxnSource = "voice" | "text" | "form" | "salary" | "seed";
+export type TargetKind = "weekly_allowance" | "category_cap" | "goal_boost" | "bill_review";
+export type FindingStatus = "accepted" | "dismissed" | "snoozed";
+
+export type User = {
+  id: number;
+  name: string;
+  language: Language;
+  salary: Piasters;
+  payDay: number;
+};
+export type NewUser = Omit<User, "id">;
+
+export type NewTxn = {
+  date: string;
+  amount: Piasters;
+  type: "income" | "expense";
+  categoryId: number;
+  merchantNorm: string;
+  note: string;
+  natureOverride?: Nature | null;
+  source: TxnSource;
+  evidencePath?: string | null;
+};
+
+export type FixedItem = { id: number; name: string; categoryId: number; expectedAmount: Piasters };
+export type FixedItemInput = Omit<FixedItem, "id"> & { id?: number };
+
+export type Goal = {
+  id: number;
+  name: string;
+  target: Piasters;
+  saved: Piasters;
+  deadline: string | null;
+  monthlyContribution: Piasters;
+};
+export type GoalInput = Omit<Goal, "id"> & { id?: number };
+
+export type Target = {
+  id: number;
+  findingKey: string;
+  kind: TargetKind;
+  categoryId: number | null;
+  amount: Piasters | null;
+  fromCycle: string;
+  createdOn: string | null;
+};
+export type NewTarget = Omit<Target, "id" | "categoryId" | "amount" | "createdOn"> & {
+  categoryId?: number | null;
+  amount?: Piasters | null;
+  createdOn?: string | null;
+};
+
+export type FindingStateRow = { findingKey: string; status: FindingStatus; untilCycle: string | null };
+export type FindingStateInput = { findingKey: string; status: FindingStatus; untilCycle?: string | null };
+
+/** A saved txn as the duplicate check needs it. `createdAtMs` has second precision. */
+export type RecentTxnRow = { amount: Piasters; categoryKey: string; createdAtMs: number };
+
+export type TableName =
+  | "users"
+  | "categories"
+  | "fixedItems"
+  | "transactions"
+  | "merchantMemory"
+  | "goals"
+  | "targets"
+  | "findingState"
+  | "findingFeedback";
+
+/**
+ * Storage seam used by every repository function. The memory implementation powers the
+ * deterministic offline tests; the Prisma implementation talks to PostgreSQL in the server.
+ * All reads/writes are async so the same domain code works against a remote database.
+ */
+export interface Db {
+  transaction<T>(fn: (tx: Db) => Promise<T> | T): Promise<T>;
+  seedCategories(): Promise<void>;
+  listCategories(): Promise<Category[]>;
+  categoryIdByKey(key: string): Promise<number | null>;
+
+  firstUserId(): Promise<number | null>;
+  createUser(u: NewUser): Promise<number>;
+  getUser(id: number): Promise<User | null>;
+  updateUser(id: number, u: NewUser): Promise<number>;
+  close(): Promise<void>;
+
+  txnExists(userId: number, id: number): Promise<boolean>;
+  listTxns(userId: number, from: string, to: string): Promise<Txn[]>;
+  listRecentTxns(userId: number, sinceMs: number): Promise<RecentTxnRow[]>;
+  insertTxns(userId: number, batchId: string, rows: NewTxn[]): Promise<number[]>;
+  softDeleteTxn(userId: number, id: number): Promise<void>;
+  restoreTxn(userId: number, id: number): Promise<void>;
+
+  listFixedItems(userId: number): Promise<FixedItem[]>;
+  upsertFixedItem(userId: number, item: FixedItemInput): Promise<number>;
+  listGoals(userId: number): Promise<Goal[]>;
+  upsertGoal(userId: number, goal: GoalInput): Promise<number>;
+
+  getMerchantMemory(userId: number, merchantNorm: string): Promise<number | null>;
+  listMerchantMemoryKeys(userId: number): Promise<Record<string, string>>;
+  setMerchantMemory(userId: number, merchantNorm: string, categoryId: number): Promise<void>;
+
+  getFindingStates(userId: number): Promise<FindingStateRow[]>;
+  setFindingState(userId: number, s: FindingStateInput): Promise<void>;
+  getFeedback(userId: number): Promise<Record<string, number>>;
+  incrementFeedback(userId: number, findingType: string): Promise<void>;
+  insertTarget(userId: number, t: NewTarget): Promise<number>;
+  listTargets(userId: number): Promise<Target[]>;
+
+  countRows(table: TableName): Promise<number>;
+}
