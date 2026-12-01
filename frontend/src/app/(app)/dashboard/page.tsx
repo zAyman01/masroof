@@ -4,6 +4,7 @@ import { PlusIcon } from "lucide-react";
 import { CategoryTotals } from "@/components/CategoryTotals";
 import { FixedVariableBar } from "@/components/FixedVariableBar";
 import { Ledger } from "@/components/Ledger";
+import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SafeToSpendCard } from "@/components/SafeToSpendCard";
 import type { CategoryTotal } from "@masroof/domain/aggregates";
 import type { SafeToSpend } from "@masroof/domain/formulas";
@@ -50,6 +51,7 @@ export default async function DashboardPage() {
         </Link>
       </header>
 
+      <InstallPrompt t={t} />
       <SafeToSpendCard s={sts} t={t} lang={lang} />
       <div className="grid gap-6 sm:grid-cols-2">
         <FixedVariableBar fixed={sts.fixed} variable={sts.variable} t={t} lang={lang} />

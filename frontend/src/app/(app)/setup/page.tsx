@@ -1,4 +1,5 @@
 import { backendFetch, BackendError } from "@/lib/backend";
+import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SetupForm, type SetupInitial } from "@/components/SetupForm";
 import { piastersToEgpText } from "@/lib/drafts";
 import { dict } from "@/lib/i18n";
@@ -34,5 +35,11 @@ export default async function SetupPage() {
     }
   }
 
-  return <SetupForm t={dict(lang)} lang={lang} initial={initial} fixedCategories={fixedCategories} />;
+  const t = dict(lang);
+  return (
+    <div className="space-y-6">
+      {profile && <InstallPrompt t={t} />}
+      <SetupForm t={t} lang={lang} initial={initial} fixedCategories={fixedCategories} />
+    </div>
+  );
 }

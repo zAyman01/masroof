@@ -16,6 +16,7 @@ const plexArabic = IBM_Plex_Sans_Arabic({
 export const metadata: Metadata = {
   title: "Masroof — مصروف",
   description: "مصروف: سجّل مصاريفك بصوتك واعرف تقدر تصرف كام النهارده.",
+  icons: { apple: "/icons/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {
