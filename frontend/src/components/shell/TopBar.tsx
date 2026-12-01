@@ -9,12 +9,12 @@ import { signOut } from "@/lib/sign-out";
 import { cn } from "@/lib/utils";
 
 const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
-const iconBtn = "inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground";
+const iconBtn = "inline-flex size-11 items-center justify-center rounded-md text-ink-2 hover:bg-paper hover:text-ink";
 
 /** Brand, theme, settings and sign out. Below `lg` only; the sidebar carries them on desktop. */
 export function TopBar({ t, hasProfile }: { t: Dict; hasProfile: boolean }) {
   return (
-    <header className="sticky top-0 z-20 border-b border-border/70 bg-card/95 backdrop-blur lg:hidden">
+    <header className="sticky top-0 z-20 border-b border-rule bg-paper-2/95 backdrop-blur lg:hidden">
       <div className="mx-auto flex h-14 w-full max-w-3xl items-center gap-1 px-4 sm:px-6">
         <Link href={hasProfile ? "/dashboard" : "/setup"} className={cn("me-auto rounded-lg", focusRing)}>
           <Logo />

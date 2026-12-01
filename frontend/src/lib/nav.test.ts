@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isActive, SIDEBAR_ITEMS, TAB_ITEMS } from "./nav";
+import { isActive, navDirection, SIDEBAR_ITEMS, TAB_ITEMS } from "./nav";
 
 describe("nav", () => {
   it("has exactly four tabs: home, ask (the only primary), insights, goals", () => {
@@ -16,5 +16,25 @@ describe("nav", () => {
     expect(isActive("/ledger/2", "/ledger")).toBe(true);
     expect(isActive("/dashboard", "/dashboard")).toBe(true);
     expect(isActive("/dashboardx", "/dashboard")).toBe(false);
+  });
+});
+
+describe("navDirection", () => {
+  it("turns forward to a later nav item and back to an earlier one", () => {
+    expect(navDirection("/dashboard", "/insights")).toBe("turn-forward");
+    expect(navDirection("/insights", "/dashboard")).toBe("turn-back");
+    expect(navDirection("/goals", "/setup")).toBe("turn-forward");
+  });
+  it("does not turn within the same item", () => {
+    expect(navDirection("/dashboard", "/dashboard")).toBeNull();
+    expect(navDirection("/ledger/2", "/ledger")).toBeNull();
+  });
+  it("ignores query strings and hashes when matching items", () => {
+    expect(navDirection("/ledger?x=1", "/dashboard")).toBe("turn-back");
+    expect(navDirection("/dashboard", "/ledger#top")).toBe("turn-forward");
+  });
+  it("does not turn when either path is not a nav item", () => {
+    expect(navDirection("/dashboard", "/login")).toBeNull();
+    expect(navDirection("/", "/dashboard")).toBeNull();
   });
 });

@@ -546,3 +546,68 @@
 ::view-transition-new(root) {
   z-index: 2;
 }
+
+/* ---------- Page turn between app routes (AppShell's keyed <ViewTransition>) ----------
+   RTL: the spine is on the right; turning forward swings the old page around it. LTR mirrors. */
+::view-transition-old(.turn-out) {
+  transform-origin: right center;
+  animation: turn-out 0.7s cubic-bezier(0.55, 0.06, 0.35, 1) both;
+}
+::view-transition-new(.turn-in) {
+  animation: turn-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+::view-transition-old(.turn-out-back) {
+  animation: turn-in 0.45s cubic-bezier(0.55, 0.06, 0.35, 1) reverse both;
+}
+::view-transition-new(.turn-in-back) {
+  transform-origin: right center;
+  animation: turn-out 0.7s cubic-bezier(0.22, 1, 0.36, 1) reverse both;
+}
+::view-transition-group(.turn-in),
+::view-transition-group(.turn-in-back) {
+  z-index: 1;
+}
+::view-transition-group(.turn-out) {
+  z-index: 2;
+}
+html[dir="ltr"]::view-transition-old(.turn-out),
+html[dir="ltr"]::view-transition-new(.turn-in-back) {
+  transform-origin: left center;
+  animation-name: turn-out-ltr;
+}
+html[dir="ltr"]::view-transition-new(.turn-in),
+html[dir="ltr"]::view-transition-old(.turn-out-back) {
+  animation-name: turn-in-ltr;
+}
+@keyframes turn-out {
+  to {
+    transform: perspective(1800px) rotateY(75deg);
+    opacity: 0;
+  }
+}
+@keyframes turn-out-ltr {
+  to {
+    transform: perspective(1800px) rotateY(-75deg);
+    opacity: 0;
+  }
+}
+@keyframes turn-in {
+  from {
+    transform: translateX(-2%) scale(0.985);
+    opacity: 0.3;
+  }
+}
+@keyframes turn-in-ltr {
+  from {
+    transform: translateX(2%) scale(0.985);
+    opacity: 0.3;
+  }
+}
+
+/* Toasts are small paper slips. */
+.paper-slip {
+  background-color: var(--paper) !important;
+  border: 1px solid var(--rule) !important;
+  border-top: 2px dashed var(--ink-2) !important;
+  box-shadow: var(--shadow-2) !important;
+}

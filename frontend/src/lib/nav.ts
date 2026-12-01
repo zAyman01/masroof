@@ -21,3 +21,20 @@ export const SIDEBAR_ITEMS: NavItem[] = [
 export function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
+
+export type TurnType = "turn-forward" | "turn-back";
+
+/**
+ * Which way the ledger's page turns when navigating between nav items: forward to a later item in
+ * sidebar order, back to an earlier one. Null (no turn) within one item or off the nav.
+ */
+export function navDirection(from: string, to: string): TurnType | null {
+  const index = (path: string) => {
+    const p = path.split(/[?#]/)[0];
+    return SIDEBAR_ITEMS.findIndex((i) => isActive(p, i.href));
+  };
+  const a = index(from);
+  const b = index(to);
+  if (a < 0 || b < 0 || a === b) return null;
+  return b > a ? "turn-forward" : "turn-back";
+}
