@@ -3,7 +3,9 @@ import { cycleFor } from "@masroof/domain/cycle";
 import { getDb, migrate, type Db } from "./client";
 import { getCategories } from "./categories";
 import {
+  countRows,
   createUser,
+  createUserForAuth,
   ensureSalary,
   getFeedback,
   getFindingStates,
@@ -25,6 +27,7 @@ import {
   upsertFixedItem,
   txnExists,
   updateUser,
+  userIdByAuthId,
   upsertGoal,
   type NewTxn,
 } from "./repo";
@@ -294,5 +297,35 @@ describe("parse context reads", () => {
     expect(recent[0].createdAtMs).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000);
     expect(recent[0].createdAtMs % 1000).toBe(0);
     expect(await listRecentTxns(db, u1, Date.now() + 60_000)).toEqual([]);
+  });
+});
+
+describe("auth identity", () => {
+  // Fresh db: the file-level beforeEach already creates two legacy users.
+  let adb: Db;
+  const mona = { name: "Mona", language: "ar" as const, salary: 1_000_000, payDay: 25 };
+  beforeEach(async () => {
+    adb = await getDb(":memory:");
+    await migrate(adb);
+  });
+
+  it("createUserForAuth creates once per authId", async () => {
+    const a = await createUserForAuth(adb, "auth-a", mona);
+    const again = await createUserForAuth(adb, "auth-a", { ...mona, name: "Other" });
+    expect(again).toBe(a);
+    expect(await countRows(adb, "users")).toBe(1);
+  });
+
+  it("parallel createUserForAuth leaves one row", async () => {
+    const ids = await Promise.all([createUserForAuth(adb, "auth-a", mona), createUserForAuth(adb, "auth-a", mona)]);
+    expect(ids[0]).toBe(ids[1]);
+    expect(await countRows(adb, "users")).toBe(1);
+  });
+
+  it("userIdByAuthId maps only its own authId", async () => {
+    const a = await createUserForAuth(adb, "auth-a", mona);
+    await createUser(adb, mona); // legacy row, no authId
+    expect(await userIdByAuthId(adb, "auth-a")).toBe(a);
+    expect(await userIdByAuthId(adb, "auth-b")).toBeNull();
   });
 });

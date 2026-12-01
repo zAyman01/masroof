@@ -31,6 +31,7 @@ import type {
 
 type Client = PrismaClient | Prisma.TransactionClient;
 const nowSec = () => Math.floor(Date.now() / 1000);
+const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 
 /** PostgreSQL implementation of the repository seam, backed by generated Prisma Client. */
 export class PrismaDb implements Db {
@@ -87,6 +88,29 @@ export class PrismaDb implements Db {
       select: { id: true },
     });
     return row.id;
+  }
+
+  async userIdByAuthId(authId: string): Promise<number | null> {
+    const row = await this.client.user.findUnique({ where: { authId }, select: { id: true } });
+    return row?.id ?? null;
+  }
+
+  async createUserForAuth(authId: string, u: NewUser): Promise<number> {
+    try {
+      const row = await this.client.user.upsert({
+        where: { authId },
+        create: { ...u, language: u.language as Language, authId, createdAt: nowSec() },
+        update: {},
+        select: { id: true },
+      });
+      return row.id;
+    } catch (e) {
+      // A concurrent upsert won the insert race; return the row it created.
+      if (!isUniqueViolation(e)) throw e;
+      const row = await this.client.user.findUnique({ where: { authId }, select: { id: true } });
+      if (!row) throw e;
+      return row.id;
+    }
   }
 
   async getUser(id: number): Promise<User | null> {

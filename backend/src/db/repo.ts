@@ -44,6 +44,15 @@ export async function createUser(db: Db, u: NewUser): Promise<number> {
   return db.createUser(u);
 }
 
+export function userIdByAuthId(db: Db, authId: string): Promise<number | null> {
+  return db.userIdByAuthId(authId);
+}
+
+/** Idempotent per auth id: a second (or concurrent) call returns the first call's user. */
+export function createUserForAuth(db: Db, authId: string, u: NewUser): Promise<number> {
+  return db.createUserForAuth(authId, u);
+}
+
 export async function getUser(db: Db, userId: number): Promise<User> {
   const row = await db.getUser(userId);
   if (!row) throw new Error(`User not found: ${userId}`);

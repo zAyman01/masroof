@@ -17,7 +17,7 @@ import type {
   User,
 } from "./types";
 
-type UserRow = User & { createdAt: number };
+type UserRow = User & { createdAt: number; authId: string | null };
 type TxnRow = NewTxn & {
   userId: number;
   id: number;
@@ -93,7 +93,20 @@ export class MemoryDb implements Db {
 
   async createUser(u: NewUser): Promise<number> {
     const id = nextId(this.data.users);
-    this.data.users.push({ ...u, id, createdAt: nowSec() });
+    this.data.users.push({ ...u, id, createdAt: nowSec(), authId: null });
+    return id;
+  }
+
+  async userIdByAuthId(authId: string): Promise<number | null> {
+    return this.data.users.find((u) => u.authId === authId)?.id ?? null;
+  }
+
+  async createUserForAuth(authId: string, u: NewUser): Promise<number> {
+    // No await between the check and the push, so concurrent calls cannot both insert.
+    const existing = this.data.users.find((x) => x.authId === authId);
+    if (existing) return existing.id;
+    const id = nextId(this.data.users);
+    this.data.users.push({ ...u, id, createdAt: nowSec(), authId });
     return id;
   }
 
