@@ -3,7 +3,7 @@
 import { useInView, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { formatMoney } from "@masroof/domain/money";
-import type { Lang } from "@/lib/i18n";
+import { localDigits, type Lang } from "@/lib/i18n";
 import { countAt } from "@/lib/motion";
 
 /**
@@ -48,4 +48,9 @@ export function CountUp({
 /** `CountUp` for a money value, formatted with `formatMoney` (usable from server components). */
 export function MoneyCountUp({ value, lang, className }: { value: number; lang: Lang; className?: string }) {
   return <CountUp value={value} format={(v) => formatMoney(v, lang)} className={className} />;
+}
+
+/** `CountUp` for a plain count, in the language's digits (usable from server components). */
+export function NumberCountUp({ value, lang, className }: { value: number; lang: Lang; className?: string }) {
+  return <CountUp value={value} format={(v) => localDigits(v, lang)} className={className} />;
 }

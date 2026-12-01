@@ -476,6 +476,7 @@
 }
 .nb-caption {
   font: 400 1.5rem var(--font-hand);
+  font-family: var(--font-hand);
   color: var(--ink-2);
 }
 .nb-dot {
@@ -613,4 +614,52 @@ html[dir="ltr"]::view-transition-old(.turn-out-back) {
   border: 1px solid var(--rule) !important;
   border-top: 2px dashed var(--ink-2) !important;
   box-shadow: var(--shadow-2) !important;
+}
+
+/* Ruqaa has no Latin glyphs: English "handwriting" is Amiri italic. */
+html[lang="en"] .font-hand,
+html[lang="en"] .nb-caption {
+  font-family: var(--font-amiri), serif;
+  font-style: italic;
+}
+
+/* Landing scroll reveals: progressive enhancement, static where scroll timelines are unsupported. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .feature-sheet {
+      animation: sheet-settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+    .scroll-rise {
+      animation: scroll-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+    .last-watermark {
+      animation: watermark-slide linear both;
+      animation-timeline: view();
+    }
+  }
+}
+@keyframes sheet-settle {
+  from {
+    opacity: 0.4;
+    translate: 0 60px;
+    scale: 0.97;
+  }
+}
+@keyframes scroll-rise {
+  from {
+    opacity: 0;
+    translate: 0 24px;
+  }
+}
+@keyframes watermark-slide {
+  from {
+    translate: 12% 0;
+  }
+  to {
+    translate: -4% 0;
+  }
 }
