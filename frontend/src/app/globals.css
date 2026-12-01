@@ -536,3 +536,13 @@
     transform: translateY(0);
   }
 }
+
+/* ---------- Theme switch: the new theme spreads as a circle (ThemeToggle animates the clip) ---------- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 2;
+}

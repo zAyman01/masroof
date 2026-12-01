@@ -1,8 +1,9 @@
 "use client";
 
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore, type MouseEvent } from "react";
 import type { Dict } from "@/lib/i18n";
+import { canAnimateTheme, circleReveal } from "@/lib/reveal";
 import { resolveTheme, THEME_KEY, type Theme } from "@/lib/theme";
 
 const ORDER: Theme[] = ["system", "light", "dark"];
@@ -26,19 +27,46 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
-/** Cycles system, light, dark. Persists the choice and flips the `dark` class at once. */
+/**
+ * Cycles system, light, dark and persists the choice. Where View Transitions exist (and motion is
+ * allowed) the new theme spreads as a circle from the button; otherwise it flips at once. A click
+ * during a running reveal finishes that one instantly and flips without animating.
+ */
 export function ThemeToggle({ t }: { t: Dict }) {
   // Server and hydration render "system"; the stored choice applies right after, with no mismatch.
   const theme = useSyncExternalStore(subscribe, stored, () => "system" as Theme);
-  const next = () => {
+  const running = useRef<ViewTransition | null>(null);
+  const next = (e: MouseEvent<HTMLButtonElement>) => {
     const n = ORDER[(ORDER.indexOf(theme) + 1) % ORDER.length];
-    try {
-      if (n === "system") localStorage.removeItem(THEME_KEY);
-      else localStorage.setItem(THEME_KEY, n);
-    } catch {}
-    listeners.forEach((l) => l());
-    const dark = resolveTheme(n === "system" ? null : n, window.matchMedia("(prefers-color-scheme: dark)").matches) === "dark";
-    document.documentElement.classList.toggle("dark", dark);
+    const apply = () => {
+      try {
+        if (n === "system") localStorage.removeItem(THEME_KEY);
+        else localStorage.setItem(THEME_KEY, n);
+      } catch {}
+      listeners.forEach((l) => l());
+      const dark = resolveTheme(n === "system" ? null : n, window.matchMedia("(prefers-color-scheme: dark)").matches) === "dark";
+      document.documentElement.classList.toggle("dark", dark);
+    };
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!canAnimateTheme(document, reduced, running.current !== null)) {
+      running.current?.skipTransition();
+      apply();
+      return;
+    }
+    const { cx, cy, r } = circleReveal(e.currentTarget.getBoundingClientRect(), window.innerWidth, window.innerHeight);
+    const vt = document.startViewTransition(apply);
+    running.current = vt;
+    vt.ready
+      .then(() =>
+        document.documentElement.animate(
+          { clipPath: [`circle(0px at ${cx}px ${cy}px)`, `circle(${r}px at ${cx}px ${cy}px)`] },
+          { duration: 700, easing: "cubic-bezier(.65,0,.35,1)", pseudoElement: "::view-transition-new(root)" },
+        ),
+      )
+      .catch(() => {});
+    vt.finished.finally(() => {
+      if (running.current === vt) running.current = null;
+    });
   };
   const Icon = theme === "light" ? SunIcon : theme === "dark" ? MoonIcon : MonitorIcon;
   const label = theme === "light" ? t.themeLight : theme === "dark" ? t.themeDark : t.themeSystem;
