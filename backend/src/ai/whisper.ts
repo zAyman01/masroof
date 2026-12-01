@@ -1,5 +1,5 @@
-const DEFAULT_WHISPER_BASE_URL = "https://api.openai.com/v1";
-const DEFAULT_WHISPER_MODEL = "whisper-1";
+const DEFAULT_WHISPER_BASE_URL = "https://api.groq.com/openai/v1";
+const DEFAULT_WHISPER_MODEL = "whisper-large-v3-turbo";
 
 export class MissingWhisperKeyError extends Error {
   constructor() {

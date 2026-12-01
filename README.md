@@ -81,10 +81,10 @@ OPENROUTER_API_KEY=your_openrouter_key
 OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 OPENROUTER_THINKING_MODEL=deepseek/deepseek-r1
 
-# Whisper speech-to-text (OpenAI-compatible /audio/transcriptions)
-WHISPER_API_KEY=your_whisper_or_openai_key
-WHISPER_BASE_URL=https://api.openai.com/v1
-WHISPER_MODEL=whisper-1
+# Whisper speech-to-text via Groq (OpenAI-compatible /audio/transcriptions)
+WHISPER_API_KEY=your_groq_api_key
+WHISPER_BASE_URL=https://api.groq.com/openai/v1
+WHISPER_MODEL=whisper-large-v3-turbo
 
 # Demo only: failed /api/parse calls return cached demo drafts. Never in production builds.
 # DEMO_PARSE_FALLBACK=1
