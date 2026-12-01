@@ -1,6 +1,6 @@
 # Platform Roadmap: Multi-user, Telegram, Push, Stronger Agent
 
-Status: proposal, 2026-12-01. Builds on the backend split (PR #1).
+Status: decisions settled 2026-12-01 (see bottom). Builds on the backend split (PR #1).
 
 ## Where we are
 
@@ -20,7 +20,7 @@ Each phase is shippable on its own. Do them in order: every later phase depends 
 
 ### Phase 1: Identity and multi-user (blocker for everything else)
 
-- Add auth. Options: Supabase Auth (we already use Supabase Postgres) or our own JWT. Decide as a team.
+- Add auth with Supabase Auth (decided).
 - Replace `currentUserId(db)` with a Hono middleware that reads the verified user from the request and puts `userId` on the context. Routes stop calling `currentUserId`.
 - Add a `ChannelLink` table: `userId`, `channel` (`telegram` | `webpush` | `expo`), `address` (Telegram `chat_id`, push subscription JSON, or Expo token), `createdAt`, unique on `(channel, address)`.
 - Restrict CORS to the frontend origin(s).
@@ -44,7 +44,7 @@ Done when: two accounts can use the app at once and never see each other's data,
 ### Phase 4: Scheduler and notifications
 
 - Jobs: daily safe-to-spend nudge, payday check-in, and "new finding" alerts after detectors run.
-- Run them from a Postgres-backed queue (pg-boss) or the hosting platform's cron calling a protected endpoint. Either way the job logic lives in `backend/src/jobs/`.
+- Run them with `pg-boss` (decided) in the backend process on Railway. The job logic lives in `backend/src/jobs/`.
 - `services/notify.ts`: `notify(userId, message)` sends to every linked channel of the user.
   - Telegram: `sendMessage` to the linked `chat_id`.
   - PWA: Web Push with VAPID keys (`web-push` package). On iOS, Web Push works only when the PWA is installed to the home screen (iOS 16.4+).
@@ -59,17 +59,20 @@ Done when: two accounts can use the app at once and never see each other's data,
 
 ### Phase 6: Stronger agent
 
-- Settle on one model layer (team decision):
-  - Option A, recommended: keep our own `AgentModel` interface (`backend/src/ai/gemini.ts`), drop LangChain. Add OpenRouter as a second `AgentModel` implementation only if we need a fallback model.
-  - Option B: move both parser and chat fully onto LangChain. It must still keep Gemini's thought signatures across tool turns, which is why chat bypasses LangChain today.
+- Model layer (decided: keep LangChain, see Decisions):
+  - Keep `AgentModel` as the seam and keep LangChain: the parser uses LangChain `ChatGoogle` structured output, chat keeps `@google/genai` for Gemini thought signatures. OpenRouter (`backend/src/ai/openrouter.ts`, already LangChain `ChatOpenAI`) can back a second `AgentModel` if needed.
+  - Moving chat onto LangChain too is allowed later, once Gemini thought signatures survive tool turns through `@langchain/google`; prove it with the agent eval suite first.
 - Memory: per-user facts the user confirmed ("rent is paid on the 3rd"), stored in a table and loaded into the system prompt.
 - Proactive: phase 4 jobs call the agent to explain new findings in the user's language, using the same grounding and placeholders.
 - Write actions through drafts: edit/delete records, create goals, accept targets. All go through the confirm step, never direct writes.
 - Grow the eval suite (`backend/tests/eval`) with each new tool before shipping it.
 
-## Open decisions
+## Decisions (settled 2026-12-01)
 
-1. Auth provider (Supabase Auth or own JWT).
-2. Agent model layer (Option A or B above).
-3. Hosting for the backend and where scheduled jobs run.
-4. PWA only, or PWA plus a native app.
+1. **Auth: Supabase Auth.** Same Supabase project as the database. Sign-in by email one-time code. The backend verifies Supabase JWTs against the project's JWKS and only ever reads `Authorization: Bearer`. The Next.js `proxy.ts` and `backendFetch` attach the token for web requests. Phase 1 design: `docs/superpowers/specs/2026-12-01-phase1-multi-user-design.md`.
+2. **Agent model layer: keep LangChain.** LangChain stays (`langchain`, `@langchain/core`, `@langchain/google`, `@langchain/openai`). Current split stays: parser on LangChain `ChatGoogle` structured output, chat on `@google/genai` behind our `AgentModel` interface. New providers (for example OpenRouter) come in through LangChain models wrapped as `AgentModel`. Moving chat to LangChain waits until thought signatures are proven to survive.
+3. **Hosting: Railway (backend) + Vercel (frontend) + `pg-boss` (scheduled jobs in our Supabase Postgres).** Start on free tiers. Limits to watch:
+   - Railway has no permanent free tier: trial credit, then a small monthly credit on the free plan; heavier use needs Hobby (about $5/month).
+   - A free Supabase project pauses after about a week without activity, which also stops `pg-boss` jobs.
+   - Vercel Hobby is free for non-commercial use only.
+4. **Clients: PWA first.** Native app (Expo) only if PWA push proves insufficient. `channel_links` accepts an `expo` channel from day one, so adding it later needs no data migration.
