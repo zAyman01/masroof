@@ -1,4 +1,6 @@
 import { FunctionCallingConfigMode, GoogleGenAI, type Content } from "@google/genai";
+import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { ChatGoogle } from "@langchain/google";
 
 /** One part of the user turn: text, or base64 inline media. */
 export type ModelPart = { text: string } | { inlineData: { data: string; mimeType: string } };
@@ -59,32 +61,44 @@ export class MissingApiKeyError extends Error {
 
 const DEFAULT_MODEL = "gemini-3.5-flash";
 
+function toLangChainContent(parts: ModelPart[]) {
+  return parts.map((p) =>
+    "text" in p
+      ? { type: "text" as const, text: p.text }
+      : {
+          type: "file" as const,
+          mimeType: p.inlineData.mimeType,
+          data: p.inlineData.data,
+        },
+  );
+}
+
 /**
- * A Gemini-backed `ModelClient`, configured from `GEMINI_API_KEY` and `GEMINI_MODEL`
- * (default `gemini-3.5-flash`). Throws `MissingApiKeyError` when the key is empty.
- * `generateJson` replies are JSON (`responseMimeType: application/json`) constrained by the request's
- * schema. `chat` uses function calling; the model's parts come back verbatim so thought signatures
- * survive the next turn.
+ * Gemini-backed agent model.
+ *
+ * - `generateJson` uses LangChain `ChatGoogle` structured output (JSON schema), satisfying the
+ *   backend LangChain integration while keeping parser behavior deterministic.
+ * - `chat` uses the @google/genai SDK to preserve raw model parts verbatim, including
+ *   `thoughtSignature`, which Gemini tool-calling turns require.
  */
 export function getModel(env: NodeJS.ProcessEnv = process.env): AgentModel {
   const apiKey = env.GEMINI_API_KEY?.trim();
   if (!apiKey) throw new MissingApiKeyError();
   const model = env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
   const ai = new GoogleGenAI({ apiKey });
+  const lc = new ChatGoogle({ model, apiKey, temperature: 0 });
+
   return {
     async generateJson(req) {
-      const res = await ai.models.generateContent({
-        model,
-        contents: [{ role: "user", parts: req.parts }],
-        config: {
-          systemInstruction: req.systemInstruction,
-          responseMimeType: "application/json",
-          responseJsonSchema: req.responseJsonSchema,
-          temperature: 0,
-        },
-      });
-      return res.text ?? "";
+      const structured = lc.withStructuredOutput(
+        req.responseJsonSchema as Record<string, unknown>,
+        { method: "jsonSchema", name: "masroof_parse" },
+      );
+      const msg = new HumanMessage({ content: toLangChainContent(req.parts) as any });
+      const result = await structured.invoke([new SystemMessage(req.systemInstruction), msg]);
+      return typeof result === "string" ? result : JSON.stringify(result);
     },
+
     async chat(req) {
       const res = await ai.models.generateContent({
         model,
