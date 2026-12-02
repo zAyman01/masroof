@@ -6,11 +6,11 @@ The seed is generated relative to today, so most amounts are the same on any day
 
 ## Before you start
 
-1. `pnpm db:seed`. This wipes the database and loads Karim.
-2. `pnpm dev`, then open `http://localhost:3000`. It redirects to `/dashboard`.
+1. `pnpm --filter masroof-backend db:seed <your-auth-user-uuid>`. Sign in once at `/login` first and stop at `/setup`; see the README for the details. The seed refuses a login that already has a profile.
+2. Start both apps (`pnpm --filter masroof-backend dev` and `pnpm --filter masroof-frontend dev`), then open `http://localhost:3000` and sign in with the emailed 6-digit code. It lands on `/dashboard`.
 3. Allow the microphone for `localhost` in the browser once, before going on stage.
-4. Open the tabs in this order: `/add`, `/dashboard`, `/chat`, `/insights`, `/goals`.
-5. If Gemini or the network is shaky, read [Fallbacks](#fallbacks) first and decide on `DEMO_PARSE_FALLBACK=1` **before** you start `pnpm dev`.
+4. Open the tabs in this order: `/ask`, `/dashboard`, `/insights`, `/goals`. Chat and Add are now one Ask screen; `/add` and `/chat` redirect to `/ask`, so the Text, Form and Chat steps below happen there.
+5. If Gemini or the network is shaky, read [Fallbacks](#fallbacks) first and decide on `DEMO_PARSE_FALLBACK=1` **before** you start the backend.
 
 ## Timeline
 
@@ -126,7 +126,7 @@ Read the numbers from the README's [Measured metrics](../README.md#measured-metr
 
 Pick one before the demo:
 
-1. **Cached demo parse (`DEMO_PARSE_FALLBACK=1`).** Add `DEMO_PARSE_FALLBACK=1` to `.env` and restart `pnpm dev`.
+1. **Cached demo parse (`DEMO_PARSE_FALLBACK=1`).** Add `DEMO_PARSE_FALLBACK=1` to `backend/.env` and restart the backend.
    - What it does: when the Gemini call in `/api/parse` fails (quota, network, model error), the route returns the cached parse of the demo sentence. That is 250 transport and fuel plus 120 groceries, dated today, run through the normal post-processing.
    - Where it shows: the response carries `demoFallback: true`, and the server logs `serving DEMO_PARSE_FALLBACK drafts`. The confirm card looks the same as a live parse.
    - It never runs in a production build. It does not cover a missing API key (503) or a malformed model reply (422).
@@ -146,4 +146,4 @@ Play the backup video.
 - [ ] After the Gemini quota resets, run `pnpm eval:voice` and `pnpm eval --verbose`, then put the real numbers in the README metrics table and on the metrics slide.
 - [ ] On the demo laptop: re-seed that morning, re-read the **(date)** values above, and check mic permission and that a live voice parse works (webm/opus acceptance).
 - [ ] Re-read the weekly-allowance progress (step 5) on the demo-morning seed.
-- [ ] Decide whether to run with `DEMO_PARSE_FALLBACK=1`, and remove it from `.env` afterwards.
+- [ ] Decide whether to run with `DEMO_PARSE_FALLBACK=1`, and remove it from `backend/.env` afterwards.

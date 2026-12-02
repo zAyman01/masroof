@@ -1,5 +1,7 @@
 # Masroof MVP Implementation Plan
 
+> **Current state (2026-12-01):** this is the original 3-day build plan, kept for history. The app has since moved to a `frontend/` + `backend/` monorepo (Hono API, Prisma + Postgres/Supabase), added Supabase Auth with per-user data, and merged Chat and Add into one Ask screen. Where it says SQLite, Drizzle, `src/db/`, `DATABASE_PATH`, or "no login", the code wins. For setup and env vars see the [README](../README.md) and `backend/.env.example`; for what is next see [ROADMAP-platform.md](ROADMAP-platform.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship the 5 MUST stories from [PRD.md](PRD.md) as one demo-ready Next.js app in 3 days.
@@ -50,7 +52,7 @@ Routes are thin. Every number the user sees comes from `domain/` functions.
 - Agent text may contain **no digits** (`0-9`, `٠-٩`) outside `{{tN.path}}` placeholders.
 - Audio is never written to disk. Uploads are capped at 5 MB and 60 s.
 - Thresholds live in `src/domain/config.ts`, with the values from SPEC §9.
-- Env vars: `GEMINI_API_KEY`, `GEMINI_MODEL`, `DATABASE_PATH`. Never commit `.env.local`.
+- Env vars: originally `GEMINI_API_KEY`, `GEMINI_MODEL`, `DATABASE_PATH` (now see `backend/.env.example`). Never commit `.env` or `.env.local`.
 
 ## Review Focus
 
