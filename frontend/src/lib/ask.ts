@@ -14,5 +14,3 @@ export function nextSaveState(s: SaveCardState, ev: SaveCardEvent): SaveCardStat
       return s;
   }
 }
-
-export const EXAMPLE_PROMPT_KEYS = ["askExample1", "askExample2", "askExample3"] as const;

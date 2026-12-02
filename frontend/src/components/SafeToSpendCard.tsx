@@ -4,12 +4,11 @@ import { MoneyCountUp } from "@/components/motion/CountUp";
 import { Pen } from "@/components/motion/Pen";
 import { Stamp } from "@/components/motion/Stamp";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
-import { fill } from "@/lib/insights";
 import { safeState } from "@/lib/ledger-page";
 import { cn } from "@/lib/utils";
 
 /**
- * Today's safe-to-spend figure, written large in green ink and circled in red pen, with the sum it
+ * Today's safe-to-spend figure, written large in green ink and ringed in red ballpoint, with the sum it
  * came from underneath: income − fixed − goal − variable = available, ÷ days remaining.
  * At zero the figure is plain (no circle); overspent, it turns stamp-coloured under a "تجاوزت" stamp.
  */
@@ -31,13 +30,13 @@ export function SafeToSpendCard({ s, t, lang }: { s: SafeToSpend; t: Dict; lang:
           value={s.safePerDay}
           lang={lang}
           className={cn(
-            "font-display text-[clamp(3.5rem,11vw,7.5rem)] leading-none font-bold tabular-nums",
+            "font-display text-[clamp(3.5rem,11vw,7.5rem)] leading-none font-bold whitespace-nowrap tabular-nums",
             state === "over" ? "text-stamp" : "text-green",
           )}
         />
         {state === "ok" && (
-          <svg aria-hidden viewBox="0 0 300 120" preserveAspectRatio="none" className="pointer-events-none absolute -inset-x-[8%] -top-[18%] h-[140%] w-[116%] overflow-visible text-margin">
-            <Pen d="M150 8 C240 4 296 30 292 62 C288 98 220 114 146 112 C70 110 8 96 8 60 C8 26 70 10 168 12" delay={0.9} duration={1} vectorEffect="non-scaling-stroke" />
+          <svg aria-hidden viewBox="0 0 300 120" preserveAspectRatio="none" className="ballpoint pointer-events-none absolute -start-[6%] -top-[6%] h-[118%] w-[112%] max-w-none overflow-visible text-margin">
+            <Pen d="M150 8 C240 4 296 30 292 62 C288 98 220 114 146 112 C70 110 8 96 8 60 C8 26 70 10 168 12" delay={0.9} duration={1} strokeWidth={2.6} />
           </svg>
         )}
         {state === "over" && (
@@ -49,14 +48,6 @@ export function SafeToSpendCard({ s, t, lang }: { s: SafeToSpend; t: Dict; lang:
       <p className="text-ink-2">
         {t.perDayFor} <span className="num">{localDigits(s.daysRemaining, lang)}</span> {t.days}
       </p>
-      {state === "ok" && (
-        <p aria-hidden className="absolute end-0 top-6 hidden rotate-6 text-center font-hand text-2xl leading-tight text-amber sm:block">
-          {fill(t.daysLeftNote, { n: localDigits(s.daysRemaining, lang) })}
-          <svg viewBox="0 0 70 40" className="mx-auto mt-1 block h-10 w-[70px] overflow-visible rtl:-scale-x-100">
-            <Pen d="M60 4 C50 22 34 30 10 32 M20 24 L10 32 L22 38" delay={1.7} duration={0.6} />
-          </svg>
-        </p>
-      )}
       {state === "over" && (
         <p className="mt-2 font-medium text-stamp">
           {t.overspentReason} <span className="num">{formatMoney(-s.available, lang)}</span>

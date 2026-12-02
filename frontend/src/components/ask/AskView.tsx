@@ -8,6 +8,8 @@ import { Composer } from "@/components/ask/Composer";
 import { ExamplePrompts } from "@/components/ask/ExamplePrompts";
 import { ManualEntrySheet } from "@/components/ask/ManualEntrySheet";
 import { SaveCard } from "@/components/ask/SaveCard";
+import { useVoice } from "@/components/ask/useVoice";
+import { VoiceHero } from "@/components/ask/VoiceHero";
 import { EvidenceChips } from "@/components/EvidenceChips";
 import { NotebookLoader } from "@/components/NotebookLoader";
 import { Button } from "@/components/ui/button";
@@ -139,16 +141,33 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
     setManual(false);
   }
 
+  const voice = useVoice({ t, onAudio, onTranscript: (x) => void parse({ text: x }) });
   const lastId = messages.at(-1)?.id;
+  const empty = messages.length === 0;
 
   return (
     <div className="flex flex-col gap-5">
-      <header className="space-y-2">
-        <h1 className="font-display text-[clamp(1.875rem,4.8vw,2.75rem)] leading-tight font-bold">{t.askTitle}</h1>
-        <p className="max-w-prose text-ink-2">{t.askIntro}</p>
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div className="space-y-2">
+          <h1 className="font-display text-[clamp(1.875rem,4.8vw,2.75rem)] leading-tight font-bold">{t.askTitle}</h1>
+          <p className="max-w-prose text-ink-2">{t.askIntro}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setManual(true)}
+          className="inline-flex h-11 items-center gap-1.5 rounded-full border border-rule px-4 text-sm font-bold text-green outline-none transition-colors hover:border-green/50 hover:bg-green-soft focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <PencilLineIcon className="size-4" aria-hidden />
+          {t.askManual}
+        </button>
       </header>
 
-      {messages.length === 0 && <ExamplePrompts t={t} onPick={send} />}
+      {empty && (
+        <div className="grid gap-6">
+          <VoiceHero t={t} lang={lang} voice={voice} pending={pending} />
+          <ExamplePrompts t={t} onPick={send} />
+        </div>
+      )}
 
       <ol aria-live="polite" aria-relevant="additions" className="ruled pad-margin -mx-[var(--margin-x)] flex flex-col gap-5 py-2 empty:hidden">
         {messages.map((m) =>
@@ -157,7 +176,10 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
               <p className="sr-only">{t.chatYou}:</p>
               <p
                 dir="auto"
-                className={cn("max-w-[85%] whitespace-pre-wrap text-blue", isHandwritten(m.text) ? "font-hand text-[1.625rem] leading-snug" : "leading-relaxed")}
+                className={cn(
+                  "max-w-[85%] rounded-2xl rounded-ee-sm bg-green-soft px-4 py-2 whitespace-pre-wrap text-blue",
+                  isHandwritten(m.text) ? "font-hand text-[1.375rem] leading-snug" : "leading-relaxed",
+                )}
               >
                 {m.text}
               </p>
@@ -194,16 +216,7 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
       </div>
       <div ref={endRef} />
 
-      <button
-        type="button"
-        onClick={() => setManual(true)}
-        className="inline-flex h-11 items-center gap-1.5 self-start rounded-md px-1 text-sm font-bold text-green underline decoration-green/40 underline-offset-[6px] outline-none hover:decoration-green focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
-        <PencilLineIcon className="size-4" aria-hidden />
-        {t.askManual}
-      </button>
-
-      <Composer t={t} lang={lang} pending={pending} onSend={send} onAudio={onAudio} onTranscript={(x) => void parse({ text: x })} />
+      <Composer t={t} lang={lang} pending={pending} voice={voice} onSend={send} />
       <ManualEntrySheet t={t} lang={lang} categories={categories} today={today} open={manual} onClose={() => setManual(false)} onDraft={onDraft} />
     </div>
   );

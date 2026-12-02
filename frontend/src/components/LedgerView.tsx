@@ -50,7 +50,7 @@ export function LedgerView({ rows, t, lang, title }: { rows: LedgerRow[]; t: Dic
             value={f.query}
             placeholder={t.filterSearch}
             onChange={(e) => setF({ ...f, query: e.target.value })}
-            className="h-11 w-full border-0 border-b-[1.5px] border-ink-2/60 bg-transparent ps-7 pe-3 outline-none placeholder:text-pencil focus-visible:border-green focus-visible:ring-0"
+            className="field ps-7"
           />
         </div>
         <Chips

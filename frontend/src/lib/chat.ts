@@ -30,7 +30,7 @@ export function buildHistory(messages: ChatMessage[]): HistoryMessage[] {
   return out;
 }
 
-/** Longest user message still written by hand (Ruqaa) in the thread; longer ones are typed. */
+/** Longest user message still written by hand (the handwriting face) in the thread; longer ones are typed. */
 export const HAND_MAX = 80;
 
 /** Short, single-line user messages read as handwriting; anything longer stays in the body face. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXAMPLE_PROMPT_KEYS, nextSaveState } from "./ask";
+import { nextSaveState } from "./ask";
 
 describe("nextSaveState", () => {
   it("tap opens a save", () => expect(nextSaveState("open", "tap")).toBe("saving"));
@@ -20,6 +20,3 @@ describe("nextSaveState", () => {
   });
 });
 
-describe("EXAMPLE_PROMPT_KEYS", () => {
-  it("has three keys", () => expect(EXAMPLE_PROMPT_KEYS).toEqual(["askExample1", "askExample2", "askExample3"]));
-});

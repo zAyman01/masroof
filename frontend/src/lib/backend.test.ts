@@ -58,4 +58,16 @@ describe("backendFetch", () => {
     expect(err).toBeInstanceOf(BackendError);
     expect(err.status).toBe(409);
   });
+
+  it("turns a network failure (backend down) into a 503 BackendError", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+    const err = (await backendFetch("/api/dashboard", undefined, async () => "t1").catch((e: unknown) => e)) as BackendError;
+    expect(err).toBeInstanceOf(BackendError);
+    expect(err.status).toBe(503);
+  });
 });

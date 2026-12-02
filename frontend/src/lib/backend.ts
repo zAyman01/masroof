@@ -23,19 +23,26 @@ export async function defaultGetToken(): Promise<string | null> {
 
 /**
  * Server-side call to the backend with the session's Bearer token.
- * 401 (session the backend rejects) signs out and lands on /login; other errors throw `BackendError`.
+ * 401 (session the backend rejects) signs out and lands on /login; other errors, including the
+ * backend being unreachable (503), throw `BackendError`.
  */
 export async function backendFetch<T>(path: string, init?: RequestInit, getToken: GetToken = defaultGetToken): Promise<T> {
   const token = await getToken();
-  const res = await fetch(`${BACKEND_ORIGIN}${path}`, {
-    ...init,
-    cache: "no-store",
-    headers: {
-      "content-type": "application/json",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BACKEND_ORIGIN}${path}`, {
+      ...init,
+      cache: "no-store",
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    // Network failure (backend not running, connection refused): a typed 503, not a bare "fetch failed".
+    throw new BackendError(503, "backend unreachable");
+  }
   // Signs out first: the proxy would bounce a still-valid Supabase session from /login back to /.
   if (res.status === 401) redirect("/auth/signout");
   if (!res.ok) {

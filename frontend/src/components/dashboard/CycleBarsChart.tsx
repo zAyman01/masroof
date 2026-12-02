@@ -8,7 +8,6 @@ import { TipBox } from "@/components/charts/TipBox";
 import { formatMoney } from "@masroof/domain/money";
 import type { CyclePoint } from "@masroof/domain/series";
 import { cycleBars, type CycleBar } from "@/lib/chart-data";
-import { compactMoney } from "@/lib/chart-format";
 import type { Dict, Lang } from "@/lib/i18n";
 import { fill } from "@/lib/insights";
 
@@ -48,10 +47,12 @@ export function CycleBarsChart({ history, t, lang }: { history: CyclePoint[]; t:
               <line x1="0" y1="0" x2="0" y2="6" stroke="var(--color-fixed)" strokeWidth="2" />
             </pattern>
           </defs>
-          <CartesianGrid vertical={false} stroke="var(--rule)" />
-          <XAxis dataKey="label" reversed={rtl} tickLine={false} axisLine={false} />
-          <YAxis orientation={rtl ? "right" : "left"} width={52} tickLine={false} axisLine={false} tickFormatter={(v: number) => compactMoney(v, lang)} />
+          <CartesianGrid vertical={false} stroke="var(--rule)" strokeDasharray="2 4" />
+          <XAxis dataKey="label" reversed={rtl} tickLine={false} axisLine={{ stroke: "var(--ink-2)", strokeOpacity: 0.4 }} tickMargin={8} />
+          {/* No value axis: the cell is narrow, and the tooltip and the table carry the amounts. */}
+          <YAxis hide />
           <ChartTooltip
+            cursor={{ fill: "var(--paper-2)", radius: 4 } as object}
             content={
               <TipBox<CycleBar>
                 render={(r) => ({
@@ -64,12 +65,12 @@ export function CycleBarsChart({ history, t, lang }: { history: CyclePoint[]; t:
               />
             }
           />
-          <Bar dataKey="fixed" stackId="s" fill={`url(#${hatch})`} stroke="var(--color-fixed)" strokeWidth={1.5}>
+          <Bar dataKey="fixed" stackId="s" maxBarSize={44} animationDuration={900} animationEasing="ease-out" fill={`url(#${hatch})`} stroke="var(--color-fixed)" strokeWidth={1.5}>
             {bars.map((b) => (
               <Cell key={b.label} fillOpacity={b.current ? 1 : 0.6} />
             ))}
           </Bar>
-          <Bar dataKey="variable" stackId="s" fill="var(--color-variable)" stroke="var(--paper)" strokeWidth={2} radius={[3, 3, 0, 0]}>
+          <Bar dataKey="variable" stackId="s" maxBarSize={44} fill="var(--color-variable)" stroke="var(--paper)" strokeWidth={2} radius={[5, 5, 0, 0]} animationBegin={250} animationDuration={900} animationEasing="ease-out">
             {bars.map((b) => (
               <Cell key={b.label} fillOpacity={b.current ? 1 : 0.6} />
             ))}

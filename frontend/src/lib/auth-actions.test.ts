@@ -1,46 +1,40 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.spyOn(console, "error").mockImplementation(() => {});
+
 const auth = {
-  signInWithOtp: vi.fn(async (_: unknown) => ({ error: null as Error | null })),
-  verifyOtp: vi.fn(async (_: unknown) => ({ error: null as Error | null })),
+  signInWithOtp: vi.fn<(arg: unknown) => Promise<{ error: (Error & { status?: number; code?: string }) | null }>>(async () => ({ error: null })),
 };
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: async () => ({ auth }) }));
+const requestHeaders = new Headers({ origin: "http://localhost:3000" });
+vi.mock("next/headers", () => ({ headers: async () => requestHeaders }));
 
-import { sendLoginCode, verifyLoginCode } from "./auth-actions";
+import { sendLoginLink } from "./auth-actions";
 
 beforeEach(() => {
   auth.signInWithOtp.mockClear();
-  auth.verifyOtp.mockClear();
   auth.signInWithOtp.mockResolvedValue({ error: null });
-  auth.verifyOtp.mockResolvedValue({ error: null });
 });
 
-describe("sendLoginCode", () => {
-  it("asks Supabase for an email code, creating the user if new", async () => {
-    expect(await sendLoginCode(" mona@example.com ")).toEqual({ ok: true });
-    expect(auth.signInWithOtp).toHaveBeenCalledWith({ email: "mona@example.com", options: { shouldCreateUser: true } });
+describe("sendLoginLink", () => {
+  it("asks Supabase for a sign-in link, creating the user if new, landing on /auth/confirm", async () => {
+    expect(await sendLoginLink(" mona@example.com ")).toEqual({ ok: true });
+    expect(auth.signInWithOtp).toHaveBeenCalledWith({
+      email: "mona@example.com",
+      options: { shouldCreateUser: true, emailRedirectTo: "http://localhost:3000/auth/confirm" },
+    });
   });
   it("rejects a malformed email without calling Supabase", async () => {
-    expect(await sendLoginCode("not-an-email")).toEqual({ ok: false });
+    expect(await sendLoginLink("not-an-email")).toEqual({ ok: false, reason: "invalid" });
     expect(auth.signInWithOtp).not.toHaveBeenCalled();
   });
-  it("reports a Supabase error as not ok", async () => {
-    auth.signInWithOtp.mockResolvedValue({ error: new Error("rate limited") });
-    expect(await sendLoginCode("mona@example.com")).toEqual({ ok: false });
+  it("reports Supabase's email rate limit as rate_limit", async () => {
+    const error = Object.assign(new Error("email rate limit exceeded"), { status: 429, code: "over_email_send_rate_limit" });
+    auth.signInWithOtp.mockResolvedValue({ error });
+    expect(await sendLoginLink("mona@example.com")).toEqual({ ok: false, reason: "rate_limit" });
   });
-});
-
-describe("verifyLoginCode", () => {
-  it("verifies a 6-digit code, accepting Arabic digits", async () => {
-    expect(await verifyLoginCode("mona@example.com", "١٢٣ ٤٥٦")).toEqual({ ok: true });
-    expect(auth.verifyOtp).toHaveBeenCalledWith({ email: "mona@example.com", token: "123456", type: "email" });
-  });
-  it("rejects a code that is not 6 digits without calling Supabase", async () => {
-    expect(await verifyLoginCode("mona@example.com", "12345")).toEqual({ ok: false });
-    expect(auth.verifyOtp).not.toHaveBeenCalled();
-  });
-  it("reports a wrong code as not ok", async () => {
-    auth.verifyOtp.mockResolvedValue({ error: new Error("invalid") });
-    expect(await verifyLoginCode("mona@example.com", "123456")).toEqual({ ok: false });
+  it("reports any other Supabase error as failed", async () => {
+    auth.signInWithOtp.mockResolvedValue({ error: Object.assign(new Error("boom"), { status: 500 }) });
+    expect(await sendLoginLink("mona@example.com")).toEqual({ ok: false, reason: "failed" });
   });
 });

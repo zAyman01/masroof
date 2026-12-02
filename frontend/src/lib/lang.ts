@@ -11,7 +11,9 @@ export const LANG_COOKIE = "masroof-lang";
  */
 export async function resolveLang(): Promise<Lang> {
   if (await defaultGetToken()) {
-    const profile = await loadProfile();
+    // Language must never take the page down: if the backend is unreachable, fall back to the cookie
+    // and let the page's own data call surface the error.
+    const profile = await loadProfile().catch(() => null);
     if (profile) return profile.language;
   }
   return (await cookies()).get(LANG_COOKIE)?.value === "en" ? "en" : "ar";

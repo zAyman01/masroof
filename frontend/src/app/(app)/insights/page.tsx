@@ -1,3 +1,4 @@
+import { Settle } from "@/components/motion/Settle";
 import { redirect } from "next/navigation";
 import { HourglassIcon, RepeatIcon } from "lucide-react";
 import { FindingCard, type FindingView } from "@/components/FindingCard";
@@ -125,10 +126,10 @@ export default async function InsightsPage() {
           <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.insightsNone}</p>
         ) : (
           <ol className="space-y-4">
-            {findings.map((f) => (
-              <li key={f.key}>
+            {findings.map((f, i) => (
+              <Settle as="li" inView i={i % 3} key={f.key}>
                 <FindingCard f={f} t={t} lang={lang} />
-              </li>
+              </Settle>
             ))}
           </ol>
         )}

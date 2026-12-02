@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import { Amiri, Aref_Ruqaa, IBM_Plex_Sans_Arabic } from "next/font/google";
+import { Alexandria, Playpen_Sans_Arabic } from "next/font/google";
+import { InkCursor } from "@/components/InkCursor";
+import { PenFilters } from "@/components/PenFilters";
 import { MotionRoot } from "@/components/motion/MotionRoot";
 import { Toaster } from "@/components/ui/sonner";
 import { dict, dirOf } from "@/lib/i18n";
@@ -7,28 +9,21 @@ import { resolveLang } from "@/lib/lang";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
-const plexArabic = IBM_Plex_Sans_Arabic({
-  variable: "--font-plex-arabic",
+/**
+ * Two families. Alexandria (an Egyptian geometric sans, variable 100-900) sets body text, UI and small
+ * numbers. Headings, amounts and pen notes are handwritten in Playpen Sans Arabic, a handwriting face
+ * drawn for legibility, with matching Latin, variable 100-800.
+ */
+const alexandria = Alexandria({
+  variable: "--font-alexandria",
   subsets: ["arabic", "latin"],
-  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
-/** Display headings and big numbers. Covers Latin too, so English display uses it as well. */
-const amiri = Amiri({
-  variable: "--font-amiri",
+const playpen = Playpen_Sans_Arabic({
+  variable: "--font-playpen",
   subsets: ["arabic", "latin"],
-  weight: ["400", "700"],
   display: "swap",
-});
-
-/** Short handwritten accents only, never body text, labels, inputs or money. Not preloaded. */
-const ruqaa = Aref_Ruqaa({
-  variable: "--font-ruqaa",
-  subsets: ["arabic"],
-  weight: ["400", "700"],
-  display: "swap",
-  preload: false,
 });
 
 /** Without JavaScript, motion entrances never run: show every element in its final state. */
@@ -47,7 +42,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f4e9c8" },
-    { media: "(prefers-color-scheme: dark)", color: "#1d1910" },
+    { media: "(prefers-color-scheme: dark)", color: "#151a18" },
   ],
 };
 
@@ -57,7 +52,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const t = dict(lang);
   const dir = dirOf(lang);
   return (
-    <html lang={lang} dir={dir} className={`${plexArabic.variable} ${amiri.variable} ${ruqaa.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang={lang} dir={dir} className={`${alexandria.variable} ${playpen.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <noscript>
@@ -71,6 +66,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         >
           {t.skipToContent}
         </a>
+        <PenFilters />
+        <InkCursor />
         <MotionRoot dir={dir}>{children}</MotionRoot>
         <Toaster dir={dir} position="bottom-center" mobileOffset={{ bottom: 84 }} />
       </body>

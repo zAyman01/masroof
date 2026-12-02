@@ -1,3 +1,4 @@
+import { Settle } from "@/components/motion/Settle";
 import { redirect } from "next/navigation";
 import { GoalCard } from "@/components/GoalCard";
 import { GoalForm } from "@/components/GoalForm";
@@ -27,10 +28,10 @@ export default async function GoalsPage() {
         <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.goalsEmpty}</p>
       ) : (
         <ul className="space-y-4">
-          {data.goals.map((g) => (
-            <li key={g.id}>
+          {data.goals.map((g, i) => (
+            <Settle as="li" inView i={i % 3} key={g.id}>
               <GoalCard goal={g} t={t} lang={lang} />
-            </li>
+            </Settle>
           ))}
         </ul>
       )}

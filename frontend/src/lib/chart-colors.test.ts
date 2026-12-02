@@ -11,10 +11,10 @@ describe("CHART_COLORS", () => {
       for (const v of Object.values(CHART_COLORS[mode])) expect(v).toMatch(/^#[0-9a-f]{6}$/i);
     }
   });
-  // validate_palette.js, order fixed,variable,warning,over: light on #f4e9c8 and dark on #1d1910 → ALL CHECKS PASS.
+  // validate_palette.js, order fixed,variable,warning,over: light on #f4e9c8 and dark on #151a18 → ALL CHECKS PASS.
   it("uses the ledger palette validated on paper", () => {
     expect(CHART_COLORS.light).toEqual({ variable: "#00896a", fixed: "#4d62c4", warning: "#b66a00", over: "#b03c86" });
-    expect(CHART_COLORS.dark).toEqual({ variable: "#2aa688", fixed: "#7083e0", warning: "#c98420", over: "#d0578f" });
+    expect(CHART_COLORS.dark).toEqual({ variable: "#5fb592", fixed: "#8193ee", warning: "#dc9a33", over: "#e56b9e" });
   });
   it("matches the --chart-* tokens in globals.css", () => {
     const css = readFileSync(fileURLToPath(new URL("../app/globals.css", import.meta.url)), "utf8");

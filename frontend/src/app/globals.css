@@ -7,7 +7,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-plex-arabic), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-alexandria), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, monospace;
   --color-fixed: var(--fixed);
   --color-variable: var(--variable);
@@ -72,8 +72,12 @@
   --color-cover: var(--cover);
   --color-cover-fg: var(--cover-fg);
   --color-foil: var(--foil);
-  --font-display: var(--font-amiri), "Noto Naskh Arabic", "Times New Roman", serif;
-  --font-hand: var(--font-ruqaa), var(--font-amiri), serif;
+  /* Handwriting (Playpen Sans Arabic) for headings, amounts and pen notes; body stays in --font-sans. */
+  --font-display: var(--font-playpen), var(--font-alexandria), cursive;
+  --font-serif: var(--font-playpen), var(--font-alexandria), cursive;
+  --font-hand: var(--font-playpen), var(--font-alexandria), cursive;
+  --color-kraft: var(--kraft);
+  --color-kraft-ink: var(--kraft-ink);
 }
 
 :root {
@@ -99,6 +103,8 @@
   --cover-2: #0b3e35;
   --cover-fg: #dbe9e1;
   --foil: #c8b77e;
+  --kraft: #cf9f62;
+  --kraft-ink: #2e1f0c;
   --grain-blend: multiply;
   --grain-opacity: 0.5;
   --to-start: to left;
@@ -160,36 +166,40 @@
 }
 
 .dark {
-  /* Desk lamp at night: warm dark paper, light ink. Same checks as :root. */
-  --desk: #0d0b07;
-  --paper: #1d1910;
-  --paper-2: #252015;
-  --rule: #353020;
-  --margin: #d06a58;
-  --ink: #efe5c8;
-  --ink-2: #bdb090;
-  --pencil: #7a7052;
-  --green: #7fd3b8;
-  --green-soft: #22301f;
-  --amber: #edb65f;
-  --stamp: #e47a92;
-  --note: #3f3516;
-  --note-ink: #f3e4ad;
-  --blue: #9eacec;
-  --cover: #0b2b25;
-  --cover-2: #071f1a;
-  --cover-fg: #cfe0d8;
-  --foil: #b7a76f;
+  /* Night: the black-page notebook, written in gel pens. Charcoal paper with a green cast, faint chalk
+     rules, milky-white ink, and the brand green, margin red and amber as low-chroma gel-pen colours (sage, dusty brick, old gold). Same
+     contrast checks as :root. */
+  --desk: #090c0b;
+  --paper: #151a18;
+  --paper-2: #1c221f;
+  --rule: #29312d;
+  --margin: #d98b7e;
+  --ink: #eee9dc;
+  --ink-2: #aab0a5;
+  --pencil: #6f7a73;
+  --green: #86c6a4;
+  --green-soft: #1d2a24;
+  --amber: #e0b872;
+  --stamp: #e39aa6;
+  --note: #e6cd67;
+  --note-ink: #2b2306;
+  --blue: #a8b4e6;
+  --cover: #0f3d34;
+  --cover-2: #0a2c26;
+  --cover-fg: #d4e8de;
+  --foil: #c9b77c;
+  --kraft: #a87a45;
+  --kraft-ink: #1c1206;
   --grain-blend: screen;
-  --grain-opacity: 0.22;
-  --input: #6b6248;
-  --chart-1: #2aa688;
-  --chart-2: #7083e0;
-  --chart-3: #c98420;
-  --chart-4: #d0578f;
-  --chart-5: #bdb090;
-  --shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 6px 16px -8px rgb(0 0 0 / 0.7);
-  --shadow-2: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 16px 40px -10px rgb(0 0 0 / 0.7);
+  --grain-opacity: 0.1;
+  --input: #56605a;
+  --chart-1: #5fb592;
+  --chart-2: #8193ee;
+  --chart-3: #dc9a33;
+  --chart-4: #e56b9e;
+  --chart-5: #aab0a5;
+  --shadow-1: 0 0 0 1px rgb(255 255 255 / 0.035), 0 6px 16px -8px rgb(0 0 0 / 0.8);
+  --shadow-2: 0 0 0 1px rgb(255 255 255 / 0.04), 0 18px 44px -12px rgb(0 0 0 / 0.85);
   color-scheme: dark;
 }
 
@@ -214,15 +224,6 @@
   }
 }
 
-/* Night-desk lamp: a faint warm glow at the top of the viewport, dark only, static. */
-.dark body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(60% 50% at 70% 0%, rgb(233 177 94 / 0.1), transparent 70%);
-}
 
 /* A receipt torn off along its bottom edge. */
 @utility torn {
@@ -286,21 +287,13 @@
   background-size: 20px 20px;
 }
 
+/* A small heading in red ledger ink, like a printed column head. */
 @utility kicker {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  font-size: 0.875rem;
+  font-family: var(--font-display);
+  font-size: 1.125rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  line-height: 1.4;
   color: var(--margin);
-  &::after {
-    content: "";
-    flex: 0 0 3.75rem;
-    height: 1px;
-    background: currentColor;
-    opacity: 0.6;
-  }
 }
 
 /* A rubber stamp: double border, rotated, uneven ink. */
@@ -626,32 +619,7 @@ html[dir="ltr"]::view-transition-old(.turn-out-back) {
   box-shadow: var(--shadow-2) !important;
 }
 
-/* Ruqaa has no Latin glyphs: English "handwriting" is Amiri italic. */
-html[lang="en"] .font-hand,
-html[lang="en"] .nb-caption {
-  font-family: var(--font-amiri), serif;
-  font-style: italic;
-}
 
-/* Landing scroll reveals: progressive enhancement, static where scroll timelines are unsupported. */
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .feature-sheet {
-      animation: sheet-settle linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 70%;
-    }
-    .scroll-rise {
-      animation: scroll-rise linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 60%;
-    }
-    .last-watermark {
-      animation: watermark-slide linear both;
-      animation-timeline: view();
-    }
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
   .mic-live {
     animation: mic-live 1.4s ease-out infinite;
@@ -665,24 +633,591 @@ html[lang="en"] .nb-caption {
     box-shadow: 0 0 0 12px transparent;
   }
 }
-@keyframes sheet-settle {
-  from {
-    opacity: 0.4;
-    translate: 0 60px;
-    scale: 0.97;
+
+/* ======================================================================================
+   The notebook's own controls. Everything a person touches is drawn in the same pen:
+   scrollbars, text selection, focus, fields written on a ruled line, ticked boxes, icons and
+   chart marks with a slight hand wobble (the SVG filters live in components/PenFilters.tsx).
+   ====================================================================================== */
+
+/* Scrollbar: a strip of the page's own paper with a green-ink thumb (full green keeps it 3:1 on the track). */
+html {
+  --scrollbar-thumb: var(--green);
+  --scrollbar-track: var(--paper-2);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+  scroll-padding-top: 5rem;
+}
+/* Only where the standard properties are missing; Blink ignores these once scrollbar-color is set. */
+@supports not (scrollbar-color: auto) {
+  html {
+    scrollbar-width: auto;
+  }
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-inline-start: 1px solid var(--rule);
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 99px 40px 99px 50px / 40px 99px 50px 99px;
+    background: var(--scrollbar-thumb) padding-box;
+  }
+  ::-webkit-scrollbar-corner {
+    background: var(--scrollbar-track);
   }
 }
-@keyframes scroll-rise {
+
+/* Selection is a highlighter stroke, the caret a green pen nib. */
+::selection {
+  background: color-mix(in srgb, var(--note) 70%, transparent);
+  color: var(--note-ink);
+}
+:root {
+  caret-color: var(--green);
+  accent-color: var(--green);
+}
+
+/* Keyboard focus: a dashed pencil loop, never a glow. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px dashed var(--green);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* Icons are drawn, not printed: lucide's geometry through a light pen wobble. */
+svg.lucide {
+  filter: url(#pen-rough);
+  stroke-width: 1.85;
+  overflow: visible;
+}
+
+/* Chart marks wobble like ink on paper; labels and numbers stay crisp to read. Lines are ballpoint
+   (the `.ballpoint` rule below); filled shapes only wobble, since ink skips would speckle a fill. */
+.recharts-bar-rectangle,
+.recharts-area-area,
+.drawn {
+  filter: url(#pen-wobble);
+}
+.recharts-cartesian-axis-tick-value {
+  fill: var(--ink-2);
+}
+
+/* A field is written on a ruled line: no box, a line under it that turns into green ink on focus. */
+@utility field {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0;
+  padding: 0.375rem 0.25rem;
+  background-color: transparent;
+  background-image: linear-gradient(var(--green), var(--green)), linear-gradient(var(--ink-2), var(--ink-2));
+  background-size: 0% 2px, 100% 1px;
+  background-position: var(--field-from, right) bottom, 0 bottom;
+  background-repeat: no-repeat;
+  color: var(--ink);
+  font-size: 1rem;
+  transition: background-size 0.35s cubic-bezier(0.6, 0, 0.3, 1);
+  &::placeholder {
+    color: var(--pencil);
+    font-style: italic;
+  }
+  &:focus,
+  &:focus-visible {
+    outline: none;
+    background-size: 100% 2px, 100% 1px;
+    background-color: color-mix(in srgb, var(--green) 6%, transparent);
+  }
+  &[aria-invalid="true"] {
+    background-image: linear-gradient(var(--margin), var(--margin)), repeating-linear-gradient(90deg, var(--margin) 0 6px, transparent 6px 9px);
+    background-size: 100% 2px, 100% 1px;
+  }
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+:root[dir="ltr"] {
+  --field-from: left;
+}
+input[type="date"].field::-webkit-calendar-picker-indicator {
+  filter: var(--picker-filter, none);
+  opacity: 0.7;
+  cursor: pointer;
+}
+.dark {
+  --picker-filter: invert(0.9);
+}
+
+/* Boxes you tick with a pen: a hand-drawn square (or circle) and a green check stroke. */
+input[type="checkbox"],
+input[type="radio"] {
+  appearance: none;
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0;
+  display: inline-grid;
+  place-content: center;
+  border: 1.75px solid var(--ink-2);
+  border-radius: 3px 6px 4px 5px / 6px 3px 6px 4px;
+  background: var(--paper);
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+input[type="radio"] {
+  border-radius: 52% 48% 55% 45% / 47% 55% 45% 53%;
+}
+input[type="checkbox"]::after,
+input[type="radio"]::after {
+  content: "";
+  width: 1.25rem;
+  height: 1.25rem;
+  background: var(--green);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 10.5c2 1.2 3.4 2.9 4.6 5C9.5 10.4 12.6 6 17.5 2.5' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 0.3s cubic-bezier(0.6, 0, 0.3, 1);
+}
+input[type="radio"]::after {
+  width: 0.75rem;
+  height: 0.75rem;
+  mask: none;
+  border-radius: 46% 54% 50% 50%;
+}
+input:is([type="checkbox"], [type="radio"]):checked {
+  border-color: var(--green);
+}
+input:is([type="checkbox"], [type="radio"]):checked::after {
+  clip-path: inset(0 0 0 0);
+}
+input:is([type="checkbox"], [type="radio"]):focus-visible {
+  border-radius: 6px;
+}
+
+/* ---------- Landing: one bound notebook ---------- */
+
+/* Reading progress: a green pen line drawn along the header's bottom rule as you read down. */
+.read-progress {
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 2px;
+  pointer-events: none;
+  background: var(--green);
+  border-radius: 99px;
+  transform-origin: right;
+  transform: scaleX(0);
+  filter: url(#pen-wobble);
+}
+:root[dir="ltr"] .read-progress {
+  transform-origin: left;
+}
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .read-progress {
+      animation: read-progress linear both;
+      animation-timeline: scroll(root);
+    }
+  }
+}
+@keyframes read-progress {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* ---------- Landing: an editorial feature on the salary envelopes ---------- */
+
+/* The one content column every section, header and footer shares, so both edges line up. */
+@utility wrap {
+  width: 100%;
+  max-width: 1240px;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+  @media (min-width: 640px) {
+    padding-inline: 2rem;
+  }
+  @media (min-width: 1024px) {
+    padding-inline: 3rem;
+  }
+}
+
+/* A landing section: one screen tall from lg, content set on the column, headings top-aligned. */
+@utility screen {
+  position: relative;
+  padding-block: 5.5rem;
+  @media (min-width: 1024px) {
+    min-height: calc(100svh - 4rem);
+    display: grid;
+    align-content: center;
+    padding-block: 6rem;
+  }
+}
+
+/* Section headline: written by hand, bold. Arabic is never letter-spaced. */
+@utility headline {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(2.25rem, 4.6vw, 4.25rem);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+/* Long editorial text: the sans, set loose for reading. */
+@utility prose-serif {
+  font-family: var(--font-sans);
+  font-size: clamp(1.0625rem, 1.3vw, 1.2rem);
+  line-height: 1.9;
+  color: var(--ink-2);
+  max-width: 54ch;
+}
+:root[lang="en"] .headline {
+  /* Playpen's Latin runs wider than its Arabic. */
+  font-size: clamp(2rem, 3.8vw, 3.5rem);
+  line-height: 1.15;
+}
+:root[lang="en"] #hero-title {
+  font-size: clamp(2.25rem, 4.2vw, 4rem);
+  line-height: 1.15;
+}
+:root[lang="en"] .voice-phrase {
+  font-size: clamp(2.25rem, 5vw, 4.5rem);
+}
+:root[lang="en"] .prose-serif {
+  line-height: 1.6;
+}
+
+/* Banknote guilloche: fine interlaced waves in green ink, used behind the hero's envelopes only. */
+@utility guilloche {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='60' viewBox='0 0 240 60'%3E%3Cg fill='none' stroke='%230f5f51' stroke-width='.6' opacity='.55'%3E%3Cpath d='M0 30 C30 0 60 60 90 30 S150 0 180 30 S240 60 270 30'/%3E%3Cpath d='M0 30 C30 60 60 0 90 30 S150 60 180 30 S240 0 270 30'/%3E%3Cpath d='M0 22 C30 -6 60 50 90 22 S150 -6 180 22 S240 50 270 22'/%3E%3Cpath d='M0 38 C30 66 60 10 90 38 S150 66 180 38 S240 10 270 38'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 240px 60px;
+}
+.dark .guilloche {
+  filter: invert(1) hue-rotate(180deg) brightness(1.2);
+  opacity: 0.6;
+}
+
+/* A kraft salary envelope, front side: paper fibres, a printed rule for the label, the flap's crease. */
+/* Position comes from the element (relative or absolute), so the utility never fights it. */
+@utility envelope {
+  background-color: var(--kraft);
+  color: var(--kraft-ink);
+  border-radius: 4px;
+  background-image:
+    linear-gradient(160deg, rgb(255 255 255 / 0.18), transparent 40%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .16 0 0 0 0 .05 0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.25) inset, 0 18px 30px -18px rgb(0 0 0 / 0.55), 0 2px 4px -1px rgb(0 0 0 / 0.2);
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 46%;
+    background: linear-gradient(to bottom, rgb(0 0 0 / 0.05), transparent);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+    border-radius: 4px 4px 0 0;
+    pointer-events: none;
+  }
+}
+
+/* Hero entrance: the envelopes are dealt onto the table one after another, then the note rises. */
+@media (prefers-reduced-motion: no-preference) {
+  .deal {
+    animation: deal 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--i, 0) * 110ms + 150ms);
+  }
+  .rise {
+    animation: rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.75s both;
+  }
+}
+@keyframes deal {
   from {
     opacity: 0;
-    translate: 0 24px;
+    translate: 0 -18px;
   }
 }
-@keyframes watermark-slide {
+@keyframes rise {
   from {
-    translate: 12% 0;
+    translate: 0 38%;
+  }
+}
+
+/* Dotted leaders in the contents page, like a printed index. */
+@utility leader {
+  flex: 1;
+  min-width: 2rem;
+  margin-inline: 0.5rem;
+  border-bottom: 2px dotted var(--rule);
+  translate: 0 -0.35em;
+}
+
+/* Handwritten strike-through on the old page's wrong sums. */
+@utility scratch {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: -6%;
+    top: 52%;
+    height: 0.18em;
+    background: var(--margin);
+    border-radius: 99px;
+    rotate: -4deg;
+    opacity: 0.85;
+  }
+}
+
+/* Questions in the margin: a details element whose marker is a pen-drawn plus that turns into a minus. */
+.qa summary {
+  list-style: none;
+  cursor: pointer;
+}
+.qa summary::-webkit-details-marker {
+  display: none;
+}
+.qa .qa-mark {
+  transition: rotate 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.qa[open] .qa-mark {
+  rotate: 45deg;
+}
+/* The answer slides open and shut; content-visibility waits for the collapse to finish. Without
+   interpolate-size (Firefox, Safari) it just opens instantly. */
+.qa::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+.qa:not([open])::details-content {
+  block-size: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .qa::details-content {
+    transition: block-size 0.35s cubic-bezier(0.22, 1, 0.36, 1), content-visibility 0.35s allow-discrete;
+  }
+}
+
+/* Ballpoint ink (PenFilters `#ballpoint`): the line wobbles like a hand, and thins where the ball skips. */
+.ballpoint {
+  filter: url(#ballpoint);
+}
+.recharts-line-curve,
+.recharts-area-curve,
+.recharts-reference-line-line,
+.recharts-reference-dot-dot {
+  filter: url(#ballpoint-line);
+}
+
+/* Category bars grow out from the inline-start edge, one after the other. */
+@media (prefers-reduced-motion: no-preference) {
+  .bar-grow {
+    transform-origin: left center;
+    animation: bar-grow 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--i, 0) * 70ms + 0.2s) both;
+  }
+  :root[dir="rtl"] .bar-grow {
+    transform-origin: right center;
+  }
+}
+@keyframes bar-grow {
+  from {
+    scale: 0 1;
+  }
+}
+
+/*
+ * Drawn as you scroll. Every `.d` stroke (pathLength=1) inside a `.draw-on-scroll` figure shares that
+ * figure's view timeline, so a figure draws in order: each stroke sets its own `--from`/`--to` range.
+ * `.ink-in` fades a label or a shade in on the same timeline. Decorative, so browsers without
+ * scroll-driven animations (and reduced motion) just show the finished drawing.
+ */
+@supports ((animation-timeline: view()) and (animation-range: entry)) {
+  @media (prefers-reduced-motion: no-preference) {
+    .draw-on-scroll {
+      view-timeline: --draw;
+    }
+    .draw-on-scroll .d {
+      stroke-dasharray: 1;
+      animation: draw linear both;
+      animation-timeline: --draw;
+      animation-range: var(--from, entry 10%) var(--to, cover 45%);
+    }
+    .draw-on-scroll .ink-in {
+      animation: ink-in linear both;
+      animation-timeline: --draw;
+      animation-range: var(--from, cover 30%) var(--to, cover 45%);
+    }
+    /* Headings are written in from the inline-start edge as they come up the page. */
+    .headline {
+      animation: write-on linear both;
+      animation-timeline: view();
+      animation-range: entry 20% cover 32%;
+    }
+  }
+}
+@keyframes ink-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes write-on {
+  from {
+    clip-path: inset(-0.2em 100% -0.2em -0.2em);
   }
   to {
-    translate: -4% 0;
+    clip-path: inset(-0.2em -0.2em -0.2em -0.2em);
+  }
+}
+:root[dir="rtl"] .headline {
+  animation-name: write-on-rtl;
+}
+@keyframes write-on-rtl {
+  from {
+    clip-path: inset(-0.2em -0.2em -0.2em 100%);
+  }
+  to {
+    clip-path: inset(-0.2em -0.2em -0.2em -0.2em);
+  }
+}
+
+/* The first screen draws once on load, after the envelopes are dealt: `--delay` per stroke. */
+@media (prefers-reduced-motion: no-preference) {
+  .draw-now .d {
+    stroke-dasharray: 1;
+    animation: draw 0.55s cubic-bezier(0.6, 0, 0.3, 1) var(--delay, 0s) both;
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Green bookcloth: the one dark band on the landing. A fine cross weave over the cover green. */
+@utility cloth {
+  background-color: var(--cover);
+  background-image:
+    repeating-linear-gradient(45deg, rgb(255 255 255 / 0.035) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(-45deg, rgb(0 0 0 / 0.1) 0 1px, transparent 1px 4px);
+}
+
+/* Sign-in: the first page settles onto the cover once. */
+@media (prefers-reduced-motion: no-preference) {
+  .page-settle {
+    animation: page-settle 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both;
+  }
+}
+@keyframes page-settle {
+  from {
+    opacity: 0;
+    translate: 0 -14px;
+    rotate: -1.5deg;
+  }
+}
+
+/* A daftar page across the full width: 36px ruled lines and the red double margin, drawn just before
+   the content column's inline-start edge (the same column `wrap` sets), so text sits inside it. */
+@utility page-ruled {
+  --wrap-pad: 1.25rem;
+  --page-margin: calc(max(0px, (100% - 1240px) / 2) + var(--wrap-pad) * 0.35);
+  --margin-line: color-mix(in srgb, var(--margin) 55%, transparent);
+  --rule-line: color-mix(in srgb, var(--rule) 75%, transparent);
+  background-image:
+    linear-gradient(var(--to-start), transparent var(--page-margin), var(--margin-line) var(--page-margin), var(--margin-line) calc(var(--page-margin) + 1.5px), transparent calc(var(--page-margin) + 1.5px), transparent calc(var(--page-margin) + 5px), var(--margin-line) calc(var(--page-margin) + 5px), var(--margin-line) calc(var(--page-margin) + 6.5px), transparent calc(var(--page-margin) + 6.5px)),
+    repeating-linear-gradient(to bottom, transparent 0 35px, var(--rule-line) 35px 36px);
+  @media (min-width: 640px) {
+    --wrap-pad: 2rem;
+  }
+  @media (min-width: 1024px) {
+    --wrap-pad: 3rem;
+  }
+}
+
+/* A ruled page whose rule spacing is --line, starting at the top of the padding box, so rows sized
+   in whole --line units sit on the rules. The red double margin is on the inline-start side. */
+@utility ruled-lines {
+  --rule-line: color-mix(in srgb, var(--rule) 85%, transparent);
+  background-image:
+    linear-gradient(var(--to-start), transparent var(--margin-x), var(--margin) var(--margin-x), var(--margin) calc(var(--margin-x) + 1.5px), transparent calc(var(--margin-x) + 1.5px), transparent calc(var(--margin-x) + 5px), var(--margin) calc(var(--margin-x) + 5px), var(--margin) calc(var(--margin-x) + 6.5px), transparent calc(var(--margin-x) + 6.5px)),
+    repeating-linear-gradient(to bottom, transparent 0 calc(var(--line) - 1px), var(--rule-line) calc(var(--line) - 1px) var(--line));
+}
+
+/* Paper fibre over the whole site: one fixed layer, so every page reads as printed on the same stock. */
+.paper-fibre {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  mix-blend-mode: var(--grain-blend);
+  opacity: calc(var(--grain-opacity) * 0.9);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .27 0 0 0 0 .12 0 0 0 .18 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .09' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .22 0 0 0 0 .1 0 0 0 .12 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
+}
+.dark .paper-fibre {
+  /* On black paper the fibres show as light flecks, not dark ones. */
+  filter: invert(1);
+  mix-blend-mode: soft-light;
+  opacity: 0.55;
+}
+
+/* The ink pen: the pointer is a fountain pen whose nib is the hotspot; over anything clickable it
+   carries a drop of ink. Text fields keep the I-beam; touch screens have no cursor to replace. */
+@media (pointer: fine) {
+  :root {
+    --cursor-pen: url("/cursors/pen.svg") 4 36, auto;
+    --cursor-ink: url("/cursors/pen-ink.svg") 4 36, pointer;
+  }
+  html,
+  body {
+    cursor: var(--cursor-pen);
+  }
+  a[href],
+  button:not(:disabled),
+  summary,
+  label[for],
+  select,
+  [role="button"],
+  [role="tab"],
+  [role="link"],
+  [role="menuitem"],
+  [role="option"],
+  input[type="checkbox"],
+  input[type="radio"],
+  .cursor-pointer {
+    cursor: var(--cursor-ink);
+  }
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"]),
+  textarea,
+  [contenteditable="true"] {
+    cursor: text;
+  }
+}
+
+/* A blot of ink where the pen touches the page. */
+.ink-blot {
+  position: fixed;
+  z-index: 100;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 48% 52% 45% 55% / 55% 45% 52% 48%;
+  background: radial-gradient(circle at 40% 35%, #47b3c9, #2f5fd0 60%);
+  pointer-events: none;
+  animation: ink-blot 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes ink-blot {
+  from {
+    opacity: 0.55;
+    transform: scale(0.2);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.6);
   }
 }

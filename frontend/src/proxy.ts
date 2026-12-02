@@ -34,7 +34,11 @@ export async function proxy(request: NextRequest) {
   const signedIn = Boolean(claims?.claims);
 
   let response: NextResponse;
-  if (pathname.startsWith("/api/")) {
+  const params = request.nextUrl.searchParams;
+  if (pathname === "/" && (params.has("code") || params.has("token_hash"))) {
+    // A sign-in link that landed on the Site URL (Supabase's default redirect): finish it there.
+    response = NextResponse.redirect(new URL(`/auth/confirm${search}`, request.url));
+  } else if (pathname.startsWith("/api/")) {
     const headers = new Headers(request.headers);
     // The backend reads identity only from the Bearer token; session cookies (incl. the refresh
     // token) and any browser-sent Authorization stay here.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { TableIcon, BarChart3Icon } from "lucide-react";
 import type { Dict } from "@/lib/i18n";
 
@@ -35,9 +35,24 @@ export function ChartTable({ caption, headers, rows }: { caption: string; header
   );
 }
 
+/** True once the element has scrolled at least a fifth into view (and stays true). */
+function useSeen<T extends Element>() {
+  const ref = useRef<T>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setSeen(true), { threshold: 0.2 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  return [ref, seen] as const;
+}
+
 /**
  * A chart on the ledger page: title, a one-sentence summary (also the screen-reader description), a
- * "view as table" toggle that swaps the chart for `table`, and an empty state. `children` is the chart.
+ * "view as table" toggle that swaps the chart for `table`, and an empty state. `children` is the chart;
+ * it mounts when the frame scrolls into view, so its entrance animation plays where it can be seen.
  */
 export function ChartFrame({
   t,
@@ -56,8 +71,9 @@ export function ChartFrame({
 }) {
   const [asTable, setAsTable] = useState(false);
   const id = useId();
+  const [ref, seen] = useSeen<HTMLElement>();
   return (
-    <section aria-labelledby={`${id}-t`} className="min-w-0">
+    <section ref={ref} aria-labelledby={`${id}-t`} className="min-w-0">
       <div className="mb-3.5 flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h2 id={`${id}-t`} className="font-display text-2xl leading-snug font-bold">
@@ -83,7 +99,7 @@ export function ChartFrame({
         <div aria-hidden className="graph-paper h-32 border border-rule opacity-60" />
       ) : (
         <div role="group" aria-labelledby={`${id}-t`} aria-describedby={`${id}-s`}>
-          {asTable ? table : children}
+          {asTable ? table : <div key={seen ? "seen" : "wait"} className={seen ? undefined : "invisible"}>{children}</div>}
         </div>
       )}
     </section>

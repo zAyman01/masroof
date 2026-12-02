@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { Area, ComposedChart, Line, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChartTooltip } from "@/components/ui/chart";
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
@@ -14,10 +15,11 @@ import { fill } from "@/lib/insights";
 
 /**
  * Cumulative spend against income on graph paper: actual spend in green ink, income in ink, the run-out
- * projection dashed in amber with the run-out day circled in red pen and labelled by hand.
+ * projection dashed in amber with the run-out day circled in red ballpoint (the summary line names the day).
  */
 export function SpendVsIncomeChart({ daily, income, t, lang }: { daily: DailySeries; income: number; t: Dict; lang: Lang }) {
   const rtl = lang === "ar";
+  const wash = `wash-${useId().replace(/:/g, "")}`;
   const rows = spendVsIncome(daily, income);
   const last = daily.points.at(-1);
   const runOut = daily.projectedRunOutDay;
@@ -28,6 +30,8 @@ export function SpendVsIncomeChart({ daily, income, t, lang }: { daily: DailySer
     projected: { label: t.chartRunOutLabel, color: "var(--chart-3)" },
   } satisfies ChartConfig;
   const money = (v: number) => formatMoney(v, lang);
+  // Day 1, every week, and the last day: a daily tick on a 30-day cycle is unreadable.
+  const dayTicks = [...new Set([1, 8, 15, 22, daily.lengthDays])].filter((d) => d <= daily.lengthDays);
   const summary =
     last === undefined
       ? ""
@@ -50,10 +54,17 @@ export function SpendVsIncomeChart({ daily, income, t, lang }: { daily: DailySer
     >
       <div className="graph-paper border border-rule">
       <ChartContainer config={config} className="h-60 w-full">
-        <ComposedChart data={rows} margin={{ top: 16, right: 8, left: 8, bottom: 0 }} accessibilityLayer>
-                    <XAxis dataKey="day" reversed={rtl} tickLine={false} axisLine={false} interval="preserveStartEnd" tickFormatter={(d: number) => localDigits(d, lang)} />
+        <ComposedChart data={rows} margin={{ top: 18, right: 12, left: 8, bottom: 0 }} accessibilityLayer>
+          <defs>
+            <linearGradient id={wash} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--color-spend)" stopOpacity={0.28} />
+              <stop offset="100%" stopColor="var(--color-spend)" stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <XAxis dataKey="day" type="number" domain={[1, daily.lengthDays]} ticks={dayTicks} reversed={rtl} tickLine={false} axisLine={false} tickFormatter={(d: number) => localDigits(d, lang)} />
           <YAxis orientation={rtl ? "right" : "left"} width={52} tickLine={false} axisLine={false} tickFormatter={(v: number) => compactMoney(v, lang)} />
           <ChartTooltip
+            cursor={{ stroke: "var(--ink-2)", strokeWidth: 1, strokeDasharray: "2 4" }}
             content={
               <TipBox<SpendPoint>
                 render={(r) => ({
@@ -67,12 +78,13 @@ export function SpendVsIncomeChart({ daily, income, t, lang }: { daily: DailySer
               />
             }
           />
-          <Line dataKey="income" stroke="var(--color-income)" strokeWidth={1.6} dot={false} isAnimationActive={false} />
-          <Area dataKey="spend" type="monotone" stroke="var(--color-spend)" strokeWidth={2.6} strokeLinecap="round" fill="var(--color-spend)" fillOpacity={0.08} dot={false} connectNulls={false} animationDuration={1600} />
-          <Line dataKey="projected" stroke="var(--color-projected)" strokeWidth={2} strokeDasharray="6 5" strokeLinecap="round" dot={false} connectNulls={false} animationBegin={1200} />
+          <Line dataKey="income" stroke="var(--color-income)" strokeWidth={1.4} strokeOpacity={0.75} dot={false} activeDot={false} isAnimationActive={false} />
+          <Area dataKey="spend" type="monotone" stroke="var(--color-spend)" strokeWidth={2.6} strokeLinecap="round" fill={`url(#${wash})`} dot={false} activeDot={{ r: 5, strokeWidth: 2, stroke: "var(--paper)", fill: "var(--color-spend)" }} connectNulls={false} animationDuration={1400} animationEasing="ease-out" />
+          <Line dataKey="projected" stroke="var(--color-projected)" strokeWidth={2} strokeDasharray="6 5" strokeLinecap="round" dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--paper)", fill: "var(--color-projected)" }} connectNulls={false} animationBegin={1100} />
           {last && (
-            <ReferenceLine x={last.day} stroke="var(--ink)" strokeOpacity={0.45} strokeDasharray="2 3" label={{ value: t.chartToday, position: "insideTop", fontSize: 12, fontWeight: 700, fill: "var(--ink)" }} />
+            <ReferenceLine x={last.day} stroke="var(--ink)" strokeOpacity={0.7} strokeWidth={1.4} strokeDasharray="3 3" label={{ value: t.chartToday, position: "insideTop", fontSize: 12, fontWeight: 700, fill: "var(--ink)" }} />
           )}
+          {last && <ReferenceDot x={last.day} y={last.spendTotal} r={5} fill="var(--color-spend)" stroke="var(--paper)" strokeWidth={2.5} />}
           {runOutRow && runOutRow.projected !== null && runOut !== null && (
             <ReferenceDot
               x={runOut}
@@ -81,7 +93,6 @@ export function SpendVsIncomeChart({ daily, income, t, lang }: { daily: DailySer
               fill="none"
               stroke="var(--margin)"
               strokeWidth={2}
-              label={{ value: fill(t.runOutHere, { d: localDigits(runOut, lang) }), position: "bottom", offset: 14, fontSize: 17, fill: "var(--margin)", className: "font-hand" }}
             />
           )}
         </ComposedChart>

@@ -1,6 +1,7 @@
 import { FunctionCallingConfigMode, GoogleGenAI, type Content } from "@google/genai";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { ChatGoogle } from "@langchain/google";
+import { getOpenRouterAgentModel, withFailover } from "./openrouter-agent";
 
 /** One part of the user turn: text, or base64 inline media. */
 export type ModelPart = { text: string } | { inlineData: { data: string; mimeType: string } };
@@ -60,6 +61,8 @@ export class MissingApiKeyError extends Error {
 }
 
 const DEFAULT_MODEL = "gemini-3.5-flash";
+/** One Gemini attempt, no SDK retries: an overloaded model (503) fails fast and the backup answers. */
+const GEMINI_TIMEOUT_MS = 15_000;
 
 function toLangChainContent(parts: ModelPart[]) {
   return parts.map((p) =>
@@ -74,7 +77,8 @@ function toLangChainContent(parts: ModelPart[]) {
 }
 
 /**
- * Gemini-backed agent model.
+ * The agent model: Gemini, failing over to OpenRouter (`OPENROUTER_API_KEY`) when a Gemini call
+ * errors or times out; OpenRouter alone when only its key is set. Throws `MissingApiKeyError` with neither.
  *
  * - `generateJson` uses LangChain `ChatGoogle` structured output (JSON schema), satisfying the
  *   backend LangChain integration while keeping parser behavior deterministic.
@@ -82,11 +86,21 @@ function toLangChainContent(parts: ModelPart[]) {
  *   `thoughtSignature`, which Gemini tool-calling turns require.
  */
 export function getModel(env: NodeJS.ProcessEnv = process.env): AgentModel {
+  const backup = getOpenRouterAgentModel(env);
   const apiKey = env.GEMINI_API_KEY?.trim();
-  if (!apiKey) throw new MissingApiKeyError();
+  if (!apiKey) {
+    if (backup) return backup;
+    throw new MissingApiKeyError();
+  }
+  return withFailover(getGeminiModel(apiKey, env), backup, (e) =>
+    console.warn("gemini failed, using openrouter:", e instanceof Error ? e.message.slice(0, 160) : typeof e),
+  );
+}
+
+function getGeminiModel(apiKey: string, env: NodeJS.ProcessEnv): AgentModel {
   const model = env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
-  const ai = new GoogleGenAI({ apiKey });
-  const lc = new ChatGoogle({ model, apiKey, temperature: 0 });
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: GEMINI_TIMEOUT_MS, retryOptions: { attempts: 1 } } });
+  const lc = new ChatGoogle({ model, apiKey, temperature: 0, maxRetries: 0 });
 
   return {
     async generateJson(req) {
@@ -95,7 +109,9 @@ export function getModel(env: NodeJS.ProcessEnv = process.env): AgentModel {
         { method: "jsonSchema", name: "masroof_parse" },
       );
       const msg = new HumanMessage({ content: toLangChainContent(req.parts) as any });
-      const result = await structured.invoke([new SystemMessage(req.systemInstruction), msg]);
+      const result = await structured.invoke([new SystemMessage(req.systemInstruction), msg], {
+        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+      });
       return typeof result === "string" ? result : JSON.stringify(result);
     },
 
