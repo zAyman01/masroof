@@ -1,14 +1,22 @@
 import type { Db } from "../db/client";
 import { getUser } from "../db/repo";
 import { fallbackAnswer } from "./fallbacks";
-import { getModel, type AgentModel, type ChatContent, type ChatPart, type ToolDeclaration } from "./gemini";
+import type { AgentModel, ChatContent, ChatPart, ToolDeclaration } from "./model";
+import { getModel } from "./openrouter-agent";
 import { renderAnswer, validateAnswer, type Locale, type ToolResults } from "./grounding";
 import { ParseError } from "./parser";
 import type { Draft } from "./postprocess";
 import { buildSystemPrompt } from "./system-prompt";
 import { TOOLS, type ToolContext, type ToolResult } from "./tools";
 
-export type AgentContext = { db: Db; userId: number; today: string; nowMs?: number };
+export type AgentContext = {
+  db: Db;
+  userId: number;
+  today: string;
+  nowMs?: number;
+  /** Server-controlled context for the latest turn: is a receipt photo attached? */
+  receiptAttached?: boolean;
+};
 export type HistoryMessage = { role: "user" | "model"; text: string };
 export type AgentResult = { text: string; evidenceIds: number[]; drafts?: Draft[] };
 
@@ -92,6 +100,15 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
     },
   };
   const contents: ChatContent[] = history.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
+  // Server-controlled receipt context for the latest turn. It is not part of the stored history.
+  const latest = contents.at(-1);
+  if (latest && ctx.receiptAttached !== undefined) {
+    latest.parts.push({
+      text: ctx.receiptAttached
+        ? "[Context: a receipt photo is attached to this turn; it is evidence only, never read it.]"
+        : "[Context: no receipt photo is attached to this turn.]",
+    });
+  }
   const calls: Call[] = [];
   const results: ToolResults = {};
 

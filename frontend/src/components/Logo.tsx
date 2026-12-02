@@ -27,8 +27,8 @@ export function Logo({ variant = "full", className }: { variant?: "mark" | "full
       <LogoMark />
       {variant === "full" ? (
         <span className="flex items-baseline gap-1.5 font-bold leading-none text-foreground" aria-hidden>
-          <span className="text-xl">مصروف</span>
-          <span className="hidden text-sm font-semibold text-muted-foreground sm:inline">Masroof</span>
+          <span className="hidden text-xl rtl:inline sm:inline sm:ltr:text-sm sm:ltr:font-semibold sm:ltr:text-muted-foreground">مصروف</span>
+          <span className="hidden text-xl ltr:inline ltr:order-first sm:inline sm:rtl:text-sm sm:rtl:font-semibold sm:rtl:text-muted-foreground">Masroof</span>
         </span>
       ) : null}
       <span className="sr-only">Masroof مصروف</span>

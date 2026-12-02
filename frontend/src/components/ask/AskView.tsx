@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { PencilLineIcon, RotateCcwIcon } from "lucide-react";
-import { Composer } from "@/components/ask/Composer";
+import { Composer, MAX_ATTACHMENTS, type PendingAttachment } from "@/components/ask/Composer";
+import { ReceiptUploadError, uploadReceiptImage } from "@/lib/evidence";
 import { ExamplePrompts } from "@/components/ask/ExamplePrompts";
 import { ManualEntrySheet } from "@/components/ask/ManualEntrySheet";
 import { SaveCard } from "@/components/ask/SaveCard";
@@ -15,18 +16,24 @@ import { NotebookLoader } from "@/components/NotebookLoader";
 import { Button } from "@/components/ui/button";
 import type { CategoryOption } from "@/lib/category-options";
 import { buildHistory, isHandwritten, MAX_TEXT, type ChatMessage } from "@/lib/chat";
+import { isConfirmation } from "@/lib/confirm";
 import { parseErrorAction, type Draft, type EntrySource } from "@/lib/drafts";
 import type { Dict, DictKey, Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
-type AgentReply = { text: string; evidenceIds: number[]; drafts?: Draft[] };
+type AgentReply = { text: string; evidenceIds: number[]; drafts?: Draft[]; blocked?: boolean; reason?: string };
+type ParseReply = { drafts?: Draft[]; blocked?: boolean; reason?: string; confirmIntent?: boolean };
 
 /** /api/agent status -> the message shown in place of an answer. */
 function errorKey(status: number): DictKey {
+  if (status === 429) return "errRateLimited";
   if (status === 503) return "chatErrNotConfigured";
   if (status === 400) return "chatErrBadInput";
   return "chatErrUnavailable";
 }
+
+type OpenConfirm = { confirm: () => void };
 
 /**
  * Ask: one thread for questions and for logging. Typed text goes to /api/agent, voice to /api/parse,
@@ -39,14 +46,21 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
   const [sources, setSources] = useState<Record<string, EntrySource>>({});
   const [pending, setPending] = useState(false);
   const [manual, setManual] = useState(false);
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
   // Synchronous guard: a double tap on Send posts once.
   const inFlight = useRef(false);
   const counter = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
+  const attachmentsRef = useRef<PendingAttachment[]>([]);
+  const openConfirmRef = useRef<OpenConfirm | null>(null);
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+  useEffect(() => {
+    attachmentsRef.current = attachments;
+  }, [attachments]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
@@ -54,13 +68,17 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
 
   const nextId = (role: string) => `${role}-${++counter.current}`;
 
-  /** Runs one request; `build` turns the response into the model's reply. Returns false when the user was sent to setup. */
-  async function run(update: (m: ChatMessage[]) => ChatMessage[], request: () => Promise<Response>, build: (res: Response) => Promise<ChatMessage>) {
+  /** Runs one request; `build` turns the response into the model's reply. */
+  async function run(
+    update: (m: ChatMessage[]) => ChatMessage[],
+    request: () => Promise<Response>,
+    build: (res: Response) => Promise<ChatMessage | null>,
+  ) {
     if (inFlight.current) return;
     inFlight.current = true;
     setPending(true);
     setMessages(update);
-    let reply: ChatMessage;
+    let reply: ChatMessage | null = null;
     try {
       const res = await request();
       if (res.status === 409) {
@@ -74,13 +92,13 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
       inFlight.current = false;
       setPending(false);
     }
-    // Functional: anything added while the request was pending (a manual draft, a saved card) stays.
-    setMessages((m) => [...m, reply]);
+    // Functional: anything added while the request was pending stays.
+    if (reply) setMessages((m) => [...m, reply]);
   }
 
   const failed = (text: string): ChatMessage => ({ id: nextId("model"), role: "model", text, evidenceIds: [], failed: true });
 
-  function ask(update: (m: ChatMessage[]) => ChatMessage[]) {
+  function ask(update: (m: ChatMessage[]) => ChatMessage[], receiptAttached: boolean) {
     const thread = update(messagesRef.current);
     return run(
       update,
@@ -88,12 +106,19 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
         apiFetch("/api/agent", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ history: buildHistory(thread) }),
+          body: JSON.stringify({ history: buildHistory(thread), receiptAttached }),
         }),
       async (res) => {
         if (!res.ok) return failed(t[errorKey(res.status)]);
         const data = (await res.json()) as AgentReply;
-        const reply: ChatMessage = { id: nextId("model"), role: "model", text: data.text, evidenceIds: data.evidenceIds ?? [], drafts: data.drafts };
+        const reply: ChatMessage = {
+          id: nextId("model"),
+          role: "model",
+          text: data.text,
+          evidenceIds: data.evidenceIds ?? [],
+          drafts: data.drafts,
+          blocked: data.blocked,
+        };
         if (data.drafts?.length) setSources((s) => ({ ...s, [reply.id]: "text" }));
         return reply;
       },
@@ -101,18 +126,28 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
   }
 
   function parse(body: FormData | { text: string }) {
+    const pendingConfirm = openConfirmRef.current !== null;
     return run(
       (m) => m,
-      () =>
-        body instanceof FormData
-          ? apiFetch("/api/parse", { method: "POST", body })
-          : apiFetch("/api/parse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      () => {
+        if (body instanceof FormData) {
+          if (pendingConfirm) body.append("pendingConfirm", "1");
+          return apiFetch("/api/parse", { method: "POST", body });
+        }
+        // Text parse doesn't carry pendingConfirm; confirm-by-yes is handled client-side.
+        return apiFetch("/api/parse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      },
       async (res) => {
         if (!res.ok) {
           const action = parseErrorAction(res.status);
           return failed(action.kind === "setup" ? t.chatErrUnavailable : t[action.key]);
         }
-        const data = (await res.json()) as { drafts?: Draft[] };
+        const data = (await res.json()) as ParseReply;
+        if (data.confirmIntent) {
+          openConfirmRef.current?.confirm();
+          return null;
+        }
+        if (data.blocked) return { id: nextId("model"), role: "model", text: t.chatBlocked, evidenceIds: [], blocked: true };
         if (!data.drafts?.length) return failed(t.noDrafts);
         const reply: ChatMessage = { id: nextId("model"), role: "model", text: t.askVoiceReply, evidenceIds: [], drafts: data.drafts };
         setSources((s) => ({ ...s, [reply.id]: "voice" }));
@@ -123,27 +158,87 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
 
   function send(text: string) {
     const q = text.trim().slice(0, MAX_TEXT);
-    if (!q || inFlight.current) return;
-    const msg: ChatMessage = { id: nextId("user"), role: "user", text: q, evidenceIds: [] };
-    void ask((m) => [...m, msg]);
+    const receiptAttached = attachmentsRef.current.length > 0;
+    if ((!q && !receiptAttached) || inFlight.current) return;
+
+    if (q && isConfirmation(q) && openConfirmRef.current) {
+      openConfirmRef.current.confirm();
+      setMessages((m) => [...m, { id: nextId("user"), role: "user", text: q, evidenceIds: [] }]);
+      return;
+    }
+
+    const msg: ChatMessage = { id: nextId("user"), role: "user", text: q || t.receiptPhoto, evidenceIds: [] };
+    void ask((m) => [...m, msg], receiptAttached);
   }
 
-  function onAudio(audio: Blob) {
-    const fd = new FormData();
-    fd.append("audio", audio, `voice.${audio.type.includes("ogg") ? "ogg" : "webm"}`);
-    void parse(fd);
+  async function onAudio(audio: Blob) {
+    const form = new FormData();
+    form.append("audio", audio, `voice.${audio.type.includes("ogg") ? "ogg" : "webm"}`);
+    // A short "yes"/"ok" while a confirm card is open confirms it via /api/parse pendingConfirm.
+    if (openConfirmRef.current) {
+      void parse(form);
+      return;
+    }
+    await transcribeAndSend(form);
   }
 
-  function onDraft(draft: Draft) {
+  /** Transcribe recorded voice with Whisper, then route the transcript through the agent. */
+  async function transcribeAndSend(form: FormData) {
+    try {
+      const res = await apiFetch("/api/transcribe", { method: "POST", body: form });
+      if (!res.ok) return toast.error(res.status === 503 ? t.errAiNotConfigured : res.status === 429 ? t.errRateLimited : t.errAiUnavailable);
+      const { text } = (await res.json()) as { text: string };
+      if (!text.trim()) return toast.error(t.noDrafts);
+      send(text);
+    } catch {
+      toast.error(t.errNetwork);
+    }
+  }
+
+  function onTranscript(text: string) {
+    // A short confirmation while a confirm card is open confirms it without clicking.
+    if (isConfirmation(text) && openConfirmRef.current) {
+      openConfirmRef.current.confirm();
+      return;
+    }
+    // Web Speech voice goes through the agent so it can ask for a receipt photo or accept "skip".
+    send(text);
+  }
+
+  async function addFiles(files: File[]) {
+    const room = MAX_ATTACHMENTS - attachmentsRef.current.length;
+    if (room <= 0) {
+      toast.error(t.askPhotoLimit);
+      return;
+    }
+    const selected = files.slice(0, room);
+    if (files.length > room) toast.error(t.askPhotoLimit);
+    setUploading(true);
+    try {
+      for (const file of selected) {
+        try {
+          const receipt = await uploadReceiptImage(file);
+          setAttachments((a) => (a.length >= MAX_ATTACHMENTS ? a : [...a, receipt]));
+        } catch (e) {
+          toast.error(t[e instanceof ReceiptUploadError ? e.key : "errNetwork"]);
+        }
+      }
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function onDraft(draft: Draft, receiptIds: number[] = []) {
     const id = nextId("model");
-    setMessages((m) => [...m, { id, role: "model", text: t.askVoiceReply, evidenceIds: [], drafts: [draft] }]);
+    setMessages((m) => [...m, { id, role: "model", text: t.askVoiceReply, evidenceIds: [], drafts: [draft], receiptIds }]);
     setSources((s) => ({ ...s, [id]: "form" }));
     setManual(false);
   }
 
-  const voice = useVoice({ t, onAudio, onTranscript: (x) => void parse({ text: x }) });
+  const voice = useVoice({ t, onAudio, onTranscript });
   const lastId = messages.at(-1)?.id;
   const empty = messages.length === 0;
+  const pendingEvidenceIds = attachments.map((a) => a.id);
 
   return (
     <div className="flex flex-col gap-5">
@@ -196,27 +291,47 @@ export function AskView({ t, lang, categories, today }: { t: Dict; lang: Lang; c
                 )}
                 {/* Retry re-asks the agent, so only an agent failure (it follows a user message) can retry. */}
                 {m.failed && m.id === lastId && messages.at(-2)?.role === "user" && (
-                  <Button type="button" variant="outline" size="sm" className="h-11" onClick={() => void ask((all) => all.filter((x) => x.id !== m.id))} disabled={pending}>
+                  <Button type="button" variant="outline" size="sm" className="h-11" onClick={() => void ask((all) => all.filter((x) => x.id !== m.id), attachmentsRef.current.length > 0)} disabled={pending}>
                     <RotateCcwIcon aria-hidden />
                     {t.chatRetry}
                   </Button>
                 )}
               </div>
               {m.drafts?.length ? (
-                <SaveCard t={t} lang={lang} drafts={m.drafts} source={sources[m.id] ?? "text"} categories={categories} today={today} />
+                <SaveCard
+                  t={t}
+                  lang={lang}
+                  drafts={m.drafts}
+                  source={sources[m.id] ?? "text"}
+                  categories={categories}
+                  today={today}
+                  evidenceIds={m.receiptIds ?? pendingEvidenceIds}
+                  registerConfirm={(fn) => {
+                    openConfirmRef.current = fn ? { confirm: fn } : null;
+                  }}
+                  onSaved={() => setAttachments([])}
+                />
               ) : null}
             </li>
           ),
         )}
       </ol>
-      {/* Outside the aria-live list, so the status is announced once and not as a list addition. */}
-      {/* The live region stays mounted so the loader's caption is announced when it appears. */}
       <div aria-live="polite" className="self-start empty:hidden">
         {pending && <NotebookLoader size="sm" label={t.chatThinking} />}
       </div>
       <div ref={endRef} />
 
-      <Composer t={t} lang={lang} pending={pending} voice={voice} onSend={send} />
+      <Composer
+        t={t}
+        lang={lang}
+        pending={pending}
+        voice={voice}
+        attachments={attachments}
+        uploading={uploading}
+        onAddFiles={(files) => void addFiles(files)}
+        onRemoveAttachment={(id) => setAttachments((a) => a.filter((x) => x.id !== id))}
+        onSend={send}
+      />
       <ManualEntrySheet t={t} lang={lang} categories={categories} today={today} open={manual} onClose={() => setManual(false)} onDraft={onDraft} />
     </div>
   );

@@ -170,7 +170,7 @@ export default async function InsightsPage() {
                 <li key={r.seriesKey} className="flex items-center gap-3 px-4 py-3">
                   <RepeatIcon className="size-4 shrink-0 text-ink-2" aria-hidden />
                   <div className="min-w-0 flex-1">
-                    <p dir="auto" className="truncate font-medium">
+                    <p className="truncate font-medium">
                       {displayMerchant(r.merchantNorm)}
                     </p>
                     <p className="num text-xs text-ink-2">{fill(t.subsCharges, { n: localDigits(r.amounts.length, lang) })}</p>

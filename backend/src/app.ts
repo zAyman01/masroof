@@ -11,6 +11,8 @@ import { agentRoute } from "./routes/agent/route";
 import { categoriesRoute } from "./routes/categories/route";
 import { dashboardRoute } from "./routes/dashboard/route";
 import { entriesRoute } from "./routes/entries/route";
+import { evidenceRoute } from "./routes/evidence/route";
+import { transcribeRoute } from "./routes/transcribe/route";
 import { findingsRoute } from "./routes/findings/route";
 import { goalsRoute } from "./routes/goals/route";
 import { insightsRoute } from "./routes/insights/route";
@@ -40,10 +42,14 @@ export function createApp(opts: AppOptions = {}) {
   const app = new Hono<AppEnv>();
   app.use("*", logger());
   app.use("/api/*", cors({ origin: opts.origins ?? originsFromEnv() }));
-  // Largest legitimate body is an audio upload (the parse route enforces its own exact cap).
+  // Largest legitimate body is a receipt image (10 MB) or an audio upload (5 MB); each route
+  // still enforces its own exact cap below this outer guard.
   app.use(
     "/api/*",
-    bodyLimit({ maxSize: CONFIG.capture.maxAudioBytes + 64 * 1024, onError: (c) => c.json({ error: "payload too large" }, 413) }),
+    bodyLimit({
+      maxSize: Math.max(CONFIG.capture.maxAudioBytes, CONFIG.capture.maxImageBytes) + 64 * 1024,
+      onError: (c) => c.json({ error: "payload too large" }, 413),
+    }),
   );
   app.get("/health", (c) => c.json({ ok: true }));
 
@@ -58,6 +64,8 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/api/goals", goalsRoute);
   app.route("/api/findings", findingsRoute);
   app.route("/api/entries", entriesRoute);
+  app.route("/api/evidence", evidenceRoute);
+  app.route("/api/transcribe", transcribeRoute);
   app.route("/api/agent", agentRoute);
   app.route("/api/categories", categoriesRoute);
   app.route("/api/dashboard", dashboardRoute);

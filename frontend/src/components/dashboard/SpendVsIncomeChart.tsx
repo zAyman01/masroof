@@ -54,7 +54,7 @@ export function SpendVsIncomeChart({ daily, income, t, lang }: { daily: DailySer
     >
       <div className="graph-paper border border-rule">
       <ChartContainer config={config} className="h-60 w-full">
-        <ComposedChart data={rows} margin={{ top: 18, right: 12, left: 8, bottom: 0 }} accessibilityLayer>
+        <ComposedChart data={rows} margin={{ top: 18, right: rtl ? 8 : 12, left: rtl ? 12 : 8, bottom: 0 }} accessibilityLayer>
           <defs>
             <linearGradient id={wash} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--color-spend)" stopOpacity={0.28} />
@@ -72,7 +72,7 @@ export function SpendVsIncomeChart({ daily, income, t, lang }: { daily: DailySer
                   lines: [
                     ...(r.spend !== null ? [{ label: t.tblSpent, value: money(r.spend), color: "var(--chart-1)" }] : []),
                     { label: t.income, value: money(r.income), color: "var(--ink)" },
-                    ...(r.projected !== null && r.spend === null ? [{ label: t.chartRunOutLabel.split(" ")[0], value: money(r.projected), color: "var(--chart-3)" }] : []),
+                    ...(r.projected !== null && r.spend === null ? [{ label: t.chartRunOutShort, value: money(r.projected), color: "var(--chart-3)" }] : []),
                   ],
                 })}
               />

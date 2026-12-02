@@ -1,45 +1,33 @@
 import { describe, expect, it } from "vitest";
-import type { AgentModel } from "./gemini";
-import { fromOpenAIMessage, toOpenAIMessages, withFailover } from "./openrouter-agent";
+import {
+  DEFAULT_GUARD_MODELS,
+  DEFAULT_MODELS,
+  fromOpenAIMessage,
+  guardModelChain,
+  modelChain,
+  parseModelList,
+  toOpenAIMessages,
+} from "./openrouter-agent";
 
-const stub = (name: string, fail = false): AgentModel & { calls: string[] } => {
-  const calls: string[] = [];
-  return {
-    calls,
-    async chat() {
-      calls.push("chat");
-      if (fail) throw new Error(`${name} down`);
-      return { role: "model", parts: [{ text: name }] };
-    },
-    async generateJson() {
-      calls.push("json");
-      if (fail) throw new Error(`${name} down`);
-      return `"${name}"`;
-    },
-  };
-};
-const req = { systemInstruction: "s", contents: [], tools: [], toolMode: "auto" as const };
-
-describe("withFailover", () => {
-  it("uses the primary while it works", async () => {
-    const p = stub("p");
-    const b = stub("b");
-    expect((await withFailover(p, b).chat(req)).parts[0].text).toBe("p");
-    expect(b.calls).toEqual([]);
+describe("model chain", () => {
+  it("uses the documented answer chain by default", () => {
+    expect(modelChain({})).toEqual([...DEFAULT_MODELS]);
+    expect(modelChain({})).toEqual([
+      "anthropic/claude-haiku-5.5",
+      "deepseek/deepseek-v4.1-flash",
+      "baidu/ernie-5.5-flash-preview:free",
+    ]);
   });
 
-  it("switches to the backup on failure and stays there", async () => {
-    const p = stub("p", true);
-    const b = stub("b");
-    const m = withFailover(p, b);
-    expect((await m.chat(req)).parts[0].text).toBe("b");
-    expect(await m.generateJson({ systemInstruction: "", parts: [], responseJsonSchema: {} })).toBe('"b"');
-    expect(p.calls).toEqual(["chat"]);
+  it("uses the free guard model by default", () => {
+    expect(guardModelChain({})).toEqual([...DEFAULT_GUARD_MODELS]);
   });
 
-  it("returns the primary unchanged without a backup", () => {
-    const p = stub("p");
-    expect(withFailover(p, null)).toBe(p);
+  it("splits, trims and drops empty overrides", () => {
+    expect(modelChain({ OPENROUTER_MODELS: " a , b ,, " })).toEqual(["a", "b"]);
+    expect(guardModelChain({ GUARD_MODEL: "cheap/model" })).toEqual(["cheap/model"]);
+    expect(parseModelList(undefined, ["x"])).toEqual(["x"]);
+    expect(parseModelList("   ", ["x"])).toEqual(["x"]);
   });
 });
 

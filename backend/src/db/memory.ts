@@ -2,12 +2,14 @@ import type { Category, Nature, Piasters, Txn } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
 import type {
   Db,
+  Evidence,
   FindingStateInput,
   FindingStateRow,
   FixedItem,
   FixedItemInput,
   Goal,
   GoalInput,
+  NewEvidence,
   NewTarget,
   NewTxn,
   NewUser,
@@ -30,12 +32,15 @@ type MerchantMemoryRow = { userId: number; merchantNorm: string; categoryId: num
 type FindingStateRowFull = FindingStateRow & { userId: number };
 type FeedbackRow = { userId: number; findingType: string; notHelpfulCount: number };
 type TargetRow = Target & { userId: number };
+type CounterRow = { key: string; count: number; expiresAt: number };
 
 type Data = {
   users: UserRow[];
   categories: Category[];
   fixedItems: (FixedItem & { userId: number })[];
   transactions: TxnRow[];
+  transactionEvidence: Evidence[];
+  usageCounters: CounterRow[];
   merchantMemory: MerchantMemoryRow[];
   goals: (Goal & { userId: number })[];
   targets: TargetRow[];
@@ -54,6 +59,8 @@ export class MemoryDb implements Db {
     categories: [],
     fixedItems: [],
     transactions: [],
+    transactionEvidence: [],
+    usageCounters: [],
     merchantMemory: [],
     goals: [],
     targets: [],
@@ -126,6 +133,10 @@ export class MemoryDb implements Db {
     return this.data.transactions.some((t) => t.id === id && t.userId === userId);
   }
 
+  async batchExists(userId: number, batchId: string): Promise<boolean> {
+    return this.data.transactions.some((t) => t.userId === userId && t.batchId === batchId);
+  }
+
   async listTxns(userId: number, from: string, to: string): Promise<Txn[]> {
     return this.data.transactions
       .filter((t) => t.userId === userId && t.deletedAt === null && t.date >= from && t.date <= to)
@@ -173,7 +184,6 @@ export class MemoryDb implements Db {
         id,
         batchId,
         batchIndex: i,
-        evidencePath: t.evidencePath ?? null,
         deletedAt: null,
         createdAt,
       });
@@ -189,6 +199,72 @@ export class MemoryDb implements Db {
   async restoreTxn(userId: number, id: number): Promise<void> {
     const row = this.data.transactions.find((t) => t.id === id && t.userId === userId);
     if (row) row.deletedAt = null;
+  }
+
+  async insertEvidence(userId: number, rows: NewEvidence[]): Promise<Evidence[]> {
+    return rows.map((r) => {
+      const id = nextId(this.data.transactionEvidence);
+      const evidence: Evidence = { id, userId, transactionId: null, ...clone(r), createdAt: nowSec() };
+      this.data.transactionEvidence.push(evidence);
+      return clone(evidence);
+    });
+  }
+
+  async getEvidence(userId: number, ids: number[]): Promise<Evidence[]> {
+    const wanted = new Set(ids);
+    return clone(this.data.transactionEvidence.filter((e) => e.userId === userId && wanted.has(e.id)));
+  }
+
+  async listEvidenceForTxns(userId: number, txnIds: number[]): Promise<Evidence[]> {
+    const wanted = new Set(txnIds);
+    return clone(
+      this.data.transactionEvidence.filter(
+        (e) => e.userId === userId && e.transactionId !== null && wanted.has(e.transactionId),
+      ),
+    );
+  }
+
+  async attachEvidence(userId: number, txnIds: number[], evidenceIds: number[]): Promise<void> {
+    const wanted = new Set(evidenceIds);
+    const pending = this.data.transactionEvidence.filter(
+      (e) => e.userId === userId && e.transactionId === null && wanted.has(e.id),
+    );
+    if (pending.length === 0) return;
+    const txnIdsOwned = txnIds.filter((id) => this.data.transactions.some((t) => t.id === id && t.userId === userId));
+    const createdAt = nowSec();
+    for (const p of pending) {
+      for (const transactionId of txnIdsOwned) {
+        const exists = this.data.transactionEvidence.some(
+          (e) => e.transactionId === transactionId && e.storagePath === p.storagePath,
+        );
+        if (exists) continue;
+        this.data.transactionEvidence.push({
+          id: nextId(this.data.transactionEvidence),
+          userId,
+          transactionId,
+          storagePath: p.storagePath,
+          mimeType: p.mimeType,
+          sizeBytes: p.sizeBytes,
+          createdAt,
+        });
+      }
+    }
+    const pendingIds = new Set(pending.map((p) => p.id));
+    this.data.transactionEvidence = this.data.transactionEvidence.filter((e) => !pendingIds.has(e.id));
+  }
+
+  async bumpCounter(key: string, expiresAt: number): Promise<number> {
+    // Keys already encode their window, so a hit is always the current window; expiry is only
+    // for cleanup. Comparing against the wall clock here would make injected test clocks reset
+    // valid counters.
+    const row = this.data.usageCounters.find((c) => c.key === key);
+    if (row) {
+      row.count += 1;
+      row.expiresAt = Math.max(row.expiresAt, expiresAt);
+      return row.count;
+    }
+    this.data.usageCounters.push({ key, count: 1, expiresAt });
+    return 1;
   }
 
   async listFixedItems(userId: number): Promise<FixedItem[]> {

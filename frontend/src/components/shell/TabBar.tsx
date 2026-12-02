@@ -57,7 +57,7 @@ export function TabBar({ t }: { t: Dict }) {
             className="pointer-events-none absolute bottom-1.5 start-0 h-2 w-1/4 px-5 text-green transition-transform duration-500 ease-[cubic-bezier(.34,1.56,.64,1)] motion-reduce:transition-none"
             style={{ transform: `translateX(${(dir === "rtl" ? -100 : 100) * activeIndex}%)` }}
           >
-            <svg viewBox="0 0 100 8" preserveAspectRatio="none" className="size-full overflow-visible">
+            <svg viewBox="0 0 100 8" preserveAspectRatio="none" className="size-full overflow-visible rtl:-scale-x-100">
               <Pen key={activeIndex} d="M2 5 C30 2 70 7 98 3" delay={0.2} duration={0.4} vectorEffect="non-scaling-stroke" />
             </svg>
           </li>

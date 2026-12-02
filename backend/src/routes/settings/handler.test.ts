@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb, migrate, type Db } from "@/db/client";
 import { countRows, getUser, listFixedItems } from "@/db/repo";
-import { handleGetSettings, handlePostSettings, type SettingsDeps } from "./handler";
+import { handleGetSettings, handlePatchLanguage, handlePostSettings, type SettingsDeps } from "./handler";
 
 let db: Db;
 const deps = (): SettingsDeps => ({ getDb: () => db });
@@ -106,5 +106,46 @@ describe("/api/settings", async () => {
     ]);
     expect(await countRows(db, "users")).toBe(1);
     expect(await countRows(db, "fixedItems")).toBe(profile.fixedItems.length);
+  });
+
+  it("PATCH /language updates only language for an existing profile", async () => {
+    const { userId } = await (await handlePostSettings(post(profile), newLogin, deps())).json();
+    const res = await handlePatchLanguage(
+      new Request("http://localhost/api/settings/language", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ language: "en" }),
+      }),
+      { authId: "auth-a", userId },
+      deps(),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ language: "en" });
+    expect(await getUser(db, userId)).toMatchObject({ name: "Mona", language: "en", salary: 1_250_050, payDay: 25 });
+  });
+
+  it("PATCH /language returns 404 before setup and 400 on invalid language", async () => {
+    const r404 = await handlePatchLanguage(
+      new Request("http://localhost/api/settings/language", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ language: "en" }),
+      }),
+      newLogin,
+      deps(),
+    );
+    expect(r404.status).toBe(404);
+
+    const { userId } = await (await handlePostSettings(post(profile), newLogin, deps())).json();
+    const r400 = await handlePatchLanguage(
+      new Request("http://localhost/api/settings/language", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ language: "fr" }),
+      }),
+      { authId: "auth-a", userId },
+      deps(),
+    );
+    expect(r400.status).toBe(400);
   });
 });

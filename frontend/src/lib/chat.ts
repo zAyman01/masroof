@@ -12,18 +12,22 @@ export type ChatMessage = {
   drafts?: Draft[];
   /** An assistant bubble that shows an error, not a model answer: never sent back. */
   failed?: boolean;
+  /** A guard refusal: shown to the user, but never sent back into model history. */
+  blocked?: boolean;
+  /** Pending receipt evidence ids attached to this turn's drafts. */
+  receiptIds?: number[];
 };
 
 export type HistoryMessage = { role: "user" | "model"; text: string };
 
 /**
- * The `history` body for /api/agent: failed and blank turns dropped, text clipped to MAX_TEXT,
- * the last MAX_HISTORY messages, starting with a user message (the API requires it).
- * Adjacent user turns left by a failed answer are merged by the server.
+ * The `history` body for /api/agent: failed, blocked and blank turns dropped, text clipped to
+ * MAX_TEXT, the last MAX_HISTORY messages, starting with a user message (the API requires it).
+ * Adjacent user turns left by a dropped answer are merged by the server.
  */
 export function buildHistory(messages: ChatMessage[]): HistoryMessage[] {
   const kept = messages
-    .filter((m) => !m.failed && m.text.trim() !== "")
+    .filter((m) => !m.failed && !m.blocked && m.text.trim() !== "")
     .map((m) => ({ role: m.role, text: m.text.trim().slice(0, MAX_TEXT) }));
   let out = kept.slice(-MAX_HISTORY);
   while (out.length > 0 && out[0].role !== "user") out = out.slice(1);

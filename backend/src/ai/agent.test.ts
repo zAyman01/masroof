@@ -8,7 +8,7 @@ import { formatMoney } from "@masroof/domain/money";
 import { buildSnapshot } from "../services/ledger";
 import { runAgent, MAX_TOOL_CALLS } from "./agent";
 import { fallbackAnswer } from "./fallbacks";
-import type { AgentModel, ChatContent, ChatPart, ChatRequest } from "./gemini";
+import type { AgentModel, ChatContent, ChatPart, ChatRequest } from "./model";
 import { buildSystemPrompt, REFUSAL_MARKER_AR, REFUSAL_MARKER_EN } from "./system-prompt";
 import { PIASTER_METRICS, PLAIN_METRICS, SHARE_METRICS, TOOLS, type ToolContext } from "./tools";
 import { createUser } from "../db/repo";

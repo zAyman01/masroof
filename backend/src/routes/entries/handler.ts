@@ -1,13 +1,15 @@
 import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
-import { insertTxns, setMerchantMemory, type NewTxn } from "@/db/repo";
+import { attachEvidence, batchExists, getEvidence, insertTxns, setMerchantMemory, type NewTxn } from "@/db/repo";
+import { enforceRateLimit, rateLimitResponse } from "@/rate-limit";
 import { isRealDate } from "@/lib/today";
+import { CONFIG } from "@masroof/domain/config";
 import { normalizeMerchant } from "@masroof/domain/text";
 
-export type EntriesDeps = { getDb: () => Db | Promise<Db> };
+export type EntriesDeps = { getDb: () => Db | Promise<Db>; now: () => Date };
 
-export const defaultDeps: EntriesDeps = { getDb: () => getDb() };
+export const defaultDeps: EntriesDeps = { getDb: () => getDb(), now: () => new Date() };
 
 const MAX_ENTRIES = 20;
 const MAX_BATCH_ID = 100;
@@ -32,6 +34,8 @@ const bodySchema = z.object({
     .array(z.object({ merchantNorm: z.string().max(200), categoryKey: z.string().max(60) }))
     .max(MAX_ENTRIES)
     .default([]),
+  /** Pending receipt photos uploaded before Confirm. */
+  evidenceIds: z.array(z.number().int().positive()).max(CONFIG.capture.maxImagesPerMessage).default([]),
 });
 
 function error(status: number, message: string): Response {
@@ -39,11 +43,12 @@ function error(status: number, message: string): Response {
 }
 
 /**
- * POST /api/entries. `{ batchId, source?, entries: Draft[], corrected? }` -> `{ ids }`.
- * The only place drafts become saved transactions. Re-validates everything (flags are not trusted).
+ * POST /api/entries. `{ batchId, source?, entries: Draft[], corrected?, evidenceIds? }` -> `{ ids }`.
+ * The only place drafts become saved transactions. Re-validates everything (flags are not trusted)
+ * and attaches each pending receipt photo to every record in the batch. Rate-limited per user.
  * Idempotent per batchId: a replay returns the first call's ids and inserts nothing.
  * `corrected` entries with a non-empty merchant and a known category go to merchant memory.
- * Errors: 400 invalid body, 409 no profile.
+ * Errors: 400 invalid body, 409 no profile, 429 rate limited, 500 save failed.
  */
 export async function handleEntries(req: Request, userId: number | null, deps: EntriesDeps = defaultDeps): Promise<Response> {
   let json: unknown;
@@ -59,6 +64,9 @@ export async function handleEntries(req: Request, userId: number | null, deps: E
   try {
     if (userId === null) return error(409, "no profile");
     const db = await deps.getDb();
+    const decision = await enforceRateLimit(db, `user:${userId}`, "entries", deps.now());
+    if (!decision.allowed) return rateLimitResponse(decision);
+
     const categories = new Map((await getCategories(db)).map((c) => [c.key, c]));
 
     const rows: NewTxn[] = [];
@@ -76,13 +84,24 @@ export async function handleEntries(req: Request, userId: number | null, deps: E
       });
     }
 
-    const ids = await insertTxns(db, userId, body.batchId, rows);
-
-    for (const c of body.corrected) {
-      const merchantNorm = normalizeMerchant(c.merchantNorm);
-      const category = categories.get(c.categoryKey);
-      if (merchantNorm && category) await setMerchantMemory(db, userId, merchantNorm, category.id);
+    const evidenceIds = [...new Set(body.evidenceIds)];
+    // A replayed Confirm's pending rows were already attached and deleted, so only a first save
+    // validates that every evidence id exists and belongs to this user.
+    if (evidenceIds.length > 0 && !(await batchExists(db, userId, body.batchId))) {
+      const found = await getEvidence(db, userId, evidenceIds);
+      if (found.length !== evidenceIds.length) return error(400, "unknown evidence");
     }
+
+    const ids = await db.transaction(async (tx) => {
+      const saved = await insertTxns(tx, userId, body.batchId, rows);
+      if (evidenceIds.length > 0) await attachEvidence(tx, userId, saved, evidenceIds);
+      for (const c of body.corrected) {
+        const merchantNorm = normalizeMerchant(c.merchantNorm);
+        const category = categories.get(c.categoryKey);
+        if (merchantNorm && category) await setMerchantMemory(tx, userId, merchantNorm, category.id);
+      }
+      return saved;
+    });
 
     return Response.json({ ids });
   } catch (e) {

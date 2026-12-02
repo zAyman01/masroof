@@ -25,6 +25,8 @@ export type EntriesPayload = {
   source: EntrySource;
   entries: Draft[];
   corrected: { merchantNorm: string; categoryKey: string }[];
+  /** Pending receipt photos uploaded before Confirm. */
+  evidenceIds?: number[];
 };
 
 /** EGP text typed by the user ("1,250", "١٢٥٠", "99.5") -> positive piasters, or null. */
@@ -100,6 +102,8 @@ export function parseErrorAction(status: number): { kind: "setup" } | { kind: "m
   switch (status) {
     case 409:
       return { kind: "setup" };
+    case 429:
+      return { kind: "message", key: "errRateLimited" };
     case 503:
       return { kind: "message", key: "errAiNotConfigured" };
     case 422:
@@ -137,8 +141,11 @@ export function buildEntriesPayload(
   source: EntrySource,
   original: Draft[],
   edited: Draft[],
+  evidenceIds: number[] = [],
 ): EntriesPayload {
-  return { batchId, source, entries: edited, corrected: computeCorrected(original, edited) };
+  const payload: EntriesPayload = { batchId, source, entries: edited, corrected: computeCorrected(original, edited) };
+  if (evidenceIds.length > 0) payload.evidenceIds = evidenceIds;
+  return payload;
 }
 
 export type FormFields = {

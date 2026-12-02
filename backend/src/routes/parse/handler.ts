@@ -1,21 +1,39 @@
 import { z } from "zod";
-import { getModel, MissingApiKeyError, type ModelClient } from "@/ai/gemini";
 import { demoEntries, demoFallbackEnabled } from "@/ai/demo-fallback";
+import { checkInput } from "@/ai/guard";
+import { MissingApiKeyError, type ModelClient } from "@/ai/model";
+import { getGuardModel, getModel } from "@/ai/openrouter-agent";
 import { parseEntries, ParseError, type ParseInput } from "@/ai/parser";
 import { postProcess } from "@/ai/postprocess";
+import { getUser, listMerchantMemoryKeys, listRecentTxns } from "@/db/repo";
 import { getDb, type Db } from "@/db/client";
-import { listMerchantMemoryKeys, listRecentTxns } from "@/db/repo";
+import { clientIp, enforceRateLimit, rateLimitResponse } from "@/rate-limit";
 import { CONFIG } from "@masroof/domain/config";
 import { todayCairo } from "@/lib/today";
+import { isConfirmation } from "@/ai/confirm";
 import { MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured } from "@/ai/whisper";
 
 export type ParseDeps = {
   getClient: () => ModelClient;
+  getGuard?: () => ModelClient | null;
   getDb: () => Db | Promise<Db>;
   now: () => Date;
+  /** Audio -> transcript. Defaults to the mandatory Groq Whisper call. */
+  transcribe?: (audio: { data: Buffer; mimeType: string }) => Promise<string>;
 };
 
-export const defaultDeps: ParseDeps = { getClient: () => getModel(), getDb: () => getDb(), now: () => new Date() };
+async function transcribe(audio: { data: Buffer; mimeType: string }): Promise<string> {
+  if (!whisperConfigured()) throw new MissingWhisperKeyError();
+  return (await transcribeWithWhisper(audio)).text;
+}
+
+export const defaultDeps: ParseDeps = {
+  getClient: () => getModel(),
+  getGuard: () => getGuardModel(),
+  getDb: () => getDb(),
+  now: () => new Date(),
+  transcribe,
+};
 
 const { maxAudioBytes, maxTextChars } = CONFIG.capture;
 /** Multipart framing on top of the audio bytes; a declared length above cap + this is rejected unread. */
@@ -28,8 +46,10 @@ function error(status: number, message: string): Response {
   return Response.json({ error: message }, { status });
 }
 
+type ReadInput = { input: ParseInput; pendingConfirm: boolean };
+
 /** Reads the request into a `ParseInput`, or returns the error response. Audio stays in memory. */
-async function readInput(req: Request): Promise<ParseInput | Response> {
+async function readInput(req: Request): Promise<ReadInput | Response> {
   const contentType = (req.headers.get("content-type") ?? "").toLowerCase();
 
   if (contentType.startsWith("application/json")) {
@@ -41,7 +61,7 @@ async function readInput(req: Request): Promise<ParseInput | Response> {
     }
     const parsed = textBody.safeParse(body);
     if (!parsed.success) return error(400, `text must be 1..${maxTextChars} characters`);
-    return { text: parsed.data.text };
+    return { input: { text: parsed.data.text }, pendingConfirm: false };
   }
 
   if (contentType.startsWith("multipart/form-data")) {
@@ -59,7 +79,10 @@ async function readInput(req: Request): Promise<ParseInput | Response> {
     const mimeType = audio.type.split(";")[0].trim().toLowerCase();
     if (!mimeType.startsWith("audio/")) return error(415, "audio/* upload required");
     if (audio.size === 0) return error(400, "empty audio");
-    return { audio: { data: Buffer.from(await audio.arrayBuffer()), mimeType } };
+    return {
+      input: { audio: { data: Buffer.from(await audio.arrayBuffer()), mimeType } },
+      pendingConfirm: form.get("pendingConfirm") === "1",
+    };
   }
 
   return error(415, "use application/json or multipart/form-data");
@@ -67,20 +90,37 @@ async function readInput(req: Request): Promise<ParseInput | Response> {
 
 /**
  * POST /api/parse. JSON `{ text }` (1..1000 chars) or multipart `audio` (audio/*, <= 5 MB)
- * -> `{ drafts }`. Errors: 400 bad input, 409 no profile, 413 too large, 415 wrong type,
- * 422 model reply invalid, 502 model call failed, 503 GEMINI_API_KEY not set.
+ * -> `{ drafts }`. Voice is always transcribed by Groq Whisper first; audio never reaches a
+ * model. Input passes the layered guard before the answer model. Errors: 400 bad input,
+ * 409 no profile, 413 too large, 415 wrong type, 422 model reply invalid, 429 rate limited,
+ * 502 model/transcription call failed, 503 OPENROUTER_API_KEY or WHISPER_API_KEY not set.
+ * A blocked turn is `200 { drafts: [], blocked: true, reason }`.
  * With DEMO_PARSE_FALLBACK=1 (non-production), a failed model call returns the cached demo
  * drafts plus `demoFallback: true` instead of 502 (see src/ai/demo-fallback.ts).
  */
 export async function handleParse(req: Request, userId: number | null, deps: ParseDeps = defaultDeps): Promise<Response> {
-  const rawInput = await readInput(req);
-  if (rawInput instanceof Response) return rawInput;
+  if (userId === null) return error(409, "no profile");
+  const db = await deps.getDb();
+  const now = deps.now();
 
-  let input: ParseInput = rawInput;
+  // Counted before any guard or model work. Voice and text have separate budgets.
+  const isAudio = (req.headers.get("content-type") ?? "").toLowerCase().startsWith("multipart/form-data");
+  const ipDecision = await enforceRateLimit(db, `ip:${clientIp(req)}`, "ai_ip", now);
+  if (!ipDecision.allowed) return rateLimitResponse(ipDecision);
+  const decision = await enforceRateLimit(db, `user:${userId}`, isAudio ? "parse_audio" : "parse_text", now);
+  if (!decision.allowed) return rateLimitResponse(decision);
+
+  const read = await readInput(req);
+  if (read instanceof Response) return read;
+
+  let input: ParseInput = read.input;
+  let transcript = "";
   try {
-    if ("audio" in input && input.audio && whisperConfigured()) {
-      const transcript = await transcribeWithWhisper(input.audio);
-      input = { text: transcript.text };
+    if (input.audio) {
+      transcript = await (deps.transcribe ?? transcribe)(input.audio);
+      // A short "yes" while a confirm card is open confirms it; it is not a new purchase.
+      if (read.pendingConfirm && isConfirmation(transcript)) return Response.json({ drafts: [], confirmIntent: true });
+      input = { text: transcript };
     }
   } catch (e) {
     if (e instanceof MissingWhisperKeyError) return error(503, "WHISPER_API_KEY not set");
@@ -89,10 +129,14 @@ export async function handleParse(req: Request, userId: number | null, deps: Par
   }
 
   try {
+    const text = input.text ?? transcript;
+    const verdict = await checkInput(text, { model: deps.getGuard?.() ?? null });
+    if (!verdict.allow) {
+      console.warn(`parse blocked: ${verdict.reason}`);
+      return Response.json({ drafts: [], blocked: true, reason: verdict.reason });
+    }
+
     const client = deps.getClient();
-    if (userId === null) return error(409, "no profile");
-    const db = await deps.getDb();
-    const now = deps.now();
     const nowMs = now.getTime();
     const ctx = {
       today: todayCairo(now),
@@ -125,7 +169,7 @@ export async function handleParse(req: Request, userId: number | null, deps: Par
     }
     return Response.json({ drafts });
   } catch (e) {
-    if (e instanceof MissingApiKeyError) return error(503, "GEMINI_API_KEY not set");
+    if (e instanceof MissingApiKeyError) return error(503, "OPENROUTER_API_KEY not set");
     if (e instanceof ParseError) return error(422, "could not understand the model reply");
     console.error("parse failed", e instanceof Error ? e.name : typeof e);
     return error(502, "model unavailable");

@@ -1,12 +1,14 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { SearchIcon } from "lucide-react";
 import { Ledger } from "@/components/Ledger";
 import type { LedgerRow } from "@/lib/dashboard";
 import { fill } from "@/lib/insights";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { filterRows, type LedgerFilter } from "@/lib/ledger-filter";
+import { findRowPeriod, parseTxnHash } from "@/lib/ledger-groups";
 import { cn } from "@/lib/utils";
 
 function Chips<V extends string>({ label, value, options, onChange }: { label: string; value: V; options: { v: V; text: string }[]; onChange: (v: V) => void }) {
@@ -30,49 +32,92 @@ function Chips<V extends string>({ label, value, options, onChange }: { label: s
   );
 }
 
-/** The full ledger with a search field and type / nature chips above it. */
-export function LedgerView({ rows, t, lang, title }: { rows: LedgerRow[]; t: Dict; lang: Lang; title: string }) {
+/** The ledger with a search field and type / nature chips above it; optionally shows `idleContent` (e.g. years/months) until a search or filter is active. */
+export function LedgerView({
+  rows,
+  t,
+  lang,
+  title,
+  searchPlaceholder,
+  idleContent,
+  showFilters = true,
+  total = false,
+  forwardHash = false,
+}: {
+  rows: LedgerRow[];
+  t: Dict;
+  lang: Lang;
+  title: string;
+  searchPlaceholder?: string;
+  idleContent?: ReactNode;
+  showFilters?: boolean;
+  total?: boolean;
+  forwardHash?: boolean;
+}) {
+  const router = useRouter();
   const id = useId();
   const [f, setF] = useState<LedgerFilter>({ query: "", type: "all", nature: "all" });
-  const shown = useMemo(() => filterRows(rows, f), [rows, f]);
+  const filtering = f.query.trim() !== "" || (showFilters && (f.type !== "all" || f.nature !== "all"));
+  const shown = useMemo(
+    () => filterRows(rows, showFilters ? f : { query: f.query, type: "all", nature: "all" }),
+    [rows, f, showFilters],
+  );
+
+  useEffect(() => {
+    if (!forwardHash) return;
+    const txnId = parseTxnHash(window.location.hash);
+    if (txnId === null) return;
+    const period = findRowPeriod(rows, txnId);
+    if (period) router.replace(`/ledger/${period.year}/${period.month}#txn-${txnId}`);
+  }, [forwardHash, rows, router]);
+
+  const placeholder = searchPlaceholder ?? t.filterSearch;
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="space-y-3">
         <div className="relative">
           <label htmlFor={`${id}-q`} className="sr-only">
-            {t.filterSearch}
+            {placeholder}
           </label>
           <SearchIcon className="pointer-events-none absolute inset-s-0 top-1/2 size-4 -translate-y-1/2 text-ink-2" aria-hidden />
           <input
             id={`${id}-q`}
             type="search"
-            dir="auto"
             value={f.query}
-            placeholder={t.filterSearch}
+            placeholder={placeholder}
             onChange={(e) => setF({ ...f, query: e.target.value })}
             className="field ps-7"
           />
         </div>
-        <Chips
-          label={t.type}
-          value={f.type}
-          onChange={(type) => setF({ ...f, type })}
-          options={[{ v: "all", text: t.filterAll }, { v: "expense", text: t.typeExpense }, { v: "income", text: t.typeIncome }]}
-        />
-        <Chips
-          label={t.filterNature}
-          value={f.nature}
-          onChange={(nature) => setF({ ...f, nature })}
-          options={[{ v: "all", text: t.filterAll }, { v: "fixed", text: t.tagFixed }, { v: "variable", text: t.tagVariable }]}
-        />
-        <p aria-live="polite" className="num text-sm text-ink-2">
-          {fill(t.filterCount, { n: localDigits(shown.length, lang) })}
-        </p>
+        {showFilters && (
+          <>
+            <Chips
+              label={t.type}
+              value={f.type}
+              onChange={(type) => setF({ ...f, type })}
+              options={[{ v: "all", text: t.filterAll }, { v: "expense", text: t.typeExpense }, { v: "income", text: t.typeIncome }]}
+            />
+            <Chips
+              label={t.filterNature}
+              value={f.nature}
+              onChange={(nature) => setF({ ...f, nature })}
+              options={[{ v: "all", text: t.filterAll }, { v: "fixed", text: t.tagFixed }, { v: "variable", text: t.tagVariable }]}
+            />
+          </>
+        )}
+        {(filtering || !idleContent) && (
+          <p aria-live="polite" className="num text-sm text-ink-2">
+            {fill(t.filterCount, { n: localDigits(shown.length, lang) })}
+          </p>
+        )}
       </div>
-      {shown.length === 0 && rows.length > 0 ? (
+      {idleContent && !filtering ? (
+        idleContent
+      ) : shown.length === 0 && rows.length > 0 ? (
         <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.filterNone}</p>
       ) : (
-        <Ledger rows={shown} t={t} lang={lang} title={title} />
+        <Ledger rows={shown} t={t} lang={lang} title={title} total={total} />
       )}
     </div>
   );

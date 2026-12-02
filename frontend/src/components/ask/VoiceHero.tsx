@@ -27,7 +27,7 @@ export function VoiceHero({ t, lang, voice, pending }: { t: Dict; lang: Lang; vo
 
       <div className="relative grid size-36 place-items-center">
         {/* The ring fills as the 60 seconds run out. */}
-        <svg aria-hidden viewBox="0 0 100 100" className="absolute inset-0 -rotate-90">
+        <svg aria-hidden viewBox="0 0 100 100" className="absolute inset-0 -rotate-90 rtl:-scale-x-100">
           <circle cx="50" cy="50" r="47" fill="none" strokeWidth="2" className="stroke-rule" />
           <circle
             cx="50"

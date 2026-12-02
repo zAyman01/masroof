@@ -3,6 +3,7 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SetupForm, type SetupInitial } from "@/components/SetupForm";
 import { piastersToEgpText } from "@/lib/drafts";
 import { dict } from "@/lib/i18n";
+import { resolveLang } from "@/lib/lang";
 import { loadProfile } from "@/lib/profile";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export default async function SetupPage() {
   const profile = await loadProfile();
   const { categories } = await backendFetch<{ categories: CategoryOption[] }>("/api/categories");
   const fixedCategories = categories.filter((c) => c.kind === "expense" && c.nature === "fixed");
-  const lang = profile?.language ?? "ar";
+  const lang = await resolveLang();
 
   let initial: SetupInitial | null = null;
   if (profile) {

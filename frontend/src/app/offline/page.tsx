@@ -1,10 +1,14 @@
+import type { Metadata } from "next";
 import { Logo } from "@/components/Logo";
 import { NotebookArt } from "@/components/NotebookLoader";
 import { RetryButton } from "@/components/pwa/RetryButton";
 import { dict } from "@/lib/i18n";
 import { resolveLang } from "@/lib/lang";
 
-export const metadata = { title: "Offline — Masroof" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = dict(await resolveLang());
+  return { title: `${t.offlineTitle} — ${t.appName}` };
+}
 
 /** Public, static-looking shell the service worker serves when the network is down: the notebook lies open and still. */
 export default async function OfflinePage() {

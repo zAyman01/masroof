@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NO_ANSWER, type AgentResult } from "../../src/ai/agent";
-import type { AgentModel, ChatRequest } from "../../src/ai/gemini";
+import type { AgentModel, ChatRequest } from "../../src/ai/model";
 import type { Draft } from "../../src/ai/postprocess";
 import { REFUSAL_MARKER_AR, REFUSAL_MARKER_EN } from "../../src/ai/system-prompt";
 import { getFindings } from "../../src/services/coach";

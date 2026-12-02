@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
@@ -39,8 +39,10 @@ export function ConfirmCard({
   source,
   categories,
   today,
+  evidenceIds = [],
   onCancel,
   onSaved,
+  registerConfirm,
   compact = false,
 }: {
   t: Dict;
@@ -49,9 +51,12 @@ export function ConfirmCard({
   source: EntrySource;
   categories: CategoryOption[];
   today: string;
+  evidenceIds?: number[];
   onCancel: () => void;
   /** Called with the saved ids after a successful save instead of going to the dashboard (Ask stays in place). */
   onSaved?: (ids: number[]) => void;
+  /** Registers the confirm action so a short "yes"/"ok" can confirm this card. */
+  registerConfirm?: (confirm: (() => void) | null) => void;
   /** Inside a chat thread: no heading or intro, the thread already says what this is. */
   compact?: boolean;
 }) {
@@ -100,7 +105,7 @@ export function ConfirmCard({
       const res = await apiFetch("/api/entries", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(buildEntriesPayload(batchId, source, drafts, edited)),
+        body: JSON.stringify(buildEntriesPayload(batchId, source, drafts, edited, evidenceIds)),
       });
       if (res.status === 409) {
         router.push("/setup");
@@ -125,6 +130,15 @@ export function ConfirmCard({
       setSubmitting(false);
     }
   }
+
+  useEffect(() => {
+    registerConfirm?.(() => {
+      void confirm();
+    });
+    return () => registerConfirm?.(null);
+    // confirm closes over current state; registration is refreshed by renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
 
   return (
     <section aria-labelledby={`${ids}-title`} className="space-y-5">
@@ -263,6 +277,10 @@ export function ConfirmCard({
         })}
       </ol>
 
+      {evidenceIds.length > 0 && (
+        <p className="text-xs text-ink-2">{t.receiptPhotos}: {localDigits(evidenceIds.length, lang)}</p>
+      )}
+
       {error && (
         <p role="alert" className="text-sm font-medium text-destructive">
           {error}
@@ -276,7 +294,7 @@ export function ConfirmCard({
         <Button
           type="button"
           className="h-12 text-base sm:flex-1"
-          onClick={confirm}
+          onClick={() => void confirm()}
           disabled={submitting || rows.length === 0}
           aria-busy={submitting}
         >

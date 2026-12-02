@@ -1,32 +1,42 @@
 "use server";
 
-import { headers } from "next/headers";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 /**
- * Sign-in runs on the server so the session lands in httpOnly cookies. A failure says only whether
- * Supabase refused for sending too many emails (try later) or for anything else.
+ * Sign-in runs on the server so the session lands in httpOnly cookies.
  */
-export type AuthResult = { ok: true } | { ok: false; reason: "invalid" | "rate_limit" | "failed" };
+export type AuthResult =
+  | { ok: true }
+  | { ok: false; reason: "invalid_email" | "invalid_password" | "invalid_credentials" | "rate_limit" | "failed" };
 
 const emailSchema = z.email().max(254);
+const passwordSchema = z.string().min(1).max(256);
 
 /**
- * Emails a sign-in link (creates the account on first sign-in; signup is open). The link lands on
- * /auth/confirm on this same origin, which must be in the project's allowed redirect URLs; that
- * route exchanges it for the session cookies.
+ * Returns a typed failure reason without leaking whether the email exists.
  */
-export async function sendLoginLink(email: string): Promise<AuthResult> {
-  const parsed = emailSchema.safeParse(String(email).trim());
-  if (!parsed.success) return { ok: false, reason: "invalid" };
+export async function signInWithPassword(email: string, password: string): Promise<AuthResult> {
+  const parsedEmail = emailSchema.safeParse(String(email).trim());
+  if (!parsedEmail.success) return { ok: false, reason: "invalid_email" };
+
+  const parsedPassword = passwordSchema.safeParse(String(password));
+  if (!parsedPassword.success) return { ok: false, reason: "invalid_password" };
+
   const supabase = await createSupabaseServerClient();
-  const origin = (await headers()).get("origin");
-  const emailRedirectTo = origin ? `${origin}/auth/confirm` : undefined;
-  const { error } = await supabase.auth.signInWithOtp({ email: parsed.data, options: { shouldCreateUser: true, emailRedirectTo } });
+  const { error } = await supabase.auth.signInWithPassword({
+    email: parsedEmail.data,
+    password: parsedPassword.data,
+  });
   if (!error) return { ok: true };
-  // The cause stays in the server log; the address does not.
-  console.error("sendLoginLink failed:", error.status, error.code, error.message);
-  const limited = error.status === 429 || /rate.?limit/i.test(`${error.code} ${error.message}`);
-  return { ok: false, reason: limited ? "rate_limit" : "failed" };
+
+  // The cause stays in the server log; credentials do not.
+  console.error("signInWithPassword failed:", error.status, error.code, error.message);
+  if (error.status === 429 || /rate.?limit/i.test(`${error.code} ${error.message}`)) {
+    return { ok: false, reason: "rate_limit" };
+  }
+  if (error.code === "invalid_credentials" || error.status === 400) {
+    return { ok: false, reason: "invalid_credentials" };
+  }
+  return { ok: false, reason: "failed" };
 }

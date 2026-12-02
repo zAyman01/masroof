@@ -51,11 +51,13 @@ export async function proxy(request: NextRequest) {
     response = NextResponse.rewrite(new URL(pathname + search, BACKEND_ORIGIN), { request: { headers } });
   } else if (!signedIn && !isPublicPath(pathname)) {
     response = NextResponse.redirect(new URL("/login", request.url));
-  } else if (signedIn && (pathname === "/login" || pathname === "/")) {
+  } else if (signedIn && pathname === "/login") {
     response = NextResponse.redirect(new URL("/dashboard", request.url));
   } else {
-    // Pass the refreshed cookies on so Server Components read the new session.
-    response = NextResponse.next({ request });
+    // Pass the refreshed cookies and pathname on so Server Components read the new session and route.
+    const headers = new Headers(request.headers);
+    headers.set("x-pathname", pathname);
+    response = NextResponse.next({ request: { headers } });
   }
   for (const { name, value, options } of refreshed) response.cookies.set(name, value, options);
   return response;

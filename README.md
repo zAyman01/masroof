@@ -145,9 +145,8 @@ Get the project DB connection strings from the Supabase dashboard (Project Setti
 Check these before a demo:
 
 - **JWT signing keys on.** The backend verifies tokens against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` (ES256/RS256). Older projects sign with a shared HS256 secret and publish no keys; enable JWT signing keys under Project Settings → JWT Keys.
-- **Email OTP template.** Authentication → Emails → Magic Link must include `{{ .Token }}` so the email carries the 6-digit code (the app does not use links, which open the wrong browser from an installed PWA).
-- **Custom SMTP for the demo.** Supabase's built-in sender allows only a few emails per hour. Configure custom SMTP (for example Resend's free tier) under Authentication → SMTP Settings.
-- Signup is open with no limits (hackathon demo). Add an allowlist or per-user caps on `/api/agent` and `/api/parse` before any public launch.
+- **Email + password sign-in.** `/login` signs in existing users via `signInWithPassword` (no self-signup UI). Provision users in Supabase Auth and set initial passwords via `backend/scripts/set-user-passwords.ts` (requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`).
+- Add an allowlist or per-user caps on `/api/agent` and `/api/parse` before any public launch.
 
 ### Storage buckets
 

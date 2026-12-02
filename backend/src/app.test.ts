@@ -100,7 +100,7 @@ describe("input guards", () => {
   it("413 for a body above the upload cap", async () => {
     const res = await app.request("/api/settings", {
       method: "POST",
-      headers: { ...authed, "content-type": "application/json", "content-length": String(10 * 1024 * 1024) },
+      headers: { ...authed, "content-type": "application/json", "content-length": String(11 * 1024 * 1024) },
       body: "{}",
     });
     expect(res.status).toBe(413);
