@@ -14,12 +14,14 @@ import type { Category, Txn } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
 import type {
   Db,
+  Evidence,
   FindingStateInput,
   FindingStateRow,
   FixedItem,
   FixedItemInput,
   Goal,
   GoalInput,
+  NewEvidence,
   NewTarget,
   NewTxn,
   NewUser,
@@ -138,6 +140,11 @@ export class PrismaDb implements Db {
     return row !== null;
   }
 
+  async batchExists(userId: number, batchId: string): Promise<boolean> {
+    const row = await this.client.transaction.findFirst({ where: { userId, batchId }, select: { id: true } });
+    return row !== null;
+  }
+
   async listTxns(userId: number, from: string, to: string): Promise<Txn[]> {
     const rows = await this.client.transaction.findMany({
       where: { userId, deletedAt: null, date: { gte: from, lte: to } },
@@ -207,7 +214,6 @@ export class PrismaDb implements Db {
             source: t.source as TxnSource,
             batchId,
             batchIndex: i,
-            evidencePath: t.evidencePath ?? null,
             createdAt,
           },
           select: { id: true },
@@ -237,6 +243,77 @@ export class PrismaDb implements Db {
 
   async restoreTxn(userId: number, id: number): Promise<void> {
     await this.client.transaction.updateMany({ where: { id, userId }, data: { deletedAt: null } });
+  }
+
+  async insertEvidence(userId: number, rows: NewEvidence[]): Promise<Evidence[]> {
+    const createdAt = nowSec();
+    const out: Evidence[] = [];
+    for (const r of rows) {
+      const row = await this.client.transactionEvidence.create({
+        data: { userId, storagePath: r.storagePath, mimeType: r.mimeType, sizeBytes: r.sizeBytes, createdAt },
+        select: { id: true, userId: true, transactionId: true, storagePath: true, mimeType: true, sizeBytes: true, createdAt: true },
+      });
+      out.push(row);
+    }
+    return out;
+  }
+
+  async getEvidence(userId: number, ids: number[]): Promise<Evidence[]> {
+    if (ids.length === 0) return [];
+    return this.client.transactionEvidence.findMany({
+      where: { userId, id: { in: ids } },
+      select: { id: true, userId: true, transactionId: true, storagePath: true, mimeType: true, sizeBytes: true, createdAt: true },
+    });
+  }
+
+  async listEvidenceForTxns(userId: number, txnIds: number[]): Promise<Evidence[]> {
+    if (txnIds.length === 0) return [];
+    return this.client.transactionEvidence.findMany({
+      where: { userId, transactionId: { in: txnIds } },
+      orderBy: { id: "asc" },
+      select: { id: true, userId: true, transactionId: true, storagePath: true, mimeType: true, sizeBytes: true, createdAt: true },
+    });
+  }
+
+  async attachEvidence(userId: number, txnIds: number[], evidenceIds: number[]): Promise<void> {
+    if (txnIds.length === 0 || evidenceIds.length === 0) return;
+    await this.transaction(async (tx) => {
+      const client = (tx as PrismaDb).client;
+      const pending = await client.transactionEvidence.findMany({
+        where: { userId, transactionId: null, id: { in: evidenceIds } },
+        select: { id: true, storagePath: true, mimeType: true, sizeBytes: true },
+      });
+      if (pending.length === 0) return;
+      const owned = await client.transaction.findMany({
+        where: { userId, id: { in: txnIds } },
+        select: { id: true },
+      });
+      const createdAt = nowSec();
+      const rows = pending.flatMap((p) =>
+        owned.map((t) => ({
+          userId,
+          transactionId: t.id,
+          storagePath: p.storagePath,
+          mimeType: p.mimeType,
+          sizeBytes: p.sizeBytes,
+          createdAt,
+        })),
+      );
+      if (rows.length > 0) await client.transactionEvidence.createMany({ data: rows, skipDuplicates: true });
+      await client.transactionEvidence.deleteMany({ where: { id: { in: pending.map((p) => p.id) } } });
+    });
+  }
+
+  async bumpCounter(key: string, expiresAt: number): Promise<number> {
+    const rows = await this.client.$queryRaw<{ count: number }[]>`
+      INSERT INTO "usage_counters" ("key", "count", "expires_at")
+      VALUES (${key}, 1, ${expiresAt})
+      ON CONFLICT ("key") DO UPDATE SET
+        "count" = "usage_counters"."count" + 1,
+        "expires_at" = GREATEST("usage_counters"."expires_at", ${expiresAt})
+      RETURNING "count"
+    `;
+    return Number(rows[0]?.count ?? 0);
   }
 
   async listFixedItems(userId: number): Promise<FixedItem[]> {
@@ -386,6 +463,10 @@ export class PrismaDb implements Db {
         return this.client.fixedItem.count();
       case "transactions":
         return this.client.transaction.count();
+      case "transactionEvidence":
+        return this.client.transactionEvidence.count();
+      case "usageCounters":
+        return this.client.usageCounter.count();
       case "merchantMemory":
         return this.client.merchantMemory.count();
       case "goals":

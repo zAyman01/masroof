@@ -450,6 +450,9 @@
   color: var(--green);
   z-index: 4;
 }
+[dir="ltr"] .nb-scrib {
+  transform: scaleX(-1);
+}
 .nb-scrib path {
   stroke-dasharray: 60;
   animation: nb-scrib 1.8s ease-in-out infinite;

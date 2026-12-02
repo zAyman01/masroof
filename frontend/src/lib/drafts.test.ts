@@ -68,6 +68,7 @@ describe("flags", () => {
 describe("parseErrorAction", () => {
   it("maps statuses to friendly outcomes", () => {
     expect(parseErrorAction(409)).toEqual({ kind: "setup" });
+    expect(parseErrorAction(429)).toEqual({ kind: "message", key: "errRateLimited" });
     expect(parseErrorAction(503)).toEqual({ kind: "message", key: "errAiNotConfigured" });
     expect(parseErrorAction(422)).toEqual({ kind: "message", key: "errUnderstand" });
     expect(parseErrorAction(502)).toEqual({ kind: "message", key: "errAiUnavailable" });
@@ -114,6 +115,13 @@ describe("buildEntriesPayload", () => {
       source: "voice",
       entries: edited,
       corrected: [{ merchantNorm: "بنزين", categoryKey: "transport_fuel" }],
+    });
+    expect(buildEntriesPayload("batch-1", "text", original, edited, [7, 8])).toEqual({
+      batchId: "batch-1",
+      source: "text",
+      entries: edited,
+      corrected: [{ merchantNorm: "بنزين", categoryKey: "transport_fuel" }],
+      evidenceIds: [7, 8],
     });
   });
 });

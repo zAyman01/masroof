@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ModelClient, ModelRequest } from "./gemini";
+import type { ModelClient, ModelRequest } from "./model";
 import { parseEntries, ParseError, RESPONSE_JSON_SCHEMA } from "./parser";
 import type { PostProcessContext } from "./postprocess";
 

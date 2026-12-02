@@ -23,7 +23,6 @@ export type NewTxn = {
   note: string;
   natureOverride?: Nature | null;
   source: TxnSource;
-  evidencePath?: string | null;
 };
 
 export type FixedItem = { id: number; name: string; categoryId: number; expectedAmount: Piasters };
@@ -65,11 +64,27 @@ export type TableName =
   | "categories"
   | "fixedItems"
   | "transactions"
+  | "transactionEvidence"
+  | "usageCounters"
   | "merchantMemory"
   | "goals"
   | "targets"
   | "findingState"
   | "findingFeedback";
+
+/** A receipt photo attached to a transaction, or a pending upload before Confirm. */
+export type Evidence = {
+  id: number;
+  userId: number;
+  /** Null until the photo is attached to a saved transaction. */
+  transactionId: number | null;
+  storagePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: number;
+};
+
+export type NewEvidence = { storagePath: string; mimeType: string; sizeBytes: number };
 
 /**
  * Storage seam used by every repository function. The memory implementation powers the
@@ -92,11 +107,22 @@ export interface Db {
   close(): Promise<void>;
 
   txnExists(userId: number, id: number): Promise<boolean>;
+  /** True when this user already saved this batch (a replayed Confirm). */
+  batchExists(userId: number, batchId: string): Promise<boolean>;
   listTxns(userId: number, from: string, to: string): Promise<Txn[]>;
   listRecentTxns(userId: number, sinceMs: number): Promise<RecentTxnRow[]>;
   insertTxns(userId: number, batchId: string, rows: NewTxn[]): Promise<number[]>;
   softDeleteTxn(userId: number, id: number): Promise<void>;
   restoreTxn(userId: number, id: number): Promise<void>;
+
+  insertEvidence(userId: number, rows: NewEvidence[]): Promise<Evidence[]>;
+  getEvidence(userId: number, ids: number[]): Promise<Evidence[]>;
+  listEvidenceForTxns(userId: number, txnIds: number[]): Promise<Evidence[]>;
+  /** Attaches each evidence photo to every transaction in the batch, then clears its pending row. */
+  attachEvidence(userId: number, txnIds: number[], evidenceIds: number[]): Promise<void>;
+
+  /** Atomically increments a window counter and returns the new count. */
+  bumpCounter(key: string, expiresAt: number): Promise<number>;
 
   listFixedItems(userId: number): Promise<FixedItem[]>;
   upsertFixedItem(userId: number, item: FixedItemInput): Promise<number>;

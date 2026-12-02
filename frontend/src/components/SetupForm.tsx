@@ -15,6 +15,10 @@ import { egpTextToPiasters } from "@/lib/drafts";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { normalizeDigits } from "@masroof/domain/text";
 
+function setLangCookie(l: Lang) {
+  document.cookie = `masroof-lang=${l}; path=/; max-age=31536000; samesite=lax`;
+}
+
 type ItemRow = { rowId: number; name: string; categoryKey: string; expected: string; saved: boolean };
 
 export type SetupInitial = {
@@ -58,6 +62,32 @@ export function SetupForm({
   const update = (rowId: number, patch: Partial<ItemRow>) =>
     setItems((xs) => xs.map((x) => (x.rowId === rowId ? { ...x, ...patch } : x)));
 
+  async function onLanguageSelect(l: Lang) {
+    if (busy || l === language) return;
+    setLanguage(l);
+    setErrors((e) => ({ ...e, form: undefined }));
+    if (!initial) {
+      setLangCookie(l);
+      router.refresh();
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await apiFetch("/api/settings/language", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ language: l }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      setLangCookie(l);
+      window.location.assign("/setup");
+    } catch {
+      setLanguage(lang);
+      setErrors((e) => ({ ...e, form: t.errSaveFailed }));
+      setBusy(false);
+    }
+  }
+
   function validate(): Errors {
     const e: Errors = {};
     if (!name.trim()) e.name = t.errName;
@@ -75,6 +105,7 @@ export function SetupForm({
     setErrors(e);
     const firstInvalid = (["name", "salary", "payDay"] as const).find((k) => e[k]);
     if (firstInvalid) document.getElementById(fieldId(firstInvalid))?.focus();
+    else if (e.items) document.getElementById(errId("items"))?.scrollIntoView({ block: "center", behavior: "smooth" });
     if (Object.keys(e).length > 0) return;
     setBusy(true);
     try {
@@ -84,15 +115,21 @@ export function SetupForm({
         body: JSON.stringify({
           name: name.trim(),
           language,
-          salary: salary.trim(),
+          salary: salary.replace(/\s+/g, ""),
           payDay: Number(normalizeDigits(payDay.trim())),
           fixedItems: items
             .filter((i) => i.name.trim())
-            .map((i) => ({ name: i.name.trim(), categoryKey: i.categoryKey, expected: i.expected.trim() })),
+            .map((i) => ({ name: i.name.trim(), categoryKey: i.categoryKey, expected: i.expected.replace(/\s+/g, "") })),
         }),
       });
       if (!res.ok) throw new Error(String(res.status));
+      setLangCookie(language);
       toast.success(t.setupSaved);
+      if (language !== lang) {
+        // Full navigation so <html lang dir>, RootLayout, MotionRoot and AppShell reload in the new language.
+        window.location.assign("/dashboard");
+        return;
+      }
       router.push("/dashboard");
       router.refresh();
     } catch {
@@ -171,7 +208,8 @@ export function SetupForm({
                   name="language"
                   value={l}
                   checked={language === l}
-                  onChange={() => setLanguage(l)}
+                  disabled={busy}
+                  onChange={() => void onLanguageSelect(l)}
                   className="sr-only"
                 />
                 {l === "ar" ? t.languageAr : t.languageEn}

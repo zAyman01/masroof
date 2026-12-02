@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { Undo2Icon } from "lucide-react";
@@ -26,6 +26,9 @@ export function SaveCard({
   source,
   categories,
   today,
+  evidenceIds = [],
+  registerConfirm,
+  onSaved: onSavedExternal,
 }: {
   t: Dict;
   lang: Lang;
@@ -33,16 +36,27 @@ export function SaveCard({
   source: EntrySource;
   categories: CategoryOption[];
   today: string;
+  evidenceIds?: number[];
+  registerConfirm?: (confirm: (() => void) | null) => void;
+  onSaved?: () => void;
 }) {
   const router = useRouter();
   const [state, setState] = useState<SaveCardState>("open");
   const [dismissed, setDismissed] = useState(false);
   const [saved, setSaved] = useState<number[]>([]);
   const undoing = useRef(false);
+  const confirmRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (state === "open") registerConfirm?.(() => confirmRef.current?.());
+    else registerConfirm?.(null);
+    return () => registerConfirm?.(null);
+  }, [state, registerConfirm]);
 
   function onSaved(ids: number[]) {
     setSaved(ids);
     setState((s) => nextSaveState(nextSaveState(s, "tap"), "ok"));
+    onSavedExternal?.();
   }
 
   async function undo() {
@@ -77,7 +91,7 @@ export function SaveCard({
         </span>
         <p className="text-sm font-medium text-green">{fill(t.askSavedN, { n: localDigits(saved.length, lang) })}</p>
         <Button type="button" variant="ghost" size="sm" className="h-11" onClick={() => void undo()}>
-          <Undo2Icon aria-hidden />
+          <Undo2Icon className="rtl:-scale-x-100" aria-hidden />
           {t.undo}
         </Button>
       </div>
@@ -91,8 +105,15 @@ export function SaveCard({
         source={source}
         categories={categories}
         today={today}
+        evidenceIds={evidenceIds}
         compact
-        onCancel={() => setDismissed(true)}
+        registerConfirm={(fn) => {
+          confirmRef.current = fn;
+        }}
+        onCancel={() => {
+          registerConfirm?.(null);
+          setDismissed(true);
+        }}
         onSaved={onSaved}
       />
     </div>

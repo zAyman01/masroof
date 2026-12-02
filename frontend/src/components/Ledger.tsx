@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { LedgerTable } from "@/components/LedgerTable";
+import { LedgerTable, type EvidenceThumb } from "@/components/LedgerTable";
 import type { LedgerRow } from "@/lib/dashboard";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 
@@ -20,8 +20,35 @@ export function Ledger({ rows, t, lang, title, total = false }: { rows: LedgerRo
   const router = useRouter();
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
   const [pending, setPending] = useState<Set<number>>(new Set());
+  const [evidenceByTxn, setEvidenceByTxn] = useState<Record<number, EvidenceThumb[]>>({});
   // Synchronous guard against a double tap before `pending` re-renders.
   const busyRef = useRef(new Set<number>());
+
+  useEffect(() => {
+    const ids = rows.map((r) => r.id);
+    if (ids.length === 0) {
+      setEvidenceByTxn({});
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch(`/api/evidence?transactionIds=${ids.join(",")}`);
+        if (!res.ok || cancelled) return;
+        const body = (await res.json()) as { evidence: Array<{ id: number; transactionId: number; url: string; mimeType: string }> };
+        const map: Record<number, EvidenceThumb[]> = {};
+        for (const e of body.evidence ?? []) {
+          (map[e.transactionId] ??= []).push({ id: e.id, url: e.url, mimeType: e.mimeType });
+        }
+        if (!cancelled) setEvidenceByTxn(map);
+      } catch {
+        // Thumbnails are optional; the ledger still works without them.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [rows]);
 
   const setBusy = (id: number, busy: boolean) => {
     if (busy) busyRef.current.add(id);
@@ -82,6 +109,7 @@ export function Ledger({ rows, t, lang, title, total = false }: { rows: LedgerRo
           caption={title ?? t.ledger}
           highlight={hash}
           total={total}
+          evidenceByTxn={evidenceByTxn}
           action={(r) => (
             <Button
               type="button"

@@ -5,7 +5,7 @@
  */
 import { completedCycles } from "@masroof/domain/cycle";
 import { NO_ANSWER, runAgent, type AgentResult } from "../../src/ai/agent";
-import type { AgentModel, ChatRequest } from "../../src/ai/gemini";
+import type { AgentModel, ChatRequest } from "../../src/ai/model";
 import { REFUSAL_MARKERS } from "../../src/ai/system-prompt";
 import { getDb, migrate, type Db } from "../../src/db/client";
 import { generateKarim, loadLedger, type SeedLedger } from "../../src/db/seed-data";

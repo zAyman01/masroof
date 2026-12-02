@@ -1,0 +1,99 @@
+# Masroof App Context
+
+Masroof is a personal expense and pay-cycle budgeting assistant. It helps one authenticated user log spending and income, review drafts before saving, track fixed commitments, goals, and pay-cycle budgets, and ask questions about their own money.
+
+## Product Principles
+
+- **Confirm before save**: AI can parse or draft entries, but nothing is saved until the user presses Confirm.
+- **User data only**: the assistant answers from the signed-in user's own records, categories, goals, targets, and findings.
+- **Evidence is not AI input**: receipt photos are visual proof only. They are never OCR'd, never parsed, and never sent to any model.
+- **Fixed copy for blocked input**: prompt injection or clearly off-topic requests are blocked with fixed refusal copy and do not reach the answer model.
+
+## Core User Flows
+
+### Ask / Log
+
+- The Ask screen is one thread for questions and logging.
+- Text questions go to `/api/agent`.
+- Voice input is recorded in the browser. Recorded voice is always transcribed with Groq Whisper; purchase-logging voice without an attached receipt is routed through the agent so it can ask for a bill photo or accept "skip" before drafting. A short "yes/ok" while a confirm card is open confirms it instead.
+- Voice transcription endpoints: `/api/parse` (transcribe + parse) and `/api/transcribe` (Whisper-only, returns `{ text }`). `WHISPER_API_KEY` is required.
+- Manual entry builds a draft locally and can attach up to 3 optional receipt photos directly in the manual sheet; those photos are local to that draft.
+- Any parsed draft renders a confirm card. Save happens only through Confirm.
+
+### Confirm
+
+- The confirm card is editable before save.
+- A short "yes/ok" confirmation (text, Web Speech transcript, or audio transcript with a pending confirm card) confirms the open card.
+- Confirm posts to `/api/entries` with `batchId`, entries, optional corrections, and optional `evidenceIds`.
+- Save is idempotent by `batchId`.
+
+### Receipt Photos
+
+- Users can attach up to 3 receipt images per message, via chat composer or manual add.
+- Receipt photo is optional; when logging a new purchase without one, the assistant asks for it and the user can say "skip".
+- Supported image types: JPEG, PNG, WEBP, HEIC, HEIF. Max 10 MB each. PDF is not accepted.
+- Images are uploaded to `/api/evidence`, stored privately in Supabase Storage bucket `bill-evidence`, and recorded as pending evidence rows.
+- On Confirm, each pending photo is attached to every transaction in the saved batch.
+- Ledger rows can show receipt thumbnails through short-lived signed URLs.
+
+### Ledger / Dashboard / Insights
+
+- Ledger shows saved records, newest first, and supports delete/undo.
+- Dashboard summarizes the current pay cycle, safe-to-spend, category totals, and recent records.
+- Insights and agent answers must cite/derive numbers from tool or stored data, not guess.
+
+## AI Architecture
+
+### Providers
+
+- Primary provider: OpenRouter.
+- Answer model chain: `anthropic/claude-haiku-5.5` → `deepseek/deepseek-v4.1-flash` → `baidu/ernie-5.5-flash-preview:free`.
+- Guard model chain: `baidu/ernie-5.5-flash-preview:free`.
+- Speech-to-text: Groq Whisper via OpenAI-compatible `/audio/transcriptions`. `WHISPER_API_KEY` is required for voice.
+
+### Input Guard
+
+1. **Regex/pattern guard**: obvious prompt injection is hard-blocked.
+2. **Small classifier model**: blocks injection, or off-topic with confidence >= 0.7.
+3. **Main model scope prompt**: final gate; classifier failures/timeouts fail open.
+
+Blocked responses:
+- Agent: `200 { text, evidenceIds: [], blocked: true, reason }`
+- Parse: `200 { drafts: [], blocked: true, reason }`
+
+Blocked/failed turns are not sent back in agent history.
+
+## Rate Limits
+
+Per-user limits (Postgres `usage_counters`, Cairo-day reset where applicable):
+- Agent: 15/min, 200/day
+- Parse text: 10/min, 100/day
+- Parse audio: 10/min, 60/day
+- Entries: 30/min, 500/day
+- Evidence: 10/min, 100/day
+
+Global AI IP burst: 60/min.
+
+Limits are counted before guard/model/storage work. Exceeded requests return 429 with `Retry-After`.
+
+## Data Notes
+
+- `transactions` stores saved records. Drafts are not stored as transactions until confirmed.
+- `transaction_evidence` stores receipt photos. Pending rows have `transactionId = null`; attached rows reference a transaction.
+- `usage_counters` stores rate-limit windows by key.
+- Auth is Supabase; backend resolves the signed-in user and scopes all data by user id.
+
+## Configuration
+
+Required for AI features:
+- `OPENROUTER_API_KEY`
+- `WHISPER_API_KEY` for voice
+- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` for evidence storage
+
+Optional:
+- `OPENROUTER_MODELS`
+- `GUARD_MODEL`
+- `OPENROUTER_BASE_URL`
+- `WHISPER_BASE_URL`
+- `WHISPER_MODEL`
+- `SUPABASE_STORAGE_BUCKET` (default `bill-evidence`)

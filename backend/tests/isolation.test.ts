@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "@/app";
 import type { VerifyToken } from "@/auth/verify";
-import type { AgentModel, ChatContent, ChatPart } from "@/ai/gemini";
+import type { AgentModel, ChatContent, ChatPart } from "@/ai/model";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
 import { createUserForAuth, getFindingStates, insertTxns, listTxns, upsertGoal } from "@/db/repo";

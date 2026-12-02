@@ -59,6 +59,7 @@ model User {
   channelLinks    ChannelLink[]
   fixedItems      FixedItem[]
   transactions    Transaction[]
+  evidence        TransactionEvidence[]
   merchantMemory  MerchantMemory[]
   goals           Goal[]
   targets         Target[]
@@ -131,13 +132,41 @@ model Transaction {
   source        TxnSource
   batchId       String     @map("batch_id")
   batchIndex    Int        @default(0) @map("batch_index")
-  evidencePath  String?    @map("evidence_path")
+  evidence      TransactionEvidence[]
   deletedAt     Int?       @map("deleted_at")
   createdAt     Int        @default(0) @map("created_at")
 
   @@unique([userId, batchId, batchIndex], name: "transactions_batch_uq")
   @@index([userId, date], name: "transactions_user_date_idx")
   @@map("transactions")
+}
+
+/// A receipt photo: pending (transactionId null) until Confirm attaches it to the batch's records.
+model TransactionEvidence {
+  id            Int         @id @default(autoincrement())
+  userId        Int         @map("user_id")
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactionId Int?        @map("transaction_id")
+  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  storagePath   String      @map("storage_path")
+  mimeType      String      @map("mime_type")
+  sizeBytes     Int         @map("size_bytes")
+  createdAt     Int         @default(0) @map("created_at")
+
+  @@unique([transactionId, storagePath], name: "transaction_evidence_uq")
+  @@index([transactionId], name: "transaction_evidence_txn_idx")
+  @@index([userId], name: "transaction_evidence_user_idx")
+  @@map("transaction_evidence")
+}
+
+/// One rate-limit window counter. `key` encodes subject, policy and window.
+model UsageCounter {
+  key       String @id
+  count     Int    @default(0)
+  expiresAt Int    @map("expires_at")
+
+  @@index([expiresAt], name: "usage_counters_expires_idx")
+  @@map("usage_counters")
 }
 
 model MerchantMemory {

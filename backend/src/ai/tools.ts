@@ -12,7 +12,7 @@ import { normalizeMerchant } from "@masroof/domain/text";
 import type { Category, Piasters, Txn } from "@masroof/domain/types";
 import { getFindings } from "../services/coach";
 import { buildSnapshot } from "../services/ledger";
-import type { ModelClient } from "./gemini";
+import type { ModelClient } from "./model";
 import type { Locale } from "./grounding";
 import { parseEntries } from "./parser";
 import type { Draft } from "./postprocess";

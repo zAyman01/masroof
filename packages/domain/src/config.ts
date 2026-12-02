@@ -81,6 +81,10 @@ export const CONFIG = {
     maxAudioSeconds: 60,
     /** Max text input to /api/parse. */
     maxTextChars: 1000,
+    /** Max receipt image upload to /api/evidence (10 MB). */
+    maxImageBytes: 10 * 1024 * 1024,
+    /** Max receipt photos attached to one message. */
+    maxImagesPerMessage: 3,
   },
 } as const;
 

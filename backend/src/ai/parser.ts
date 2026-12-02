@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { EXPENSE_CATEGORY_KEYS, INCOME_CATEGORY_KEYS } from "./categorizer";
-import { getModel, type ModelClient, type ModelPart } from "./gemini";
+import type { ModelClient, ModelPart } from "./model";
+import { getModel } from "./openrouter-agent";
 import { postProcess, type Draft, type PostProcessContext, type RawEntry } from "./postprocess";
 
 /** The model's reply was not valid JSON of the expected shape. API routes map this to HTTP 422. */

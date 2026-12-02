@@ -6,6 +6,8 @@ import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";
 import { pageTotal } from "@/lib/ledger-page";
 import { cn } from "@/lib/utils";
 
+export type EvidenceThumb = { id: number; url: string; mimeType: string };
+
 /**
  * Records as a page of the account book: red header rule, red column rules, the item ("البيان")
  * handwritten, the amount in tabular Plex, and an optional double-ruled page total of the expenses.
@@ -19,6 +21,7 @@ export function LedgerTable({
   highlight,
   total = false,
   action,
+  evidenceByTxn,
 }: {
   rows: LedgerRow[];
   t: Dict;
@@ -27,6 +30,7 @@ export function LedgerTable({
   highlight?: string;
   total?: boolean;
   action?: (row: LedgerRow) => ReactNode;
+  evidenceByTxn?: Record<number, EvidenceThumb[]>;
 }) {
   const rule = "border-margin/55";
   return (
@@ -78,6 +82,22 @@ export function LedgerTable({
                     {tag}
                     {extra ? ` · ${extra}` : ""}
                   </span>
+                  {(evidenceByTxn?.[r.id]?.length ?? 0) > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {evidenceByTxn![r.id].map((e) => (
+                        <a
+                          key={e.id}
+                          href={e.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block size-8 overflow-hidden rounded-sm border border-rule bg-paper-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={e.url} alt={t.receiptPhoto} className="size-full object-cover" loading="lazy" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </td>
                 <td className={cn("num border-s px-2 py-1.5 text-end font-semibold whitespace-nowrap", rule, income && "text-green")}>
                   {income ? "+" : ""}

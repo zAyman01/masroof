@@ -1,13 +1,19 @@
 "use client";
 
-import { useId, useState } from "react";
-import { CheckIcon, MicIcon, SendIcon, XIcon } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { CheckIcon, ImagePlusIcon, MicIcon, SendIcon, XIcon } from "lucide-react";
 import { LiveWave } from "@/components/ask/LiveWave";
 import { MAX_MS, type Voice } from "@/components/ask/useVoice";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { MAX_TEXT } from "@/lib/chat";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { MAX_RECEIPTS_PER_MESSAGE, RECEIPT_ACCEPT, type PendingReceipt } from "@/lib/evidence";
+
+export type PendingAttachment = PendingReceipt;
+export const MAX_ATTACHMENTS = MAX_RECEIPTS_PER_MESSAGE;
+const ACCEPT = RECEIPT_ACCEPT;
 
 export function clock(ms: number, lang: Lang) {
   const s = Math.floor(ms / 1000);
@@ -15,30 +21,46 @@ export function clock(ms: number, lang: Lang) {
 }
 
 /**
- * Pinned above the tab bar. Idle: mic, text, send. While recording the row becomes the recorder
- * itself: discard, the live waveform with its timer, and stop-and-log.
+ * Pinned above the tab bar. Idle: mic, photo picker, text, send. While recording the row becomes
+ * the recorder itself. Attachments are receipt photos uploaded before Confirm (evidence only).
  */
 export function Composer({
   t,
   lang,
   pending,
   voice,
+  attachments,
+  uploading,
+  onAddFiles,
+  onRemoveAttachment,
   onSend,
 }: {
   t: Dict;
   lang: Lang;
   pending: boolean;
   voice: Voice;
+  attachments: PendingAttachment[];
+  uploading: boolean;
+  onAddFiles: (files: File[]) => void;
+  onRemoveAttachment: (id: number) => void;
   onSend: (text: string) => void;
 }) {
   const id = useId();
+  const fileRef = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState("");
   const live = voice.state === "recording" || voice.state === "listening";
+  const canSend = (input.trim().length > 0 || attachments.length > 0) && !pending && !uploading;
 
   function send() {
-    if (!input.trim() || pending) return;
+    if (!canSend) return;
     onSend(input);
     setInput("");
+  }
+
+  function pickFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (files.length > 0) onAddFiles(files);
   }
 
   return (
@@ -57,6 +79,29 @@ export function Composer({
             <span className="sr-only">{t.dialogClose}</span>
           </button>
         </p>
+      )}
+      {attachments.length > 0 && (
+        <ul className="flex flex-wrap gap-2 px-1" aria-label={t.receiptPhotos}>
+          {attachments.map((a) => (
+            <li key={a.id} className="group relative">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={a.url} alt="" className="size-16 rounded-md border border-rule object-cover shadow-[var(--shadow-1)]" />
+              <button
+                type="button"
+                onClick={() => onRemoveAttachment(a.id)}
+                className="absolute -top-1.5 -end-1.5 grid size-6 place-items-center rounded-full border border-rule bg-paper text-ink shadow-[var(--shadow-1)] hover:bg-paper-2"
+              >
+                <XIcon className="size-3" aria-hidden />
+                <span className="sr-only">{t.askPhotoRemove}</span>
+              </button>
+            </li>
+          ))}
+          {uploading && (
+            <li className="grid size-16 place-items-center rounded-md border border-dashed border-rule bg-paper-2 text-xs text-ink-2" role="status">
+              {t.askPhotoUploading}
+            </li>
+          )}
+        </ul>
       )}
       <div className="flex items-end gap-2 rounded-2xl border border-rule bg-paper p-2 shadow-[var(--shadow-2)] transition-[border-color,box-shadow] focus-within:border-green focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--green)_14%,transparent),var(--shadow-2)]">
         {live ? (
@@ -83,6 +128,7 @@ export function Composer({
           </>
         ) : (
           <>
+            <input ref={fileRef} type="file" accept={ACCEPT} capture="environment" multiple className="hidden" onChange={pickFiles} />
             <Button
               type="button"
               variant="ghost"
@@ -93,6 +139,17 @@ export function Composer({
             >
               <MicIcon aria-hidden />
               <span className="sr-only">{t.askMic}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={cn("size-11 shrink-0 rounded-full text-ink-2 hover:bg-paper-2", attachments.length > 0 && "text-green")}
+              onClick={() => fileRef.current?.click()}
+              disabled={pending || uploading || attachments.length >= MAX_ATTACHMENTS}
+            >
+              <ImagePlusIcon aria-hidden />
+              <span className="sr-only">{t.askAttachPhoto}</span>
             </Button>
             <Label htmlFor={`${id}-q`} className="sr-only">
               {t.chatInputLabel}
@@ -113,7 +170,7 @@ export function Composer({
               }}
               className="field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent px-1 py-2.5 outline-none placeholder:text-pencil"
             />
-            <Button type="submit" size="icon" className="size-11 shrink-0 rounded-full" disabled={pending || !input.trim()}>
+            <Button type="submit" size="icon" className="size-11 shrink-0 rounded-full" disabled={!canSend}>
               <SendIcon className="rtl:-scale-x-100" aria-hidden />
               <span className="sr-only">{t.chatSend}</span>
             </Button>

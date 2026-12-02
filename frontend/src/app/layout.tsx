@@ -6,6 +6,7 @@ import { MotionRoot } from "@/components/motion/MotionRoot";
 import { Toaster } from "@/components/ui/sonner";
 import { dict, dirOf } from "@/lib/i18n";
 import { resolveLang } from "@/lib/lang";
+import { marketingCopy } from "@/lib/marketing-copy";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -30,12 +31,16 @@ const playpen = Playpen_Sans_Arabic({
 const NO_MOTION_CSS =
   "[data-m]{opacity:1!important;clip-path:none!important;transform:none!important;stroke-dasharray:none!important;stroke-dashoffset:0!important}[data-m=cover]{display:none!important}";
 
-export const metadata: Metadata = {
-  title: { default: "Masroof — مصروف", template: "%s" },
-  description: "مصروف: سجّل مصاريفك بصوتك واعرف تقدر تصرف كام النهارده.",
-  openGraph: { images: ["/og.png"] },
-  icons: { apple: "/icons/apple-touch-icon.png" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const lang = await resolveLang();
+  const c = marketingCopy(lang);
+  return {
+    title: { default: "Masroof — مصروف", template: "%s" },
+    description: c.metaDescription,
+    openGraph: { images: ["/og.png"] },
+    icons: { apple: "/icons/apple-touch-icon.png" },
+  };
+}
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -59,7 +64,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <style>{NO_MOTION_CSS}</style>
         </noscript>
       </head>
-      <body className="flex min-h-full flex-col bg-desk text-foreground">
+      <body className="flex min-h-full flex-col bg-desk text-foreground" suppressHydrationWarning>
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:ring-2 focus:ring-ring"

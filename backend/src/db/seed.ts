@@ -8,6 +8,7 @@
 import { getDb, migrate } from "./client";
 import { countRows } from "./repo";
 import { generateKarim, loadLedger } from "./seed-data";
+import { generateHistoricalTxns, loadHistoricalTxns } from "./seed-history";
 
 function cairoToday(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date());
@@ -27,6 +28,9 @@ async function main(): Promise<void> {
     const today = cairoToday();
     const ledger = generateKarim(today);
     const userId = await loadLedger(db, ledger, authId);
+    const earliestDate = ledger.txns[0]?.date ?? today;
+    const startYear = Number(today.slice(0, 4)) - 4;
+    await loadHistoricalTxns(db, userId, generateHistoricalTxns({ startYear, beforeDate: earliestDate, payDay: ledger.user.payDay }));
 
     console.log(`Seeded for ${today} (user ${userId}, pay day ${ledger.user.payDay})`);
     console.table({

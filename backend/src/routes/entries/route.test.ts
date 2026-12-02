@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
-import { createUser, getMerchantMemory, listTxns } from "@/db/repo";
+import { createUser, getMerchantMemory, insertEvidence, insertTxns, listEvidenceForTxns, listTxns } from "@/db/repo";
 import { handleDeleteEntry, handlePatchEntry } from "./[id]/handler";
 import { handleEntries, type EntriesDeps } from "./handler";
 
@@ -9,7 +9,7 @@ let db: Db;
 let userId: number;
 let cat: Record<string, number>;
 
-const deps = (): EntriesDeps => ({ getDb: () => db });
+const deps = (): EntriesDeps => ({ getDb: () => db, now: () => new Date(Date.UTC(2026, 2, 10, 12)) });
 
 function entry(over: Record<string, unknown> = {}) {
   return {
@@ -69,6 +69,31 @@ describe("POST /api/entries", async () => {
     const b = await (await handleEntries(post(body), userId, deps())).json();
     expect(b.ids).toEqual(a.ids);
     expect((await rows())).toHaveLength(2);
+  });
+
+  it("attaches each receipt photo to every record in the batch, once", async () => {
+    const [a, b] = await insertEvidence(db, userId, [
+      { storagePath: `${userId}/a.jpg`, mimeType: "image/jpeg", sizeBytes: 10 },
+      { storagePath: `${userId}/b.jpg`, mimeType: "image/jpeg", sizeBytes: 10 },
+    ]);
+    const body = { batchId: "ev", entries: [entry(), entry({ amount: 5000 })], evidenceIds: [a.id, b.id] };
+    const first = await (await handleEntries(post(body), userId, deps())).json();
+    expect(first.ids).toHaveLength(2);
+    expect((await listEvidenceForTxns(db, userId, first.ids))).toHaveLength(4);
+
+    const replay = await (await handleEntries(post(body), userId, deps())).json();
+    expect(replay.ids).toEqual(first.ids);
+    expect((await listEvidenceForTxns(db, userId, first.ids))).toHaveLength(4);
+  });
+
+  it("rejects an unknown or another user's evidence id", async () => {
+    const omar = await createUser(db, { name: "Omar", language: "en", salary: 0, payDay: 1 });
+    const [other] = await insertEvidence(db, omar, [{ storagePath: "x/a.jpg", mimeType: "image/jpeg", sizeBytes: 10 }]);
+    for (const evidenceIds of [[other.id], [9999]]) {
+      const res = await handleEntries(post({ batchId: "ev2", entries: [entry()], evidenceIds }), userId, deps());
+      expect(res.status).toBe(400);
+    }
+    expect((await rows())).toHaveLength(0);
   });
 
   it("stores the request source", async () => {

@@ -1,10 +1,18 @@
-import type { AgentModel, ChatContent, ChatPart, ModelPart } from "./gemini";
+import type { AgentModel, ChatContent, ChatPart, ModelPart } from "./model";
+import { MissingApiKeyError } from "./model";
 
 const DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
-const DEFAULT_AGENT_MODEL = "google/gemini-3.5-flash";
+/** Primary, then progressively cheaper fallbacks. OpenRouter fails over inside one request. */
+export const DEFAULT_MODELS = [
+  "anthropic/claude-haiku-5.5",
+  "deepseek/deepseek-v4.1-flash",
+  "baidu/ernie-5.5-flash-preview:free",
+] as const;
+export const DEFAULT_GUARD_MODELS = ["baidu/ernie-5.5-flash-preview:free"] as const;
 const TIMEOUT_MS = 45_000;
 /** Without a cap OpenRouter reserves the model's whole output window against the account's credits (402). */
 const MAX_TOKENS = 2048;
+const GUARD_MAX_TOKENS = 256;
 
 type OpenAIToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 type OpenAIMessage =
@@ -12,9 +20,28 @@ type OpenAIMessage =
   | { role: "assistant"; content: string | null; tool_calls?: OpenAIToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 
+/** Comma-separated model ids from the environment, or `fallback`. */
+export function parseModelList(value: string | undefined, fallback: readonly string[]): string[] {
+  const list = (value ?? "")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+  return list.length > 0 ? list : [...fallback];
+}
+
+/** The answer-model chain. Set `OPENROUTER_MODELS` to override (comma-separated). */
+export function modelChain(env: NodeJS.ProcessEnv = process.env): string[] {
+  return parseModelList(env.OPENROUTER_MODELS, DEFAULT_MODELS);
+}
+
+/** The guard classifier chain. Set `GUARD_MODEL` to override (comma-separated). */
+export function guardModelChain(env: NodeJS.ProcessEnv = process.env): string[] {
+  return parseModelList(env.GUARD_MODEL ?? env.OPENROUTER_GUARD_MODEL, DEFAULT_GUARD_MODELS);
+}
+
 /**
- * Gemini-style chat contents -> OpenAI chat messages. Function calls without an id (a Gemini turn
- * replayed here after a failover) get one, and their responses are matched to it in call order.
+ * Gemini-style chat contents -> OpenAI chat messages. Function calls without an id get one, and
+ * their responses are matched to it in call order.
  */
 export function toOpenAIMessages(systemInstruction: string, contents: ChatContent[]): OpenAIMessage[] {
   const out: OpenAIMessage[] = [{ role: "system", content: systemInstruction }];
@@ -72,27 +99,41 @@ function toOpenAIContent(parts: ModelPart[]): unknown[] {
   });
 }
 
+export type OpenRouterOptions = {
+  maxTokens?: number;
+  temperature?: number;
+  timeoutMs?: number;
+  reasoningEffort?: "low" | "medium" | "high";
+};
+
 /**
- * The agent model over OpenRouter's OpenAI-compatible API: function calling for `chat`, JSON-schema
- * output for `generateJson`. Used as the backup when Gemini is down or overloaded. Null without a key.
+ * One OpenRouter client over a model chain. OpenRouter tries the models in order within the same
+ * request; any error moves to the next. Null without an API key.
  */
-export function getOpenRouterAgentModel(env: NodeJS.ProcessEnv = process.env): AgentModel | null {
+export function createOpenRouterModel(
+  env: NodeJS.ProcessEnv,
+  models: string[],
+  options: OpenRouterOptions = {},
+): AgentModel | null {
   const apiKey = env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return null;
-  const model = env.OPENROUTER_AGENT_MODEL?.trim() || DEFAULT_AGENT_MODEL;
-  const baseURL = env.OPENROUTER_BASE_URL?.trim() || DEFAULT_BASE_URL;
+  const baseURL = (env.OPENROUTER_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/$/, "");
+  const maxTokens = options.maxTokens ?? MAX_TOKENS;
+  const temperature = options.temperature ?? 0;
+  const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
+  const reasoningEffort = options.reasoningEffort ?? "low";
 
   async function complete(body: Record<string, unknown>) {
     const res = await fetch(`${baseURL}/chat/completions`, {
       method: "POST",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       headers: {
         authorization: `Bearer ${apiKey}`,
         "content-type": "application/json",
         "HTTP-Referer": env.OPENROUTER_APP_URL?.trim() || "https://masroof.local",
         "X-Title": env.OPENROUTER_APP_NAME?.trim() || "Masroof",
       },
-      body: JSON.stringify({ model, temperature: 0, max_tokens: MAX_TOKENS, reasoning: { effort: "low" }, ...body }),
+      body: JSON.stringify({ models, temperature, max_tokens: maxTokens, reasoning: { effort: reasoningEffort }, ...body }),
     });
     if (!res.ok) throw new Error(`openrouter ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const json = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: OpenAIToolCall[] } }[] };
@@ -122,25 +163,24 @@ export function getOpenRouterAgentModel(env: NodeJS.ProcessEnv = process.env): A
   };
 }
 
-/**
- * Primary first; on any failure the request moves to the backup and stays there, so one agent turn
- * never mixes providers after a switch (Gemini's thought signatures would not survive a round trip).
- */
-export function withFailover(primary: AgentModel, backup: AgentModel | null, onSwitch?: (e: unknown) => void): AgentModel {
-  if (!backup) return primary;
-  let active: AgentModel = primary;
-  async function run<T>(call: (m: AgentModel) => Promise<T>): Promise<T> {
-    if (active === backup) return call(backup);
-    try {
-      return await call(primary);
-    } catch (e) {
-      onSwitch?.(e);
-      active = backup!;
-      return call(backup!);
-    }
-  }
-  return {
-    chat: (req) => run((m) => m.chat(req)),
-    generateJson: (req) => run((m) => m.generateJson(req)),
-  };
+/** The answer model chain, or null without a key. */
+export function getOpenRouterAgentModel(env: NodeJS.ProcessEnv = process.env): AgentModel | null {
+  return createOpenRouterModel(env, modelChain(env));
+}
+
+/** The small scope-classifier model chain, or null without a key. */
+export function getGuardModel(env: NodeJS.ProcessEnv = process.env): AgentModel | null {
+  return createOpenRouterModel(env, guardModelChain(env), {
+    maxTokens: GUARD_MAX_TOKENS,
+    temperature: 0,
+    timeoutMs: 3_000,
+    reasoningEffort: "low",
+  });
+}
+
+/** The app's answer model. Throws `MissingApiKeyError` when `OPENROUTER_API_KEY` is not set. */
+export function getModel(env: NodeJS.ProcessEnv = process.env): AgentModel {
+  const model = getOpenRouterAgentModel(env);
+  if (!model) throw new MissingApiKeyError();
+  return model;
 }

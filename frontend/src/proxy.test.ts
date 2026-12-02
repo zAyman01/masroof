@@ -54,10 +54,10 @@ describe("proxy", () => {
     for (const p of ["/", "/login", "/offline"]) expect((await proxy(req(p))).headers.get("location"), p).toBeNull();
   });
 
-  it("sends signed-in users from / and /login to the dashboard", async () => {
+  it("sends signed-in users from /login to the dashboard while allowing /", async () => {
     state.user = { id: "u" };
     expect((await proxy(req("/login"))).headers.get("location")).toBe("http://localhost:3000/dashboard");
-    expect((await proxy(req("/"))).headers.get("location")).toBe("http://localhost:3000/dashboard");
+    expect((await proxy(req("/"))).headers.get("location")).toBeNull();
     expect((await proxy(req("/ask"))).headers.get("location")).toBeNull();
   });
 

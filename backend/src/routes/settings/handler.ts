@@ -94,6 +94,51 @@ function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+const languageSchema = z.object({
+  language: z.enum(["ar", "en"]),
+});
+
+/**
+ * PATCH /api/settings/language `{ language: "ar" | "en" }` -> `{ language }`.
+ * Updates only the profile's language preference without requiring the rest of the settings form.
+ * 404 when no profile exists yet; 400 on invalid input.
+ */
+export async function handlePatchLanguage(
+  req: Request,
+  viewer: { authId: string; userId: number | null },
+  deps: SettingsDeps = defaultDeps,
+): Promise<Response> {
+  if (viewer.userId === null) return error(404, "no profile");
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return error(400, "invalid JSON");
+  }
+  const parsed = languageSchema.safeParse(json);
+  if (!parsed.success) return error(400, "invalid language");
+  const { language } = parsed.data;
+  const userId = viewer.userId;
+
+  try {
+    const db = await deps.getDb();
+    await oneAtATime(viewer.authId, async () => {
+      const user = await getUser(db, userId);
+      if (!user) throw new Error("missing user");
+      await updateUser(db, userId, {
+        name: user.name,
+        language,
+        salary: user.salary,
+        payDay: user.payDay,
+      });
+    });
+    return Response.json({ language });
+  } catch (e) {
+    console.error("language update failed", e instanceof Error ? e.name : typeof e);
+    return error(500, "could not update language");
+  }
+}
+
 export async function handlePostSettings(
   req: Request,
   viewer: { authId: string; userId: number | null },

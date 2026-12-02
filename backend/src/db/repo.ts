@@ -2,6 +2,7 @@ import type { Cycle, Txn } from "@masroof/domain/types";
 import type { Db } from "./client";
 
 export type {
+  Evidence,
   FindingStateInput,
   FindingStateRow,
   FindingStatus,
@@ -10,6 +11,7 @@ export type {
   Goal,
   GoalInput,
   Language,
+  NewEvidence,
   NewTarget,
   NewTxn,
   NewUser,
@@ -20,12 +22,14 @@ export type {
   User,
 } from "./types";
 import type {
+  Evidence,
   FindingStateInput,
   FindingStateRow,
   FixedItem,
   FixedItemInput,
   Goal,
   GoalInput,
+  NewEvidence,
   NewTarget,
   NewTxn,
   NewUser,
@@ -71,6 +75,11 @@ export function txnExists(db: Db, userId: number, id: number): Promise<boolean> 
   return db.txnExists(userId, id);
 }
 
+/** True when this user already saved this batch, so a replayed Confirm only returns its ids. */
+export function batchExists(db: Db, userId: number, batchId: string): Promise<boolean> {
+  return db.batchExists(userId, batchId);
+}
+
 /**
  * Non-deleted transactions with `from <= date <= to` (inclusive, YYYY-MM-DD),
  * oldest first: ordered by date, then id. `nature` is `nature_override ?? category.nature`.
@@ -108,6 +117,28 @@ export function softDeleteTxn(db: Db, userId: number, id: number): Promise<void>
 
 export function restoreTxn(db: Db, userId: number, id: number): Promise<void> {
   return db.restoreTxn(userId, id);
+}
+
+// -------------------------------------------------------------- evidence
+
+/** Records pending uploads (transactionId null) or attached photos. */
+export function insertEvidence(db: Db, userId: number, rows: NewEvidence[]): Promise<Evidence[]> {
+  return db.insertEvidence(userId, rows);
+}
+
+/** Evidence rows owned by this user with these ids, pending or attached. */
+export function getEvidence(db: Db, userId: number, ids: number[]): Promise<Evidence[]> {
+  return db.getEvidence(userId, ids);
+}
+
+/** Attached photos for a set of transactions, for ledger thumbnails. */
+export function listEvidenceForTxns(db: Db, userId: number, txnIds: number[]): Promise<Evidence[]> {
+  return db.listEvidenceForTxns(userId, txnIds);
+}
+
+/** Attaches every pending photo to every saved transaction in the batch. */
+export function attachEvidence(db: Db, userId: number, txnIds: number[], evidenceIds: number[]): Promise<void> {
+  return db.attachEvidence(userId, txnIds, evidenceIds);
 }
 
 /**

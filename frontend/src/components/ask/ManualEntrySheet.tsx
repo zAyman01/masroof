@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { XIcon } from "lucide-react";
+import { ImagePlusIcon, XIcon } from "lucide-react";
 import { FieldError } from "@/components/FieldError";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,9 +9,17 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { catName, type CategoryOption } from "@/lib/category-options";
 import { formToDraft, type Draft, type FormFields } from "@/lib/drafts";
+import {
+  MAX_RECEIPTS_PER_MESSAGE,
+  RECEIPT_ACCEPT,
+  ReceiptUploadError,
+  uploadReceiptImage,
+  type PendingReceipt,
+} from "@/lib/evidence";
 import type { Dict, Lang } from "@/lib/i18n";
+import { toast } from "sonner";
 
-/** The typed form, as a modal sheet: the fallback when voice or the agent fails. It yields one draft for the thread. */
+/** The typed form, as a modal sheet: the fallback when voice or the agent fails. Yields one draft for the thread. */
 export function ManualEntrySheet({
   t,
   lang,
@@ -27,14 +35,17 @@ export function ManualEntrySheet({
   today: string;
   open: boolean;
   onClose: () => void;
-  onDraft: (draft: Draft) => void;
+  onDraft: (draft: Draft, receiptIds: number[]) => void;
 }) {
   const ids = useId();
   const ref = useRef<HTMLDialogElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const firstOf = (kind: FormFields["type"]) => categories.find((c) => c.kind === kind)?.key ?? "";
   const blank = (): FormFields => ({ amount: "", type: "expense", categoryKey: firstOf("expense"), date: today, note: "" });
   const [form, setForm] = useState<FormFields>(blank);
   const [error, setError] = useState<string | null>(null);
+  const [receipts, setReceipts] = useState<PendingReceipt[]>([]);
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     const d = ref.current;
@@ -42,6 +53,31 @@ export function ManualEntrySheet({
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
+
+  async function addReceipts(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (files.length === 0) return;
+    const room = MAX_RECEIPTS_PER_MESSAGE - receipts.length;
+    if (room <= 0) {
+      toast.error(t.askPhotoLimit);
+      return;
+    }
+    setUploading(true);
+    try {
+      for (const file of files.slice(0, room)) {
+        try {
+          const receipt = await uploadReceiptImage(file);
+          setReceipts((r) => (r.length >= MAX_RECEIPTS_PER_MESSAGE ? r : [...r, receipt]));
+        } catch (err) {
+          toast.error(t[err instanceof ReceiptUploadError ? err.key : "errNetwork"]);
+        }
+      }
+    } finally {
+      setUploading(false);
+    }
+    if (files.length > room) toast.error(t.askPhotoLimit);
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -52,7 +88,9 @@ export function ManualEntrySheet({
     }
     setError(null);
     setForm(blank());
-    onDraft(draft);
+    const receiptIds = receipts.map((r) => r.id);
+    setReceipts([]);
+    onDraft(draft, receiptIds);
   }
 
   const options = categories.filter((c) => c.kind === form.type);
@@ -117,6 +155,49 @@ export function ManualEntrySheet({
         <div className="col-span-2 space-y-2 sm:col-span-1">
           <Label htmlFor={`${ids}-note`}>{t.note}</Label>
           <Input id={`${ids}-note`} className="h-11" value={form.note} maxLength={200} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+        </div>
+        <div className="col-span-2 space-y-2">
+          <Label>{t.receiptPhoto}</Label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileRef}
+              type="file"
+              accept={RECEIPT_ACCEPT}
+              capture="environment"
+              multiple
+              className="hidden"
+              onChange={(e) => void addReceipts(e)}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              onClick={() => fileRef.current?.click()}
+              disabled={uploading || receipts.length >= MAX_RECEIPTS_PER_MESSAGE}
+            >
+              <ImagePlusIcon className="size-4" aria-hidden />
+              {t.askAttachPhoto}
+            </Button>
+            {uploading && <span className="text-xs text-ink-2">{t.askPhotoUploading}</span>}
+          </div>
+          {receipts.length > 0 && (
+            <ul className="flex flex-wrap gap-2" aria-label={t.receiptPhotos}>
+              {receipts.map((r) => (
+                <li key={r.id} className="group relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={r.url} alt="" className="size-16 rounded-md border border-rule object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setReceipts((list) => list.filter((x) => x.id !== r.id))}
+                    className="absolute -top-1.5 -end-1.5 grid size-6 place-items-center rounded-full border border-rule bg-paper text-ink shadow-[var(--shadow-1)] hover:bg-paper-2"
+                  >
+                    <XIcon className="size-3" aria-hidden />
+                    <span className="sr-only">{t.askPhotoRemove}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         <Button type="submit" className="col-span-2 h-12 text-base">
           {t.review}
