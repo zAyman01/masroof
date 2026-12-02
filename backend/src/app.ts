@@ -20,6 +20,7 @@ import { ledgerRoute } from "./routes/ledger/route";
 import { parseRoute } from "./routes/parse/route";
 import { profileRoute } from "./routes/profile/route";
 import { settingsRoute } from "./routes/settings/route";
+import { telegramApiRoute, telegramRoute } from "./routes/telegram/route";
 
 export type AppOptions = {
   getDb?: () => Promise<Db>;
@@ -53,6 +54,7 @@ export function createApp(opts: AppOptions = {}) {
   );
   app.get("/health", (c) => c.json({ ok: true }));
 
+  app.use("/telegram/*", provideDb(getDb));
   app.use("/api/*", provideDb(getDb));
   const isPublic = ["/api/categories", "/api/categories/*"];
   app.use("/api/*", except(isPublic, requireAuth(getVerify)));
@@ -60,6 +62,7 @@ export function createApp(opts: AppOptions = {}) {
 
   app.route("/api/profile", profileRoute);
   app.route("/api/settings", settingsRoute);
+  app.route("/api/telegram", telegramApiRoute);
   app.route("/api/parse", parseRoute);
   app.route("/api/goals", goalsRoute);
   app.route("/api/findings", findingsRoute);
@@ -71,6 +74,7 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/api/dashboard", dashboardRoute);
   app.route("/api/ledger", ledgerRoute);
   app.route("/api/insights", insightsRoute);
+  app.route("/telegram", telegramRoute);
 
   app.notFound((c) => c.json({ error: "not found" }, 404));
   app.onError((err, c) => {

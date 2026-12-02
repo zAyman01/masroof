@@ -1,0 +1,227 @@
+import { randomUUID } from "node:crypto";
+import { Prisma, type PendingDraft as PendingDraftRow, type PrismaClient } from "../../generated/prisma/client";
+import type { HistoryMessage } from "../ai/agent";
+import type { Draft } from "../ai/postprocess";
+import type { TxnSource } from "../db/types";
+import type { NewPendingDraft, PendingDraftPatch, PendingDraftRecord, TelegramLinkResult, TelegramStore } from "./store";
+
+type TelegramClient = PrismaClient | Prisma.TransactionClient;
+
+const toDrafts = (value: Prisma.JsonValue): Draft[] => (Array.isArray(value) ? (value as unknown as Draft[]) : []);
+const toEvidenceIds = (value: Prisma.JsonValue): number[] =>
+  Array.isArray(value) ? value.filter((id): id is number => typeof id === "number" && Number.isSafeInteger(id) && id > 0) : [];
+
+function toPendingDraft(row: PendingDraftRow): PendingDraftRecord {
+  return {
+    id: row.id,
+    userId: row.userId,
+    channel: "telegram",
+    address: row.address,
+    batchId: row.batchId,
+    source: row.source as TxnSource,
+    originalDrafts: toDrafts(row.originalDrafts),
+    editedDrafts: toDrafts(row.editedDrafts),
+    evidenceIds: toEvidenceIds(row.evidenceIds),
+    savedIds: toEvidenceIds(row.savedIds),
+    revision: row.revision,
+    status: row.status as PendingDraftRecord["status"],
+    expiresAt: row.expiresAt,
+    editingDraftIndex: row.editingDraftIndex,
+    editingField: row.editingField,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export class PrismaTelegramStore implements TelegramStore {
+  constructor(private readonly client: TelegramClient) {}
+
+  async findTelegramUserId(chatId: string): Promise<number | null> {
+    const link = await this.client.channelLink.findUnique({
+      where: { channel_address: { channel: "telegram", address: chatId } },
+      select: { userId: true },
+    });
+    return link?.userId ?? null;
+  }
+
+  async createTelegramLinkToken(userId: number, tokenHash: string, expiresAt: number, nowSec: number): Promise<void> {
+    await this.client.telegramLinkToken.create({ data: { userId, tokenHash, expiresAt, createdAt: nowSec } });
+  }
+
+  async consumeTelegramLinkToken(tokenHash: string, nowSec: number): Promise<number | null> {
+    const consumed = await this.client.telegramLinkToken.updateMany({
+      where: { tokenHash, usedAt: null, expiresAt: { gt: nowSec } },
+      data: { usedAt: nowSec },
+    });
+    if (consumed.count !== 1) return null;
+    const token = await this.client.telegramLinkToken.findUnique({ where: { tokenHash }, select: { userId: true } });
+    return token?.userId ?? null;
+  }
+
+  async linkTelegram(userId: number, chatId: string, nowSec: number): Promise<TelegramLinkResult> {
+    const existing = await this.client.channelLink.findUnique({
+      where: { channel_address: { channel: "telegram", address: chatId } },
+      select: { userId: true },
+    });
+    if (existing && existing.userId !== userId) return "conflict";
+    await this.client.channelLink.upsert({
+      where: { channel_address: { channel: "telegram", address: chatId } },
+      create: { userId, channel: "telegram", address: chatId, createdAt: nowSec },
+      update: {},
+    });
+    const linked = await this.client.channelLink.findUnique({
+      where: { channel_address: { channel: "telegram", address: chatId } },
+      select: { userId: true },
+    });
+    return linked?.userId === userId ? "linked" : "conflict";
+  }
+
+  async unlinkTelegram(chatId: string): Promise<boolean> {
+    const removed = await this.client.channelLink.deleteMany({ where: { channel: "telegram", address: chatId } });
+    return removed.count > 0;
+  }
+
+  async appendConversationMessage(userId: number, role: HistoryMessage["role"], channel: string, text: string, nowSec: number): Promise<void> {
+    const conversation = await this.client.conversation.upsert({
+      where: { userId },
+      create: { userId, createdAt: nowSec, updatedAt: nowSec },
+      update: { updatedAt: nowSec },
+    });
+    await this.client.conversationMessage.create({ data: { conversationId: conversation.id, role, channel, text: text.slice(0, 2000), createdAt: nowSec } });
+  }
+
+  async listConversationMessages(userId: number, limit: number): Promise<HistoryMessage[]> {
+    const conversation = await this.client.conversation.findUnique({ where: { userId }, select: { id: true } });
+    if (!conversation) return [];
+    const rows = await this.client.conversationMessage.findMany({
+      where: { conversationId: conversation.id, role: { in: ["user", "model"] } },
+      orderBy: { id: "desc" },
+      take: limit,
+      select: { role: true, text: true },
+    });
+    return rows.reverse().map((row) => ({ role: row.role as HistoryMessage["role"], text: row.text }));
+  }
+
+  async claimTelegramMediaGroup(key: string, nowSec: number): Promise<boolean> {
+    const inserted = await this.client.telegramMediaGroup.createMany({ data: { key, createdAt: nowSec }, skipDuplicates: true });
+    return inserted.count === 1;
+  }
+
+  async claimTelegramUpdate(updateId: number, nowSec: number): Promise<boolean> {
+    const inserted = await this.client.telegramUpdate.createMany({ data: { updateId, processedAt: nowSec }, skipDuplicates: true });
+    return inserted.count === 1;
+  }
+
+  async getPendingDraft(userId: number, address: string): Promise<PendingDraftRecord | null> {
+    const row = await this.client.pendingDraft.findUnique({
+      where: { pending_drafts_user_channel_address_uq: { userId, channel: "telegram", address } },
+    });
+    return row ? toPendingDraft(row) : null;
+  }
+
+  async addPendingEvidence(userId: number, address: string, evidenceId: number, maxImages: number, nowSec: number, source: TxnSource): Promise<PendingDraftRecord | null> {
+    const key = { pending_drafts_user_channel_address_uq: { userId, channel: "telegram" as const, address } };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const current = await this.client.pendingDraft.findUnique({ where: key });
+      if (!current) {
+        const inserted = await this.client.pendingDraft.createMany({
+          data: {
+            userId,
+            channel: "telegram",
+            address,
+            batchId: randomUUID(),
+            source,
+            originalDrafts: [],
+            editedDrafts: [],
+            evidenceIds: [evidenceId],
+            savedIds: [],
+            revision: 0,
+            status: "collecting",
+            expiresAt: nowSec + 24 * 60 * 60,
+            createdAt: nowSec,
+            updatedAt: nowSec,
+          },
+          skipDuplicates: true,
+        });
+        if (inserted.count === 1) return this.getPendingDraft(userId, address);
+        continue;
+      }
+      const evidenceIds = toEvidenceIds(current.evidenceIds);
+      if (evidenceIds.includes(evidenceId)) return toPendingDraft(current);
+      if (evidenceIds.length >= maxImages) return null;
+      const changed = await this.client.pendingDraft.updateMany({
+        where: { id: current.id, revision: current.revision },
+        data: { evidenceIds: [...evidenceIds, evidenceId], revision: current.revision + 1, updatedAt: nowSec },
+      });
+      if (changed.count === 1) {
+        const row = await this.client.pendingDraft.findUnique({ where: { id: current.id } });
+        return row ? toPendingDraft(row) : null;
+      }
+    }
+    return null;
+  }
+
+  async savePendingDraft(draft: NewPendingDraft, nowSec: number): Promise<PendingDraftRecord> {
+    const row = await this.client.pendingDraft.upsert({
+      where: { pending_drafts_user_channel_address_uq: { userId: draft.userId, channel: "telegram", address: draft.address } },
+      create: {
+        userId: draft.userId,
+        channel: "telegram",
+        address: draft.address,
+        batchId: draft.batchId,
+        source: draft.source,
+        originalDrafts: draft.originalDrafts as unknown as Prisma.InputJsonValue,
+        editedDrafts: draft.editedDrafts as unknown as Prisma.InputJsonValue,
+        evidenceIds: draft.evidenceIds as unknown as Prisma.InputJsonValue,
+        savedIds: [],
+        revision: 0,
+        status: draft.status,
+        expiresAt: draft.expiresAt,
+        createdAt: nowSec,
+        updatedAt: nowSec,
+      },
+      update: {
+        batchId: draft.batchId,
+        source: draft.source,
+        originalDrafts: draft.originalDrafts as unknown as Prisma.InputJsonValue,
+        editedDrafts: draft.editedDrafts as unknown as Prisma.InputJsonValue,
+        evidenceIds: draft.evidenceIds as unknown as Prisma.InputJsonValue,
+        status: draft.status,
+        expiresAt: draft.expiresAt,
+        editingDraftIndex: null,
+        editingField: null,
+        savedIds: [],
+        revision: { increment: 1 },
+        updatedAt: nowSec,
+      },
+    });
+    return toPendingDraft(row);
+  }
+
+  async updatePendingDraft(userId: number, address: string, patch: PendingDraftPatch, nowSec: number): Promise<PendingDraftRecord | null> {
+    const current = await this.client.pendingDraft.findUnique({ where: { pending_drafts_user_channel_address_uq: { userId, channel: "telegram", address } } });
+    if (!current) return null;
+    const changed = await this.client.pendingDraft.updateMany({
+      where: { id: current.id, revision: current.revision },
+      data: {
+        ...(patch.editedDrafts === undefined ? {} : { editedDrafts: patch.editedDrafts as unknown as Prisma.InputJsonValue }),
+        ...(patch.evidenceIds === undefined ? {} : { evidenceIds: patch.evidenceIds as unknown as Prisma.InputJsonValue }),
+        ...(patch.savedIds === undefined ? {} : { savedIds: patch.savedIds as unknown as Prisma.InputJsonValue }),
+        ...(patch.status === undefined ? {} : { status: patch.status }),
+        ...(patch.expiresAt === undefined ? {} : { expiresAt: patch.expiresAt }),
+        ...(patch.editingDraftIndex === undefined ? {} : { editingDraftIndex: patch.editingDraftIndex }),
+        ...(patch.editingField === undefined ? {} : { editingField: patch.editingField }),
+        revision: current.revision + 1,
+        updatedAt: nowSec,
+      },
+    });
+    if (changed.count !== 1) return null;
+    const row = await this.client.pendingDraft.findUnique({ where: { id: current.id } });
+    return row ? toPendingDraft(row) : null;
+  }
+
+  async deletePendingDraft(userId: number, address: string): Promise<void> {
+    await this.client.pendingDraft.deleteMany({ where: { userId, channel: "telegram", address } });
+  }
+}
+

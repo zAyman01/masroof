@@ -1,4 +1,5 @@
 import type { Category, Nature, Piasters, Txn } from "@masroof/domain/types";
+import { MemoryTelegramStore } from "../telegram/memory-store";
 import { SEED_CATEGORIES } from "./categories";
 import type {
   Db,
@@ -54,6 +55,7 @@ const nextId = (rows: { id: number }[]) => rows.reduce((max, r) => Math.max(max,
 
 /** Deterministic, file-free Db used by unit tests and local eval scripts. */
 export class MemoryDb implements Db {
+  readonly telegramStore = new MemoryTelegramStore();
   private data: Data = {
     users: [],
     categories: [],
@@ -208,6 +210,13 @@ export class MemoryDb implements Db {
       this.data.transactionEvidence.push(evidence);
       return clone(evidence);
     });
+  }
+
+  async deletePendingEvidence(userId: number, ids: number[]): Promise<void> {
+    const removed = new Set(ids);
+    this.data.transactionEvidence = this.data.transactionEvidence.filter(
+      (evidence) => evidence.userId !== userId || evidence.transactionId !== null || !removed.has(evidence.id),
+    );
   }
 
   async getEvidence(userId: number, ids: number[]): Promise<Evidence[]> {

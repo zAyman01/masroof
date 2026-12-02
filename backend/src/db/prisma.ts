@@ -12,6 +12,8 @@ import {
 } from "../../generated/prisma/client";
 import type { Category, Txn } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
+import { PrismaTelegramStore } from "../telegram/prisma-store";
+import type { TelegramStore } from "../telegram/store";
 import type {
   Db,
   Evidence,
@@ -37,10 +39,14 @@ const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownR
 
 /** PostgreSQL implementation of the repository seam, backed by generated Prisma Client. */
 export class PrismaDb implements Db {
+  readonly telegramStore: TelegramStore;
+
   constructor(
     private readonly client: Client,
     private readonly root: boolean = true,
-  ) {}
+  ) {
+    this.telegramStore = new PrismaTelegramStore(client);
+  }
 
   async transaction<T>(fn: (tx: Db) => Promise<T> | T): Promise<T> {
     if (!this.root) return fn(this);
@@ -256,6 +262,11 @@ export class PrismaDb implements Db {
       out.push(row);
     }
     return out;
+  }
+
+  async deletePendingEvidence(userId: number, ids: number[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.client.transactionEvidence.deleteMany({ where: { userId, transactionId: null, id: { in: ids } } });
   }
 
   async getEvidence(userId: number, ids: number[]): Promise<Evidence[]> {

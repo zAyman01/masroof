@@ -17,12 +17,20 @@ Authenticating an existing **Auth Account** with email and password to access it
 _Avoid_: Magic link, sign-up, registration
 
 **Ledger**:
-The personal record of expenses, fixed commitments, targets, and goals belonging to a **User Profile**.
+The personal record of expenses, **Fixed Commitments**, targets, and goals belonging to a **User Profile** (presented in the interface as a **Daftar** — an old household notebook).
 _Avoid_: Account, wallet
 
 **Pay Cycle**:
 The salary-to-salary budgeting window anchored on a **User Profile**'s payday, used by the dashboard, insights, and targets.
 _Avoid_: Calendar month, billing cycle
+
+**Fixed Commitment**:
+A recurring obligation (such as rent, utilities, or an installment) reserved from **Pay Cycle** income before calculating daily spending room.
+_Avoid_: Variable expense, discretionary spend
+
+**Safe-to-Spend**:
+The daily spending allowance for the rest of the current **Pay Cycle**, derived from remaining income after **Fixed Commitments**, savings goal contributions, and variable spending divided by remaining days.
+_Avoid_: Bank balance, credit limit
 
 **Draft**:
 A parsed, unconfirmed transaction suggestion shown on the confirm card. A draft becomes a saved record only after the user presses Confirm.

@@ -16,6 +16,7 @@
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
     "db:studio": "prisma studio",
     "eval": "tsx --env-file-if-exists=.env scripts/eval.ts",
+    "telegram:webhook": "tsx --env-file-if-exists=.env scripts/set-telegram-webhook.ts",
     "eval:detectors": "tsx scripts/eval-detectors.ts"
   },
   "dependencies": {
