@@ -1,1 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0f6b5c"/><g transform="translate(32 32) scale(.72) translate(-31 -34)" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="36" cy="25" r="11"/><path d="M47 25V43q0 9-9 9H14"/><path d="M31 26l4 4 7-9" stroke-width="5"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    :root {
+      --t: #0f4f44; --tb: #c8b77e; --fg: #f4e9c8;
+      --ink: #dbe9e1; --acc: #e88b7a; --gld: #d8c68a; --sft: #186355;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --t: #151a18; --tb: #c9b77c; --fg: #86c6a4;
+        --ink: #eee9dc; --acc: #d98b7e; --gld: #c9b77c; --sft: #212925;
+      }
+    }
+  </style>
+  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="7" fill="var(--t)" stroke="var(--tb)" stroke-width="1.5"/>
+  <rect x="7" y="5" width="17" height="10" rx="1.8" fill="var(--fg)" stroke="var(--ink)" stroke-width="1.4"/>
+  <rect x="5" y="11.5" width="21" height="15" rx="2.5" fill="var(--sft)" stroke="var(--ink)" stroke-width="1.7"/>
+  <line x1="7.5" y1="14.8" x2="21.5" y2="14.8" stroke="var(--acc)" stroke-width="1.8" stroke-linecap="round"/>
+  <rect x="19" y="16.5" width="8.5" height="6" rx="2" fill="var(--gld)" stroke="var(--ink)" stroke-width="1.2"/>
+</svg>

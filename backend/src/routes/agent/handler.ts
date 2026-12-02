@@ -1,13 +1,9 @@
 import { z } from "zod";
-import { runAgent } from "@/ai/agent";
-import { detectInjection } from "@/ai/guard-patterns";
-import { checkInput, guardRefusal, type GuardReason } from "@/ai/guard";
 import { MissingApiKeyError, type AgentModel, type ModelClient } from "@/ai/model";
 import { getGuardModel, getModel } from "@/ai/openrouter-agent";
-import { getUser } from "@/db/repo";
 import { getDb, type Db } from "@/db/client";
 import { clientIp, enforceRateLimit, rateLimitResponse } from "@/rate-limit";
-import { todayCairo } from "@/lib/today";
+import { askAssistant, mergeTurns } from "@/services/assistant";
 
 export type AgentDeps = {
   getClient: () => AgentModel;
@@ -38,16 +34,6 @@ const bodySchema = z.strictObject({
 
 type Message = z.infer<typeof bodySchema>["history"][number];
 
-/** Joins adjacent same-role messages so turns alternate user/model, as the model API expects. */
-function mergeTurns(history: Message[]): Message[] {
-  const out: Message[] = [];
-  for (const m of history) {
-    const last = out.at(-1);
-    if (last && last.role === m.role) out[out.length - 1] = { role: m.role, text: `${last.text}\n\n${m.text}` };
-    else out.push({ ...m });
-  }
-  return out;
-}
 
 function error(status: number, message: string): Response {
   return Response.json({ error: message }, { status });
@@ -81,28 +67,29 @@ export async function handleAgent(req: Request, userId: number | null, deps: Age
   const decision = await enforceRateLimit(db, `user:${userId}`, "agent", now);
   if (!decision.allowed) return rateLimitResponse(decision);
 
-  const history = mergeTurns(parsed.data.history);
-  const userText = [...history].reverse().find((m) => m.role === "user")?.text ?? "";
-
-  let reason: GuardReason | null = null;
-  if (history.some((m) => m.role === "user" && detectInjection(m.text))) reason = "injection";
-  if (reason === null) {
-    const verdict = await checkInput(userText, { model: deps.getGuard?.() ?? null });
-    if (!verdict.allow) reason = verdict.reason;
-  }
-  if (reason !== null) {
-    const locale = (await getUser(db, userId)).language;
-    console.warn(`agent blocked: ${reason}`);
-    return Response.json({ text: guardRefusal(locale, reason), evidenceIds: [], blocked: true, reason });
-  }
+  const incoming = mergeTurns(parsed.data.history);
+  const currentMessage = incoming.at(-1);
+  if (!currentMessage) return error(400, "invalid agent body");
+  const conversationStore = db.telegramStore;
+  const nowSec = Math.floor(now.getTime() / 1000);
+  await conversationStore.appendConversationMessage(userId, currentMessage.role, "web", currentMessage.text, nowSec);
+  const storedHistory = await conversationStore.listConversationMessages(userId, MAX_MESSAGES);
+  let history = storedHistory.length >= incoming.length ? storedHistory : incoming;
+  history = mergeTurns(history)
+    .filter((message) => message.text.trim() !== "")
+    .map((message) => ({ ...message, text: message.text.trim().slice(0, MAX_TEXT) }))
+    .slice(-MAX_MESSAGES);
+  while (history.length > 0 && history[0].role !== "user") history.shift();
 
   try {
-    const client = deps.getClient();
-    const out = await runAgent(
-      { db, userId, today: todayCairo(now), nowMs: now.getTime(), receiptAttached: parsed.data.receiptAttached },
-      history,
-      client,
+    const out = await askAssistant(
+      { userId, history, receiptAttached: parsed.data.receiptAttached, channel: "web" },
+      { db, getClient: deps.getClient, guard: deps.getGuard?.() ?? null, now },
     );
+    if (out.blocked) console.warn(`agent blocked: ${out.reason}`);
+    if (!out.blocked) {
+      await conversationStore.appendConversationMessage(userId, "model", "web", out.text, Math.floor(deps.now().getTime() / 1000));
+    }
     return Response.json(out);
   } catch (e) {
     if (e instanceof MissingApiKeyError) return error(503, "OPENROUTER_API_KEY not set");

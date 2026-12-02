@@ -1,4 +1,5 @@
 import type { Category, Nature, Piasters, Txn } from "@masroof/domain/types";
+import type { TelegramStore } from "../telegram/store";
 
 export type Language = "ar" | "en";
 export type TxnSource = "voice" | "text" | "form" | "salary" | "seed";
@@ -92,6 +93,7 @@ export type NewEvidence = { storagePath: string; mimeType: string; sizeBytes: nu
  * All reads/writes are async so the same domain code works against a remote database.
  */
 export interface Db {
+  readonly telegramStore: TelegramStore;
   transaction<T>(fn: (tx: Db) => Promise<T> | T): Promise<T>;
   seedCategories(): Promise<void>;
   listCategories(): Promise<Category[]>;
@@ -116,6 +118,7 @@ export interface Db {
   restoreTxn(userId: number, id: number): Promise<void>;
 
   insertEvidence(userId: number, rows: NewEvidence[]): Promise<Evidence[]>;
+  deletePendingEvidence(userId: number, ids: number[]): Promise<void>;
   getEvidence(userId: number, ids: number[]): Promise<Evidence[]>;
   listEvidenceForTxns(userId: number, txnIds: number[]): Promise<Evidence[]>;
   /** Attaches each evidence photo to every transaction in the batch, then clears its pending row. */

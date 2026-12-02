@@ -209,7 +209,7 @@ Charts stay on Recharts; they are restyled through tokens and CSS. A hand-drawn 
 - The loader appears only while real data loads, never on a timer.
 - Charts stay on Recharts instead of hand-drawn SVG, to keep tooltips, keyboard access and table views working.
 - Edge states, page-turn scope and English fonts as in section 13.
-- The logo mark keeps its current shape and moves to green-ink-on-paper colours.
+- The logo mark adopts the **Daftar Folio & Note** dual-scale emblem (`docs/adr/0007-dynamic-dual-scale-brand-assets.md`, superseding the earlier coin-ring `م` shape) with Day/Night dynamic SVG and raster assets.
 
 ## Left to the builder
 

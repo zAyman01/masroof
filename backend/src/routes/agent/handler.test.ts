@@ -82,6 +82,16 @@ describe("POST /api/agent", () => {
     ]);
   });
 
+  it("uses one server-side conversation shared across web and Telegram", async () => {
+    uid = await loadLedger(db, generateKarim("2026-11-29"));
+    await db.telegramStore.appendConversationMessage(uid, "user", "telegram", "spent 200 on fuel", 1);
+    await db.telegramStore.appendConversationMessage(uid, "model", "telegram", "Which category?", 2);
+    await handleAgent(post({ history: [{ role: "user", text: "fuel" }] }), uid, deps());
+    expect(reqs[0].contents.map((content) => content.role)).toEqual(["user", "model", "user"]);
+    expect(reqs[0].contents[0].parts[0].text).toBe("spent 200 on fuel");
+    expect(reqs[0].contents.at(-1)?.parts[0].text).toBe("fuel");
+  });
+
   it("blocks injection as a 200 with fixed copy and no model call", async () => {
     uid = await loadLedger(db, generateKarim("2026-11-29"));
     const res = await handleAgent(
