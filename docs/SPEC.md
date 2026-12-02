@@ -1,5 +1,7 @@
 # Masroof: Technical Spec
 
+> **Current state (2026-12-01):** this is the original hackathon design. The app has since moved to a `frontend/` + `backend/` monorepo (Hono API, Prisma + Postgres/Supabase), added Supabase Auth with per-user data, and merged Chat and Add into one Ask screen. Where this file says SQLite, `DATABASE_PATH`, or "no login", the code wins. For setup and env vars see the [README](../README.md) and `backend/.env.example`; for what is next see [ROADMAP-platform.md](ROADMAP-platform.md).
+
 What to build and how. This spec covers the requirements in [PRD.md](PRD.md). Where this document says "**Builder's call**", it records a default someone chose. Change it if the team disagrees.
 
 ## 1. Approaches considered
@@ -32,7 +34,7 @@ What to build and how. This spec covers the requirements in [PRD.md](PRD.md). Wh
 | Run / demo | Local `pnpm dev` with seed data. Optional Railway deploy with a volume for SQLite. Record a backup demo video. |
 | CI | GitHub Actions: `typecheck`, `lint`, `test` |
 
-**Env (`.env.example`):** `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash`, `DATABASE_PATH=./data/masroof.db`
+**Env:** originally `GEMINI_API_KEY`, `GEMINI_MODEL`, `DATABASE_PATH`. Now `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, the Gemini, Whisper and OpenRouter keys, and `NEXT_PUBLIC_SUPABASE_*` on the frontend. See `backend/.env.example` and `frontend/.env.example`.
 
 ## 4. Architecture
 
@@ -99,7 +101,7 @@ All money columns are `INTEGER` piasters, and the currency is EGP only. Dates ar
 
 **Undo** is a soft delete (`deleted_at`) with an Undo toast. Every read filters out deleted rows.
 
-**Auth (Builder's call):** there is no login in the MVP. Setup creates one local profile, and `user_id` is on every table and every repository query, so real auth can be added later.
+**Auth (Builder's call):** there was no login in the first MVP: setup created one local profile, and `user_id` is on every table and every repository query. Supabase Auth (email one-time code) has since been added; the backend verifies the JWT and scopes every query to that user. See [ROADMAP-platform.md](ROADMAP-platform.md) phase 1.
 
 ## 6. Money, cycles, capture
 

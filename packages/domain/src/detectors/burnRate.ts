@@ -2,6 +2,7 @@ import type { Config } from "../config";
 import { daysElapsed } from "../cycle";
 import { confidenceFor, MAX_EVIDENCE, type Detector, type Finding } from "../finding";
 import { safeToSpend } from "../formulas";
+import { runOutDay as runOutDayOf } from "../series";
 import type { LedgerSnapshot } from "../snapshot";
 
 /**
@@ -22,11 +23,9 @@ export const burnRate: Detector = (s: LedgerSnapshot, cfg: Config): Finding[] =>
   if (variableSpent <= 0 || elapsed <= 0) return [];
 
   const remaining = spent.income - spent.fixed - spent.goal - variableSpent;
-  // floor(remaining / (variableSpent / elapsed)), in integers.
-  const moreDays = remaining > 0 ? Math.floor((remaining * elapsed) / variableSpent) : 0;
-  const runOutDay = elapsed + moreDays;
+  const runOutDay = runOutDayOf(s);
+  if (runOutDay === null) return [];
   const { lengthDays } = s.current.cycle;
-  if (runOutDay >= lengthDays) return [];
 
   return [
     {

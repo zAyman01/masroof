@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { getProfile } from "./backend";
 
 export type User = {
@@ -8,7 +9,5 @@ export type User = {
   payDay: number;
 };
 
-/** The current user, or null before setup. */
-export async function loadProfile(): Promise<User | null> {
-  return getProfile();
-}
+/** The current user, or null before setup. One backend call per request however many layouts ask. */
+export const loadProfile = cache(async (): Promise<User | null> => getProfile());

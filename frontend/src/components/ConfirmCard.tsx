@@ -41,6 +41,7 @@ export function ConfirmCard({
   today,
   onCancel,
   onSaved,
+  compact = false,
 }: {
   t: Dict;
   lang: Lang;
@@ -49,8 +50,10 @@ export function ConfirmCard({
   categories: CategoryOption[];
   today: string;
   onCancel: () => void;
-  /** Called after a successful save instead of going to the dashboard (chat stays in place). */
-  onSaved?: () => void;
+  /** Called with the saved ids after a successful save instead of going to the dashboard (Ask stays in place). */
+  onSaved?: (ids: number[]) => void;
+  /** Inside a chat thread: no heading or intro, the thread already says what this is. */
+  compact?: boolean;
 }) {
   const router = useRouter();
   const ids = useId();
@@ -105,13 +108,13 @@ export function ConfirmCard({
       }
       if (!res.ok) throw new Error(String(res.status));
       if (onSaved) {
-        toast.success(edited.length > 1 ? t.savedMany : t.saved);
+        const { ids: savedIds } = (await res.json()) as { ids: number[] };
         router.refresh();
-        onSaved();
+        onSaved(savedIds);
         return;
       }
       toast.success(edited.length > 1 ? t.savedMany : t.saved, {
-        action: { label: t.addMore, onClick: () => router.push("/add") },
+        action: { label: t.addMore, onClick: () => router.push("/ask") },
       });
       router.push("/dashboard");
       router.refresh();
@@ -125,16 +128,16 @@ export function ConfirmCard({
 
   return (
     <section aria-labelledby={`${ids}-title`} className="space-y-5">
-      <div className="space-y-1">
-        <h2 id={`${ids}-title`} className="text-xl font-bold">
+      <div className={cn("space-y-1", compact && "sr-only")}>
+        <h2 id={`${ids}-title`} className="font-display text-2xl font-bold">
           {t.confirmTitle}
         </h2>
-        <p className="text-sm text-muted-foreground">{t.confirmIntro}</p>
+        <p className="text-sm text-ink-2">{t.confirmIntro}</p>
       </div>
 
-      {rows.length === 0 && <p className="rounded-xl bg-muted p-4 text-sm">{t.allRemoved}</p>}
+      {rows.length === 0 && <p className="border-y border-dashed border-rule py-4 text-sm text-ink-2">{t.allRemoved}</p>}
 
-      <ol className="space-y-4">
+      <ol className="divide-y divide-dashed divide-rule border-y border-dashed border-rule">
         {rows.map((row, i) => {
           const d = row.draft;
           const amountOk = egpTextToPiasters(row.amountText) !== null;
@@ -151,20 +154,20 @@ export function ConfirmCard({
             <li
               key={d.draftId}
               className={cn(
-                "relative space-y-4 rounded-2xl bg-card p-4 ring-1 ring-border sm:p-5",
-                entryFlagged && "bg-flag-soft/60 ring-2 ring-flag/60",
+                "relative space-y-4 py-4",
+                entryFlagged && "-mx-3 border-s-[3px] border-s-amber bg-note/40 px-3",
               )}
               aria-describedby={flags.length ? reasonsId : undefined}
             >
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-muted-foreground">
+                <h3 className="kicker">
                   {t.entryN} {localDigits(i + 1, lang)}
                 </h3>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-9 text-muted-foreground"
+                  className="size-9 text-ink-2"
                   disabled={submitting}
                   onClick={() => setRows((rs) => rs.filter((r) => r.draft.draftId !== d.draftId))}
                 >

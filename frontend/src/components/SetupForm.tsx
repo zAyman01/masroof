@@ -107,11 +107,11 @@ export function SetupForm({
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-8">
       <header className="space-y-2">
-        <h1 className="text-2xl font-bold leading-snug sm:text-3xl">{initial ? t.setupEditTitle : t.setupTitle}</h1>
-        <p className="max-w-prose text-muted-foreground">{t.setupIntro}</p>
+        <h1 className="font-display text-[clamp(1.875rem,4.8vw,2.75rem)] leading-tight font-bold">{initial ? t.setupEditTitle : t.setupTitle}</h1>
+        <p className="max-w-prose text-ink-2">{t.setupIntro}</p>
       </header>
 
-      <section className="grid gap-5 rounded-2xl bg-card p-5 ring-1 ring-border sm:grid-cols-2">
+      <section className="sheet ruled pad-margin grid gap-5 py-6 pe-5 sm:grid-cols-2">
         <div className="space-y-2 sm:col-span-2">
           <Label htmlFor={fieldId("name")}>{t.name}</Label>
           <Input
@@ -152,7 +152,7 @@ export function SetupForm({
             aria-invalid={!!errors.payDay}
             aria-describedby={`${fieldId("payDay")}-hint${errors.payDay ? ` ${errId("payDay")}` : ""}`}
           />
-          <p id={`${fieldId("payDay")}-hint`} className="text-xs text-muted-foreground">
+          <p id={`${fieldId("payDay")}-hint`} className="text-xs text-ink-2">
             {t.payDayHint}
           </p>
           <FieldError id={errId("payDay")} text={errors.payDay} />
@@ -164,7 +164,7 @@ export function SetupForm({
             {(["ar", "en"] as const).map((l) => (
               <label
                 key={l}
-                className="flex h-11 cursor-pointer items-center justify-center rounded-lg border border-input text-sm font-medium transition-colors has-checked:border-primary has-checked:bg-primary/8 has-checked:text-primary has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+                className="flex h-11 cursor-pointer items-center justify-center rounded-sm border border-rule text-sm font-medium transition-colors has-checked:border-green has-checked:bg-green-soft has-checked:text-green has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
               >
                 <input
                   type="radio"
@@ -183,17 +183,17 @@ export function SetupForm({
 
       <section className="space-y-4" aria-labelledby={fieldId("fixed")}>
         <div className="space-y-1">
-          <h2 id={fieldId("fixed")} className="text-lg font-semibold">
+          <h2 id={fieldId("fixed")} className="font-display text-2xl font-bold">
             {t.fixedItems}
           </h2>
-          <p className="text-sm text-muted-foreground">{t.fixedItemsHint}</p>
+          <p className="text-sm text-ink-2">{t.fixedItemsHint}</p>
         </div>
 
         <ul className="space-y-3">
           {items.map((item, i) => (
             <li
               key={item.rowId}
-              className="grid grid-cols-2 gap-3 rounded-2xl bg-card p-4 ring-1 ring-border sm:grid-cols-[1.3fr_1.2fr_1fr_auto] sm:items-end"
+              className="grid grid-cols-2 gap-3 border-b border-dashed border-rule pb-4 sm:grid-cols-[1.3fr_1.2fr_1fr_auto] sm:items-end"
             >
               <div className="col-span-2 space-y-2 sm:col-span-1">
                 <Label htmlFor={fieldId(`in-${item.rowId}`)}>
@@ -235,12 +235,12 @@ export function SetupForm({
               </div>
               <div className="col-span-2 flex justify-end sm:col-span-1">
                 {item.saved ? (
-                  <span className="pb-3 text-xs text-muted-foreground">{t.savedItemNote}</span>
+                  <span className="pb-3 text-xs text-ink-2">{t.savedItemNote}</span>
                 ) : (
                   <Button
                     type="button"
                     variant="ghost"
-                    className="h-11 text-muted-foreground"
+                    className="h-11 text-ink-2"
                     onClick={() => setItems((xs) => xs.filter((x) => x.rowId !== item.rowId))}
                   >
                     <Trash2Icon aria-hidden />

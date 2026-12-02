@@ -4,7 +4,7 @@
 
 Masroof is a voice-first money partner for salaried employees in Egypt. It is our project for the Orange Egypt **Build with AI** hackathon.
 
-> **Status:** Monorepo migration on `refactor/backend-split`. Frontend and backend are separate workspace packages. A Supabase project has been created and the schema/seed have been applied to it.
+> **Status:** Monorepo with separate `frontend/` and `backend/` workspace packages. Supabase Auth (email one-time code) is in; the frontend redesign (landing page, merged Ask screen, PWA shell) is on `feat/frontend-redesign`. See [ROADMAP-platform.md](docs/ROADMAP-platform.md) for what is next.
 
 ## What it does
 
@@ -27,7 +27,7 @@ Masroof is a voice-first money partner for salaried employees in Egypt. It is ou
 frontend/    Next.js app (UI, pages, client components) — proxies /api/* to backend
 backend/     Node/TypeScript Hono API, Prisma/Postgres, LangChain, evals
 packages/domain/  @masroof/domain: pure money/cycle/formula/detector logic shared by frontend and backend
-docs/        PRD, SPEC, PLAN, RESEARCH, demo script
+docs/        PRD, SPEC, PLAN, RESEARCH, platform roadmap, demo script, design specs and plans
 ```
 
 ## Stack
@@ -53,54 +53,35 @@ pnpm install
 
 ### 2. Configure environment variables
 
-Create env files from the examples:
+Create env files from the examples. Each app reads only its own file:
 
 ```bash
 cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
 ```
 
+The examples are the source of truth for every variable, with comments. The tables below say which ones you must set.
+
 **`backend/.env`**
 
-```env
-# Pooled Supabase/PostgreSQL connection used by the running backend.
-DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1
-# Direct/session connection used by Prisma migrations.
-DIRECT_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
-
-PORT=3001
-# Browser origins allowed by CORS (comma-separated). Add the Vercel domain in production.
-FRONTEND_ORIGINS=http://localhost:3000
-GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-3.5-flash
-
-# Supabase project URL. Used for Auth (JWT verification against its JWKS) and Storage.
-SUPABASE_URL=https://<project-ref>.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
-SUPABASE_STORAGE_BUCKET=bill-evidence
-
-# OpenRouter thinking model (LangChain ChatOpenAI-compatible)
-OPENROUTER_API_KEY=your_openrouter_key
-OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
-OPENROUTER_THINKING_MODEL=deepseek/deepseek-r1
-
-# Whisper speech-to-text via Groq (OpenAI-compatible /audio/transcriptions)
-WHISPER_API_KEY=your_groq_api_key
-WHISPER_BASE_URL=https://api.groq.com/openai/v1
-WHISPER_MODEL=whisper-large-v3-turbo
-
-# Demo only: failed /api/parse calls return cached demo drafts. Never in production builds.
-# DEMO_PARSE_FALLBACK=1
-```
+| Variable | Needed for | Notes |
+|---|---|---|
+| `DATABASE_URL` | Required | Pooled (transaction) Supabase/Postgres URL used at runtime. |
+| `DIRECT_URL` | Required for migrations | Direct/session URL used by Prisma. |
+| `SUPABASE_URL` | Required | Project URL. JWTs are verified against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`; also used for Storage. Same project as `NEXT_PUBLIC_SUPABASE_URL`. |
+| `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | Bill evidence uploads | Server-side secret. Bucket defaults to `bill-evidence`. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Parse, agent, chat | Without a key those routes return 503. |
+| `WHISPER_API_KEY`, `WHISPER_BASE_URL`, `WHISPER_MODEL` | Voice transcription (Groq) | `/api/parse` uses Whisper when the key is set. |
+| `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_THINKING_MODEL` | Thinking model | `OPENROUTER_APP_URL` and `OPENROUTER_APP_NAME` are optional attribution headers. |
+| `PORT`, `FRONTEND_ORIGINS` | Server | Defaults: `3001`, and the comma-separated CORS list. Add the Vercel domain in production. |
+| `DEMO_PARSE_FALLBACK=1` | Demo only | Failed `/api/parse` calls return cached drafts. Ignored in production builds. |
 
 **`frontend/.env`**
 
-```env
-BACKEND_ORIGIN=http://127.0.0.1:3001
-# Supabase Auth (Project Settings → API): project URL and publishable/anon key
-NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_publishable_key
-```
+| Variable | Needed for | Notes |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Required | Project Settings → API: URL and publishable/anon key. Without them `/login` fails. |
+| `BACKEND_ORIGIN` | Optional | Backend URL for `src/proxy.ts` and server fetches. Defaults to `http://127.0.0.1:3001`. |
 
 > Do not commit `.env` files. They are gitignored.
 
@@ -205,6 +186,15 @@ Audio is still sent to `/api/parse` for transcription/parsing and is not stored 
 | `pnpm --filter masroof-backend eval` | 15-case agent eval (needs Gemini key/quota) |
 | `pnpm --filter masroof-backend eval:voice` | Voice parse eval (needs Gemini key/quota) |
 
+## Frontend structure and PWA
+
+- `frontend/src/app/(marketing)`: public landing page (`/`) and `/login`. Language for signed-out visitors is the `masroof-lang` cookie, set through `GET /lang?to=ar|en`.
+- `frontend/src/app/(app)`: signed-in app (`/dashboard`, `/ask`, `/insights`, `/goals`, `/ledger`, `/setup`). `/add` and `/chat` redirect to `/ask`.
+- `Ask` takes typed or spoken text; nothing is saved until you tap Save, and Undo follows a save.
+- Dashboard charts use Recharts through `components/ui/chart.tsx`; every number comes from `@masroof/domain` (`series.ts` adds `dailySeries` and `cycleHistory`).
+- PWA: `app/manifest.ts`, `public/sw.js` (shell only, never caches `/api`), `/offline`. Install from the browser menu or the in-app prompt. No push yet.
+- Brand assets are built with `node frontend/scripts/build-icons.mjs`.
+
 ## Migration status
 
 - [x] Workspace split into `frontend/` and `backend/`
@@ -221,6 +211,8 @@ Audio is still sent to `/api/parse` for transcription/parsing and is not stored 
 - [x] Supabase Storage bucket `bill-evidence` created for bill/evidence uploads
 - [x] OpenRouter thinking-model LangChain wrapper added (`backend/src/ai/openrouter.ts`)
 - [x] Whisper speech-to-text wrapper added (`backend/src/ai/whisper.ts`); `/api/parse` uses Whisper when `WHISPER_API_KEY` is set
+- [x] Supabase Auth: email one-time code, JWT verified by the backend, per-user data
+- [x] Frontend redesign: landing page, merged Ask screen, filters, PWA shell
 - [ ] Live agent eval and voice eval rerun (needs Gemini quota)
 
 ## Trust and safety
@@ -235,8 +227,10 @@ Audio is still sent to `/api/parse` for transcription/parsing and is not stored 
 | Doc | What's in it |
 |---|---|
 | [PRD.md](docs/PRD.md) | Problem, personas, scope, guardrails |
-| [SPEC.md](docs/SPEC.md) | Product, data, and AI behavior |
-| [PLAN.md](docs/PLAN.md) | Build plan and progress |
+| [SPEC.md](docs/SPEC.md) | Product, data, and AI behavior (original hackathon design; see its note on what changed) |
+| [PLAN.md](docs/PLAN.md) | Original 3-day build plan (historical; see its note) |
 | [RESEARCH.md](docs/RESEARCH.md) | Market and pricing facts (sourced) |
+| [ROADMAP-platform.md](docs/ROADMAP-platform.md) | Auth, channels, scheduler, PWA: phases and decisions |
+| [docs/superpowers/](docs/superpowers) | Design specs and plans for multi-user (phase 1) and the frontend redesign |
 | [demo-script.md](docs/demo-script.md) | 3-5 minute demo walkthrough |
 | [AGENTS.md](AGENTS.md) | Repo rules and quality gates |

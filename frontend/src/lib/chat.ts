@@ -29,3 +29,12 @@ export function buildHistory(messages: ChatMessage[]): HistoryMessage[] {
   while (out.length > 0 && out[0].role !== "user") out = out.slice(1);
   return out;
 }
+
+/** Longest user message still written by hand (Ruqaa) in the thread; longer ones are typed. */
+export const HAND_MAX = 80;
+
+/** Short, single-line user messages read as handwriting; anything longer stays in the body face. */
+export function isHandwritten(text: string): boolean {
+  const s = text.trim();
+  return s.length <= HAND_MAX && !s.includes("\n");
+}

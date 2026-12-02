@@ -1,0 +1,100 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { apiFetch } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { Undo2Icon } from "lucide-react";
+import { toast } from "sonner";
+import { ConfirmCard } from "@/components/ConfirmCard";
+import { Stamp } from "@/components/motion/Stamp";
+import { Button } from "@/components/ui/button";
+import { nextSaveState, type SaveCardState } from "@/lib/ask";
+import type { CategoryOption } from "@/lib/category-options";
+import { type Draft, type EntrySource } from "@/lib/drafts";
+import { fill } from "@/lib/insights";
+import { localDigits, type Dict, type Lang } from "@/lib/i18n";
+
+/**
+ * One-tap confirm inside the thread, drawn as a torn receipt. The ConfirmCard is the only write
+ * path (Save). Once saved it collapses to a stamped line with Undo, which soft-deletes the saved
+ * ids; dismissed drafts disappear.
+ */
+export function SaveCard({
+  t,
+  lang,
+  drafts,
+  source,
+  categories,
+  today,
+}: {
+  t: Dict;
+  lang: Lang;
+  drafts: Draft[];
+  source: EntrySource;
+  categories: CategoryOption[];
+  today: string;
+}) {
+  const router = useRouter();
+  const [state, setState] = useState<SaveCardState>("open");
+  const [dismissed, setDismissed] = useState(false);
+  const [saved, setSaved] = useState<number[]>([]);
+  const undoing = useRef(false);
+
+  function onSaved(ids: number[]) {
+    setSaved(ids);
+    setState((s) => nextSaveState(nextSaveState(s, "tap"), "ok"));
+  }
+
+  async function undo() {
+    if (undoing.current) return;
+    undoing.current = true;
+    setState((s) => nextSaveState(s, "undo"));
+    try {
+      const results = await Promise.all(saved.map((id) => apiFetch(`/api/entries/${id}`, { method: "DELETE" })));
+      if (results.some((r) => !r.ok)) throw new Error("delete");
+      setState((s) => nextSaveState(s, "undoOk"));
+      router.refresh();
+    } catch {
+      toast.error(t.deleteFailed);
+      undoing.current = false;
+    }
+  }
+
+  if (dismissed) return null;
+  if (state === "undone")
+    return (
+      <p role="status" className="text-sm text-ink-2">
+        {t.askUndone}
+      </p>
+    );
+  if (state === "saved")
+    return (
+      <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1">
+        <span aria-hidden>
+          <Stamp rotate={-8} className="text-lg">
+            {t.savedStamp}
+          </Stamp>
+        </span>
+        <p className="text-sm font-medium text-green">{fill(t.askSavedN, { n: localDigits(saved.length, lang) })}</p>
+        <Button type="button" variant="ghost" size="sm" className="h-11" onClick={() => void undo()}>
+          <Undo2Icon aria-hidden />
+          {t.undo}
+        </Button>
+      </div>
+    );
+  return (
+    <div className="torn grain max-w-xl bg-paper px-4 pt-4 pb-7 shadow-[var(--shadow-2)] sm:px-5">
+      <ConfirmCard
+        t={t}
+        lang={lang}
+        drafts={drafts}
+        source={source}
+        categories={categories}
+        today={today}
+        compact
+        onCancel={() => setDismissed(true)}
+        onSaved={onSaved}
+      />
+    </div>
+  );
+}

@@ -1,4 +1,7 @@
-import type { Category, Nature, Piasters, Txn } from "@masroof/domain/types";
+import type { CategoryTotal } from "@masroof/domain/aggregates";
+import type { SafeToSpend } from "@masroof/domain/formulas";
+import type { CyclePoint, DailySeries } from "@masroof/domain/series";
+import type { Category, Cycle, Nature, Piasters, Txn } from "@masroof/domain/types";
 
 export type LedgerRow = {
   id: number;
@@ -33,3 +36,14 @@ export function ledgerRows(txns: Txn[], categories: Record<number, Category>): L
       };
     });
 }
+
+/** `GET /api/dashboard` response. */
+export type DashboardDto = {
+  today: string;
+  cycle: Cycle;
+  safeToSpend: SafeToSpend;
+  categoryTotals: CategoryTotal[];
+  ledgerRows: LedgerRow[];
+  daily: DailySeries;
+  history: CyclePoint[];
+};

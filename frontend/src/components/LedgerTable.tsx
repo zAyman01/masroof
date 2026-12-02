@@ -1,0 +1,104 @@
+import type { ReactNode } from "react";
+import { formatMoney } from "@masroof/domain/money";
+import { catName } from "@/lib/category-options";
+import type { LedgerRow } from "@/lib/dashboard";
+import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";
+import { pageTotal } from "@/lib/ledger-page";
+import { cn } from "@/lib/utils";
+
+/**
+ * Records as a page of the account book: red header rule, red column rules, the item ("البيان")
+ * handwritten, the amount in tabular Plex, and an optional double-ruled page total of the expenses.
+ * Each row is anchored as `#txn-<id>`; the `highlight` one is marked.
+ */
+export function LedgerTable({
+  rows,
+  t,
+  lang,
+  caption,
+  highlight,
+  total = false,
+  action,
+}: {
+  rows: LedgerRow[];
+  t: Dict;
+  lang: Lang;
+  caption: string;
+  highlight?: string;
+  total?: boolean;
+  action?: (row: LedgerRow) => ReactNode;
+}) {
+  const rule = "border-margin/55";
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-[15px]">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-b-2 border-margin text-xs font-bold text-margin">
+            <th scope="col" className={cn("border-e px-2 py-1.5 text-start", rule)}>
+              {t.tblDate}
+            </th>
+            <th scope="col" className="px-2 py-1.5 text-start">
+              {t.tblItem}
+            </th>
+            <th scope="col" className={cn("border-s px-2 py-1.5 text-end", rule)}>
+              {t.tblAmount}
+            </th>
+            {action && (
+              <th scope="col" className="w-11 px-0">
+                <span className="sr-only">{t.tblActions}</span>
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const income = r.type === "income";
+            const tag = income ? t.tagIncome : r.nature === "fixed" ? t.tagFixed : t.tagVariable;
+            const extra = r.note || r.merchantNorm;
+            return (
+              // `txn-<id>` anchors: evidence chips (chat, insights) link straight to a record.
+              <tr
+                key={r.id}
+                id={`txn-${r.id}`}
+                className={cn(
+                  "scroll-mt-20 border-b border-rule align-middle",
+                  highlight === `#txn-${r.id}` && "bg-paper-2 shadow-[inset_3px_0_0_var(--amber)] rtl:shadow-[inset_-3px_0_0_var(--amber)]",
+                )}
+              >
+                <td className={cn("num border-e px-2 py-1.5 text-sm whitespace-nowrap text-ink-2", rule)}>
+                  {shortDate(r.date, lang)}
+                  <span dir="ltr" className="block text-[11px]">
+                    {localDigits(`#${r.id}`, lang)}
+                  </span>
+                </td>
+                <td className="min-w-0 px-2 py-1.5">
+                  <span className="font-hand text-lg leading-tight">{catName(r, lang)}</span>
+                  <span className="block truncate text-xs text-ink-2">
+                    {tag}
+                    {extra ? ` · ${extra}` : ""}
+                  </span>
+                </td>
+                <td className={cn("num border-s px-2 py-1.5 text-end font-semibold whitespace-nowrap", rule, income && "text-green")}>
+                  {income ? "+" : ""}
+                  {formatMoney(r.amount, lang)}
+                </td>
+                {action && <td className="px-0 py-1">{action(r)}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+        {total && rows.length > 0 && (
+          <tfoot>
+            <tr className="border-b-[3px] border-double border-ink font-display text-lg font-bold">
+              <td className={cn("border-e", rule)} />
+              <td className="px-2 py-2">{t.pageTotal}</td>
+              <td className={cn("num border-s px-2 py-2 text-end font-sans whitespace-nowrap", rule)}>{formatMoney(pageTotal(rows), lang)}</td>
+              {action && <td />}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
+  );
+}

@@ -54,80 +54,143 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+@theme inline {
+  --color-desk: var(--desk);
+  --color-paper-2: var(--paper-2);
+  --color-rule: var(--rule);
+  --color-margin: var(--margin);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-pencil: var(--pencil);
+  --color-green: var(--green);
+  --color-green-soft: var(--green-soft);
+  --color-amber: var(--amber);
+  --color-stamp: var(--stamp);
+  --color-note: var(--note);
+  --color-note-ink: var(--note-ink);
+  --color-blue: var(--blue);
+  --color-cover: var(--cover);
+  --color-cover-fg: var(--cover-fg);
+  --color-foil: var(--foil);
+  --font-display: var(--font-amiri), "Noto Naskh Arabic", "Times New Roman", serif;
+  --font-hand: var(--font-ruqaa), var(--font-amiri), serif;
+}
+
 :root {
-  /* Masroof: Nile-green ink on a cool paper ground. */
-  --paper: #eef3f1;
-  --background: #f5f8f7;
-  --foreground: #14302b;
-  --card: #ffffff;
-  --card-foreground: #14302b;
-  --popover: #ffffff;
-  --popover-foreground: #14302b;
-  --primary: #0f6b5c;
-  --primary-foreground: #ffffff;
-  --secondary: #e4ece9;
-  --secondary-foreground: #14302b;
-  --muted: #e9efed;
-  --muted-foreground: #4e6560;
-  --accent: #e4ece9;
-  --accent-foreground: #14302b;
-  --destructive: #b42318;
-  --border: #d6e0dc;
-  --input: #c3d0cb;
-  --ring: #0f6b5c;
-  --fixed: #3f4c78;
-  --variable: #1f9481;
-  --flag: #b45309;
-  --flag-soft: #fff4e5;
-  --over: #b42318;
-  --chart-1: #0f6b5c;
-  --chart-2: #3f4c78;
-  --chart-3: #1f9481;
-  --chart-4: #8aa39c;
-  --chart-5: #b45309;
-  --radius: 0.75rem;
-  --sidebar: #f5f8f7;
-  --sidebar-foreground: #14302b;
-  --sidebar-primary: #0f6b5c;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e4ece9;
-  --sidebar-accent-foreground: #14302b;
-  --sidebar-border: #d6e0dc;
-  --sidebar-ring: #0f6b5c;
+  /* دفتر قديم, day: yellowed ruled paper on a desk, Nile-green ink. Text pairs are checked by
+     contrast.test.ts (>= 4.5:1 on paper; pencil >= 3:1, display size only). margin and pencil
+     are darker than the prototype so they pass. */
+  --desk: #d9ceb0;
+  --paper: #f4e9c8;
+  --paper-2: #ecdfb8;
+  --rule: #c9c3a2;
+  --margin: #a83a2a;
+  --ink: #2a241a;
+  --ink-2: #594f3b;
+  --pencil: #8a7f5e;
+  --green: #0f5f51;
+  --green-soft: #dfe2c2;
+  --amber: #8a4a08;
+  --stamp: #a3324a;
+  --note: #f7d96f;
+  --note-ink: #3f3108;
+  --blue: #34468f;
+  --cover: #0f4f44;
+  --cover-2: #0b3e35;
+  --cover-fg: #dbe9e1;
+  --foil: #c8b77e;
+  --grain-blend: multiply;
+  --grain-opacity: 0.5;
+  --to-start: to left;
+  --margin-x: 1.75rem;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--paper);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: var(--green);
+  --primary-foreground: var(--paper);
+  --secondary: var(--paper-2);
+  --secondary-foreground: var(--ink);
+  --muted: var(--paper-2);
+  --muted-foreground: var(--ink-2);
+  --accent: var(--paper-2);
+  --accent-foreground: var(--ink);
+  --destructive: var(--margin);
+  --border: var(--rule);
+  --input: #9c9272;
+  --ring: var(--green);
+  /* Chart marks (validate_palette.js on paper, see chart-colors.ts): 1 actual spend, 2 fixed,
+     3 projection, 4 overspend. */
+  --chart-1: #00896a;
+  --chart-2: #4d62c4;
+  --chart-3: #b66a00;
+  --chart-4: #b03c86;
+  --chart-5: #594f3b;
+  --variable: var(--chart-1);
+  --fixed: var(--chart-2);
+  --flag: var(--amber);
+  --flag-soft: var(--paper-2);
+  --over: var(--stamp);
+  --surface-raised: var(--paper);
+  --tab-height: 4rem;
+  --shadow-1: 0 1px 1px rgb(28 38 34 / 0.08), 0 4px 12px -6px rgb(28 38 34 / 0.2);
+  --shadow-2: 0 1px 1px rgb(28 38 34 / 0.08), 0 10px 30px -8px rgb(28 38 34 / 0.25);
+  --radius: 0.375rem;
+  --sidebar: var(--paper-2);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--green);
+  --sidebar-primary-foreground: var(--paper);
+  --sidebar-accent: var(--paper);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--rule);
+  --sidebar-ring: var(--green);
+}
+
+:root[dir="ltr"] {
+  --to-start: to right;
+}
+
+@media (min-width: 640px) {
+  :root {
+    --margin-x: 3.25rem;
+  }
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  /* Desk lamp at night: warm dark paper, light ink. Same checks as :root. */
+  --desk: #0d0b07;
+  --paper: #1d1910;
+  --paper-2: #252015;
+  --rule: #353020;
+  --margin: #d06a58;
+  --ink: #efe5c8;
+  --ink-2: #bdb090;
+  --pencil: #7a7052;
+  --green: #7fd3b8;
+  --green-soft: #22301f;
+  --amber: #edb65f;
+  --stamp: #e47a92;
+  --note: #3f3516;
+  --note-ink: #f3e4ad;
+  --blue: #9eacec;
+  --cover: #0b2b25;
+  --cover-2: #071f1a;
+  --cover-fg: #cfe0d8;
+  --foil: #b7a76f;
+  --grain-blend: screen;
+  --grain-opacity: 0.22;
+  --input: #6b6248;
+  --chart-1: #2aa688;
+  --chart-2: #7083e0;
+  --chart-3: #c98420;
+  --chart-4: #d0578f;
+  --chart-5: #bdb090;
+  --shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 6px 16px -8px rgb(0 0 0 / 0.7);
+  --shadow-2: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 16px 40px -10px rgb(0 0 0 / 0.7);
+  color-scheme: dark;
 }
 
 @layer base {
@@ -135,14 +198,133 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-desk text-foreground;
   }
   html {
     @apply font-sans;
   }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
   .num {
+    font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Night-desk lamp: a faint warm glow at the top of the viewport, dark only, static. */
+.dark body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(60% 50% at 70% 0%, rgb(233 177 94 / 0.1), transparent 70%);
+}
+
+/* A receipt torn off along its bottom edge. */
+@utility torn {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), 95% 100%, 90% calc(100% - 10px), 85% 100%, 80% calc(100% - 10px), 75% 100%, 70% calc(100% - 10px), 65% 100%, 60% calc(100% - 10px), 55% 100%, 50% calc(100% - 10px), 45% 100%, 40% calc(100% - 10px), 35% 100%, 30% calc(100% - 10px), 25% 100%, 20% calc(100% - 10px), 15% 100%, 10% calc(100% - 10px), 5% 100%, 0 calc(100% - 10px));
+}
+
+@utility sheet {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background-color: var(--paper);
+  border-radius: 3px;
+  box-shadow: var(--shadow-2);
+}
+
+/* 32px ruled baseline plus the red double margin on the inline-start side. */
+@utility ruled {
+  background-image:
+    linear-gradient(var(--to-start), transparent var(--margin-x), var(--margin) var(--margin-x), var(--margin) calc(var(--margin-x) + 1.5px), transparent calc(var(--margin-x) + 1.5px), transparent calc(var(--margin-x) + 5px), var(--margin) calc(var(--margin-x) + 5px), var(--margin) calc(var(--margin-x) + 6.5px), transparent calc(var(--margin-x) + 6.5px)),
+    repeating-linear-gradient(to bottom, transparent 0 31px, var(--rule) 31px 32px);
+  background-position: 0 0, 0 14px;
+}
+
+/* Content padding that clears the ruled margin. */
+@utility pad-margin {
+  padding-inline-start: calc(var(--margin-x) + 1.25rem);
+}
+
+@utility grain {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: var(--grain-blend);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .27 0 0 0 0 .12 0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+}
+
+@utility foxing {
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(140% 90% at 50% 50%, transparent 60%, color-mix(in srgb, var(--amber) 16%, transparent) 100%);
+  }
+}
+
+/* Diagonal pen hatch in the current colour: tells fixed from variable without colour. */
+@utility hatch {
+  background-image: repeating-linear-gradient(-45deg, currentColor 0 1.5px, transparent 1.5px 6px);
+}
+
+/* Graph paper behind charts. */
+@utility graph-paper {
+  background-image: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+@utility kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--margin);
+  &::after {
+    content: "";
+    flex: 0 0 3.75rem;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.6;
+  }
+}
+
+/* A rubber stamp: double border, rotated, uneven ink. */
+@utility stamp {
+  display: inline-grid;
+  place-items: center;
+  text-align: center;
+  color: var(--stamp);
+  border: 3px double currentColor;
+  border-radius: 8px;
+  padding: 6px 14px;
+  font: 700 1.125rem/1.2 var(--font-display);
+  opacity: 0.9;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.6' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.4 1.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+@utility tape {
+  position: absolute;
+  width: 6rem;
+  height: 1.625rem;
+  background: color-mix(in srgb, var(--note) 70%, transparent);
+  opacity: 0.8;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  z-index: 3;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -150,6 +332,357 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* Motion entrances (components/motion) render their final state, even before hydration. */
+  [data-m] {
+    opacity: 1 !important;
+    clip-path: none !important;
+    transform: none !important;
+    stroke-dasharray: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+  [data-m="cover"] {
+    display: none !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* ---------- Notebook loader (components/NotebookLoader.tsx) ---------- */
+.nb-loader {
+  display: inline-grid;
+  justify-items: center;
+  gap: 1.375rem;
+}
+.nb-md .nb {
+  font-size: 10px;
+}
+.nb-sm .nb {
+  font-size: 2.2px;
+}
+.nb {
+  position: relative;
+  width: 15em;
+  height: 10em;
+  perspective: 70em;
+}
+.nb-cover {
+  position: absolute;
+  inset: -0.7em -0.8em;
+  background: var(--cover);
+  border-radius: 0.5em;
+  box-shadow: var(--shadow-2);
+}
+.nb-half,
+.nb-leaf {
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 100%;
+  background-color: var(--paper);
+  background-image: repeating-linear-gradient(to bottom, transparent 0 1.1em, var(--rule) 1.1em 1.2em);
+  background-position: 0 0.8em;
+}
+.nb-half-start {
+  inset-inline-start: 0;
+}
+.nb-half-start::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 1em;
+  width: 0.15em;
+  background: var(--margin);
+}
+.nb-half-end,
+.nb-leaf {
+  inset-inline-end: 0;
+}
+.nb-spine {
+  position: absolute;
+  inset-inline-start: calc(50% - 0.1em);
+  top: 0;
+  width: 0.2em;
+  height: 100%;
+  background: rgb(0 0 0 / 0.25);
+  z-index: 5;
+}
+/* RTL: the inline-end (left) leaf turns over the spine to the right. LTR mirrors. */
+.nb-leaf {
+  transform-origin: right center;
+  animation: nb-leaf 1.8s cubic-bezier(0.45, 0.05, 0.35, 1) infinite;
+  box-shadow: inset -0.8em 0 1.2em -1em rgb(0 0 0 / 0.4);
+}
+.nb-leaf + .nb-leaf {
+  animation-delay: 0.3s;
+}
+.nb-leaf + .nb-leaf + .nb-leaf {
+  animation-delay: 0.6s;
+}
+[dir="ltr"] .nb-leaf {
+  transform-origin: left center;
+  animation-name: nb-leaf-ltr;
+  box-shadow: inset 0.8em 0 1.2em -1em rgb(0 0 0 / 0.4);
+}
+@keyframes nb-leaf {
+  0% {
+    transform: rotateY(0);
+  }
+  55%,
+  100% {
+    transform: rotateY(180deg);
+  }
+}
+@keyframes nb-leaf-ltr {
+  0% {
+    transform: rotateY(0);
+  }
+  55%,
+  100% {
+    transform: rotateY(-180deg);
+  }
+}
+.nb-scrib {
+  position: absolute;
+  inset-inline-start: 1.6em;
+  top: 1.8em;
+  width: 4.4em;
+  height: 6em;
+  color: var(--green);
+  z-index: 4;
+}
+.nb-scrib path {
+  stroke-dasharray: 60;
+  animation: nb-scrib 1.8s ease-in-out infinite;
+}
+.nb-scrib path:nth-child(2) {
+  animation-delay: 0.25s;
+}
+.nb-scrib path:nth-child(3) {
+  animation-delay: 0.5s;
+}
+@keyframes nb-scrib {
+  0% {
+    stroke-dashoffset: 60;
+  }
+  45%,
+  80% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -60;
+  }
+}
+.nb-still *,
+.nb-still *::before,
+.nb-still *::after {
+  animation: none !important;
+}
+.nb-caption {
+  font: 400 1.5rem var(--font-hand);
+  font-family: var(--font-hand);
+  color: var(--ink-2);
+}
+.nb-dot {
+  display: inline-block;
+  animation: nb-dot 1.2s infinite;
+}
+.nb-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.nb-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes nb-dot {
+  50% {
+    opacity: 0.2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nb-leaf,
+  .nb-scrib path,
+  .nb-dot {
+    animation: none;
+  }
+  .nb-scrib path {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ---------- Suspense reveal (Next view-transitions guide) ---------- */
+:root {
+  --duration-exit: 150ms;
+  --duration-enter: 210ms;
+  --duration-move: 400ms;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(.slide-down) {
+  animation:
+    var(--duration-exit) ease-out both vt-fade reverse,
+    var(--duration-exit) ease-out both vt-slide-y reverse;
+}
+::view-transition-new(.slide-up) {
+  animation:
+    var(--duration-enter) ease-in var(--duration-exit) both vt-fade,
+    var(--duration-move) ease-in both vt-slide-y;
+}
+@keyframes vt-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes vt-slide-y {
+  from {
+    transform: translateY(10px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+/* ---------- Theme switch: the new theme spreads as a circle (ThemeToggle animates the clip) ---------- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* ---------- Page turn between app routes (AppShell's keyed <ViewTransition>) ----------
+   RTL: the spine is on the right; turning forward swings the old page around it. LTR mirrors. */
+::view-transition-old(.turn-out) {
+  transform-origin: right center;
+  animation: turn-out 0.7s cubic-bezier(0.55, 0.06, 0.35, 1) both;
+}
+::view-transition-new(.turn-in) {
+  animation: turn-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+::view-transition-old(.turn-out-back) {
+  animation: turn-in 0.45s cubic-bezier(0.55, 0.06, 0.35, 1) reverse both;
+}
+::view-transition-new(.turn-in-back) {
+  transform-origin: right center;
+  animation: turn-out 0.7s cubic-bezier(0.22, 1, 0.36, 1) reverse both;
+}
+::view-transition-group(.turn-in),
+::view-transition-group(.turn-in-back) {
+  z-index: 1;
+}
+::view-transition-group(.turn-out) {
+  z-index: 2;
+}
+html[dir="ltr"]::view-transition-old(.turn-out),
+html[dir="ltr"]::view-transition-new(.turn-in-back) {
+  transform-origin: left center;
+  animation-name: turn-out-ltr;
+}
+html[dir="ltr"]::view-transition-new(.turn-in),
+html[dir="ltr"]::view-transition-old(.turn-out-back) {
+  animation-name: turn-in-ltr;
+}
+@keyframes turn-out {
+  to {
+    transform: perspective(1800px) rotateY(75deg);
+    opacity: 0;
+  }
+}
+@keyframes turn-out-ltr {
+  to {
+    transform: perspective(1800px) rotateY(-75deg);
+    opacity: 0;
+  }
+}
+@keyframes turn-in {
+  from {
+    transform: translateX(-2%) scale(0.985);
+    opacity: 0.3;
+  }
+}
+@keyframes turn-in-ltr {
+  from {
+    transform: translateX(2%) scale(0.985);
+    opacity: 0.3;
+  }
+}
+
+/* Toasts are small paper slips. */
+.paper-slip {
+  background-color: var(--paper) !important;
+  border: 1px solid var(--rule) !important;
+  border-top: 2px dashed var(--ink-2) !important;
+  box-shadow: var(--shadow-2) !important;
+}
+
+/* Ruqaa has no Latin glyphs: English "handwriting" is Amiri italic. */
+html[lang="en"] .font-hand,
+html[lang="en"] .nb-caption {
+  font-family: var(--font-amiri), serif;
+  font-style: italic;
+}
+
+/* Landing scroll reveals: progressive enhancement, static where scroll timelines are unsupported. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .feature-sheet {
+      animation: sheet-settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+    .scroll-rise {
+      animation: scroll-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+    .last-watermark {
+      animation: watermark-slide linear both;
+      animation-timeline: view();
+    }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mic-live {
+    animation: mic-live 1.4s ease-out infinite;
+  }
+}
+@keyframes mic-live {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--stamp) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+@keyframes sheet-settle {
+  from {
+    opacity: 0.4;
+    translate: 0 60px;
+    scale: 0.97;
+  }
+}
+@keyframes scroll-rise {
+  from {
+    opacity: 0;
+    translate: 0 24px;
+  }
+}
+@keyframes watermark-slide {
+  from {
+    translate: 12% 0;
+  }
+  to {
+    translate: -4% 0;
   }
 }

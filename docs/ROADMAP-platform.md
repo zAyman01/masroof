@@ -54,7 +54,9 @@ Done when: two accounts can use the app at once and never see each other's data,
 
 ### Phase 5: PWA
 
-- Web app manifest, service worker with a `push` handler and offline shell, "Install app" prompt.
+- [x] Web app manifest, icons, installable standalone shell, offline page, "Install app" prompt (frontend redesign branch).
+- [x] Shell-only service worker: caches the app shell, never `/api` or signed-in pages.
+- [ ] Service worker `push` handler.
 - Settings page: notification opt-in per channel, quiet hours.
 - A native app (Expo/React Native) is optional after this. It reuses the same API and `@masroof/domain`.
 
