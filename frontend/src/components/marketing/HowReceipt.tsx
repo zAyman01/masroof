@@ -1,9 +1,10 @@
 "use client";
 
-import { useInView, useReducedMotion } from "motion/react";
+import { useInView } from "motion/react";
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
 import { formatMoney } from "@masroof/domain/money";
+import { useReduced } from "@/components/motion/MotionRoot";
 import { Pen } from "@/components/motion/Pen";
 import { Stamp } from "@/components/motion/Stamp";
 import { localDigits, type Lang } from "@/lib/i18n";
@@ -22,7 +23,7 @@ const CIRCLE = "M27 4 C42 3 51 15 50 28 C49 42 38 51 26 50 C13 49 4 39 5 26 C6 1
 export function HowReceipt({ c, lang }: { c: MarketingCopy; lang: Lang }) {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { amount: 0.3 });
-  const reduced = useReducedMotion();
+  const reduced = useReduced();
   const [phase, setPhase] = useState<Phase>("saved");
   const [chars, setChars] = useState(c.receiptSaid.length);
   const [loop, setLoop] = useState(0);

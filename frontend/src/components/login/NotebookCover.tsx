@@ -1,9 +1,8 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import { useState } from "react";
-import { useDir } from "@/components/motion/MotionRoot";
+import { useDir, useReduced } from "@/components/motion/MotionRoot";
 
 /**
  * The green cloth cover that swings open on the spine (right in RTL, left in LTR) on first paint.
@@ -11,7 +10,7 @@ import { useDir } from "@/components/motion/MotionRoot";
  * under reduced motion; hidden by CSS before hydration in that case and without JavaScript.
  */
 export function NotebookCover({ title, sub }: { title: string; sub: string }) {
-  const reduced = useReducedMotion();
+  const reduced = useReduced();
   const dir = useDir();
   const [open, setOpen] = useState(false);
   if (reduced || open) return null;

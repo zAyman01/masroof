@@ -1,6 +1,5 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -8,7 +7,7 @@ import { FieldError } from "@/components/FieldError";
 import { Flyleaf } from "@/components/login/Flyleaf";
 import { NotebookCover } from "@/components/login/NotebookCover";
 import { OtpCells } from "@/components/login/OtpCells";
-import { useDir } from "@/components/motion/MotionRoot";
+import { useDir, useReduced } from "@/components/motion/MotionRoot";
 import { Stamp } from "@/components/motion/Stamp";
 import { NotebookLoader } from "@/components/NotebookLoader";
 import { fill } from "@/lib/insights";
@@ -30,7 +29,7 @@ export function LoginForm({ t, lang }: { t: Dict; lang: Lang }) {
   const router = useRouter();
   const ids = useId();
   const dir = useDir();
-  const reduced = useReducedMotion() ?? false;
+  const reduced = useReduced();
   const [email, setEmail] = useState("");
   const [cells, setCells] = useState(EMPTY);
   const [step, setStep] = useState<"email" | "code" | "done">("email");

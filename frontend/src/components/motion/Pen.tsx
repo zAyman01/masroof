@@ -1,10 +1,9 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import type { ComponentProps } from "react";
 import { variants } from "@/lib/motion";
-import { useDir } from "./MotionRoot";
+import { useDir, useReduced } from "./MotionRoot";
 
 type PathProps = Omit<ComponentProps<typeof m.path>, "initial" | "animate" | "transition" | "d">;
 
@@ -16,7 +15,7 @@ export function Pen({
   inView = false,
   ...rest
 }: PathProps & { d: string; delay?: number; duration?: number; inView?: boolean }) {
-  const reduced = useReducedMotion() ?? false;
+  const reduced = useReduced();
   const v = variants("pen", { dir: useDir(), reduced });
   return (
     <m.path

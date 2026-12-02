@@ -1,10 +1,11 @@
 "use client";
 
-import { useInView, useReducedMotion } from "motion/react";
+import { useInView } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { formatMoney } from "@masroof/domain/money";
 import { localDigits, type Lang } from "@/lib/i18n";
 import { countAt } from "@/lib/motion";
+import { useReduced } from "./MotionRoot";
 
 /**
  * A number that counts up once when it scrolls into view. The server and reduced motion render the
@@ -23,7 +24,7 @@ export function CountUp({
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true });
-  const reduced = useReducedMotion() ?? false;
+  const reduced = useReduced();
   const [shown, setShown] = useState<number | null>(null);
   useEffect(() => {
     if (!inView || reduced || value === 0) return;

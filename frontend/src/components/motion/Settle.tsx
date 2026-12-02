@@ -1,10 +1,9 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import type { ReactNode } from "react";
 import { variants } from "@/lib/motion";
-import { useDir } from "./MotionRoot";
+import { useDir, useReduced } from "./MotionRoot";
 
 /** Paper that drops onto the desk with a slight tilt, staggered 70ms by `i`. */
 export function Settle({
@@ -20,7 +19,7 @@ export function Settle({
   className?: string;
   children: ReactNode;
 }) {
-  const reduced = useReducedMotion() ?? false;
+  const reduced = useReduced();
   const v = variants("settle", { dir: useDir(), reduced });
   const C = m[as];
   return (

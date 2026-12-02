@@ -1,11 +1,10 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import type { ReactNode } from "react";
 import { variants } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { useDir } from "./MotionRoot";
+import { useDir, useReduced } from "./MotionRoot";
 
 /**
  * A rubber stamp that slams down (scale 2.2 → 1) and calls `onLand` when it hits, for the sheet's thud.
@@ -26,7 +25,7 @@ export function Stamp({
   onLand?: () => void;
   className?: string;
 }) {
-  const reduced = useReducedMotion() ?? false;
+  const reduced = useReduced();
   const v = variants("stamp", { dir: useDir(), reduced });
   return (
     <m.span

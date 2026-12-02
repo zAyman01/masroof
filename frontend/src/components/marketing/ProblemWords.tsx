@@ -1,7 +1,8 @@
 "use client";
 
-import { useMotionValueEvent, useReducedMotion, useScroll } from "motion/react";
+import { useMotionValueEvent, useScroll } from "motion/react";
 import { useRef, useState } from "react";
+import { useReduced } from "@/components/motion/MotionRoot";
 import { cn } from "@/lib/utils";
 import { litCount } from "@/lib/words";
 
@@ -11,7 +12,7 @@ import { litCount } from "@/lib/words";
  */
 export function ProblemWords({ sentence, keys }: { sentence: string; keys: string[] }) {
   const ref = useRef<HTMLParagraphElement>(null);
-  const reduced = useReducedMotion();
+  const reduced = useReduced();
   const words = sentence.split(" ");
   const [lit, setLit] = useState(0);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start 0.85", "end 0.5"] });

@@ -1,10 +1,9 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import type { ReactNode } from "react";
 import { variants } from "@/lib/motion";
-import { useDir } from "./MotionRoot";
+import { useDir, useReduced } from "./MotionRoot";
 
 type Tag = "span" | "div" | "p" | "h1" | "h2" | "h3" | "td";
 
@@ -25,7 +24,7 @@ export function Ink({
   className?: string;
   children: ReactNode;
 }) {
-  const reduced = useReducedMotion() ?? false;
+  const reduced = useReduced();
   const v = variants("ink", { dir: useDir(), reduced });
   const C = m[as];
   return (

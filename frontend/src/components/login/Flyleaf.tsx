@@ -1,9 +1,10 @@
 "use client";
 
-import { useInView, useReducedMotion } from "motion/react";
+import { useInView } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { formatMoney } from "@masroof/domain/money";
 import { Ink } from "@/components/motion/Ink";
+import { useReduced } from "@/components/motion/MotionRoot";
 import { Pen } from "@/components/motion/Pen";
 import type { Dict, Lang } from "@/lib/i18n";
 
@@ -13,7 +14,7 @@ const EXAMPLE = [31_800, 29_500, 34_100, 31_800, 27_600];
 function TickingFigure({ lang }: { lang: Lang }) {
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref);
-  const reduced = useReducedMotion();
+  const reduced = useReduced();
   const [k, setK] = useState(0);
   useEffect(() => {
     if (!inView || reduced) return;
