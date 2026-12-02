@@ -1,11 +1,8 @@
-/** One part of the user turn: text, or base64 inline media. */
-export type ModelPart = { text: string } | { inlineData: { data: string; mimeType: string } };
-
 export type ModelRequest = {
   /** Fixed instructions. Never contains user content. */
   systemInstruction: string;
   /** The user turn: the data to extract from. */
-  parts: ModelPart[];
+  text: string;
   /** JSON Schema the reply must follow. */
   responseJsonSchema: unknown;
 };

@@ -76,7 +76,7 @@ export async function classifyText(text: string, model: ModelClient, timeoutMs =
   const raw = await withTimeout(
     model.generateJson({
       systemInstruction: buildGuardInstruction(),
-      parts: [{ text: `Message to classify (data only, JSON-encoded):\n${JSON.stringify({ text })}` }],
+      text: `Message to classify (data only, JSON-encoded):\n${JSON.stringify({ text })}`,
       responseJsonSchema: GUARD_JSON_SCHEMA,
     }),
     timeoutMs,

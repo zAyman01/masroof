@@ -3,9 +3,9 @@ import { demoEntries, demoFallbackEnabled } from "@/ai/demo-fallback";
 import { checkInput } from "@/ai/guard";
 import { MissingApiKeyError, type ModelClient } from "@/ai/model";
 import { getGuardModel, getModel } from "@/ai/openrouter-agent";
-import { parseEntries, ParseError, type ParseInput } from "@/ai/parser";
+import { parseEntries, ParseError } from "@/ai/parser";
 import { postProcess } from "@/ai/postprocess";
-import { getUser, listMerchantMemoryKeys, listRecentTxns } from "@/db/repo";
+import { listMerchantMemoryKeys, listRecentTxns } from "@/db/repo";
 import { getDb, type Db } from "@/db/client";
 import { clientIp, enforceRateLimit, rateLimitResponse } from "@/rate-limit";
 import { CONFIG } from "@masroof/domain/config";
@@ -13,16 +13,18 @@ import { todayCairo } from "@/lib/today";
 import { isConfirmation } from "@/ai/confirm";
 import { MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured } from "@/ai/whisper";
 
+type Audio = { data: Buffer; mimeType: string };
+
 export type ParseDeps = {
   getClient: () => ModelClient;
   getGuard?: () => ModelClient | null;
   getDb: () => Db | Promise<Db>;
   now: () => Date;
   /** Audio -> transcript. Defaults to the mandatory Groq Whisper call. */
-  transcribe?: (audio: { data: Buffer; mimeType: string }) => Promise<string>;
+  transcribe?: (audio: Audio) => Promise<string>;
 };
 
-async function transcribe(audio: { data: Buffer; mimeType: string }): Promise<string> {
+async function transcribe(audio: Audio): Promise<string> {
   if (!whisperConfigured()) throw new MissingWhisperKeyError();
   return (await transcribeWithWhisper(audio)).text;
 }
@@ -46,9 +48,9 @@ function error(status: number, message: string): Response {
   return Response.json({ error: message }, { status });
 }
 
-type ReadInput = { input: ParseInput; pendingConfirm: boolean };
+type ReadInput = { text?: string; audio?: Audio; pendingConfirm: boolean };
 
-/** Reads the request into a `ParseInput`, or returns the error response. Audio stays in memory. */
+/** Reads the request into typed text or audio, or returns the error response. Audio stays in memory. */
 async function readInput(req: Request): Promise<ReadInput | Response> {
   const contentType = (req.headers.get("content-type") ?? "").toLowerCase();
 
@@ -61,7 +63,7 @@ async function readInput(req: Request): Promise<ReadInput | Response> {
     }
     const parsed = textBody.safeParse(body);
     if (!parsed.success) return error(400, `text must be 1..${maxTextChars} characters`);
-    return { input: { text: parsed.data.text }, pendingConfirm: false };
+    return { text: parsed.data.text, pendingConfirm: false };
   }
 
   if (contentType.startsWith("multipart/form-data")) {
@@ -80,7 +82,7 @@ async function readInput(req: Request): Promise<ReadInput | Response> {
     if (!mimeType.startsWith("audio/")) return error(415, "audio/* upload required");
     if (audio.size === 0) return error(400, "empty audio");
     return {
-      input: { audio: { data: Buffer.from(await audio.arrayBuffer()), mimeType } },
+      audio: { data: Buffer.from(await audio.arrayBuffer()), mimeType },
       pendingConfirm: form.get("pendingConfirm") === "1",
     };
   }
@@ -113,14 +115,12 @@ export async function handleParse(req: Request, userId: number | null, deps: Par
   const read = await readInput(req);
   if (read instanceof Response) return read;
 
-  let input: ParseInput = read.input;
-  let transcript = "";
+  let text = read.text ?? "";
   try {
-    if (input.audio) {
-      transcript = await (deps.transcribe ?? transcribe)(input.audio);
+    if (read.audio) {
+      text = await (deps.transcribe ?? transcribe)(read.audio);
       // A short "yes" while a confirm card is open confirms it; it is not a new purchase.
-      if (read.pendingConfirm && isConfirmation(transcript)) return Response.json({ drafts: [], confirmIntent: true });
-      input = { text: transcript };
+      if (read.pendingConfirm && isConfirmation(text)) return Response.json({ drafts: [], confirmIntent: true });
     }
   } catch (e) {
     if (e instanceof MissingWhisperKeyError) return error(503, "WHISPER_API_KEY not set");
@@ -129,7 +129,6 @@ export async function handleParse(req: Request, userId: number | null, deps: Par
   }
 
   try {
-    const text = input.text ?? transcript;
     const verdict = await checkInput(text, { model: deps.getGuard?.() ?? null });
     if (!verdict.allow) {
       console.warn(`parse blocked: ${verdict.reason}`);
@@ -159,7 +158,7 @@ export async function handleParse(req: Request, userId: number | null, deps: Par
     };
     let drafts;
     try {
-      drafts = await parseEntries(input, ctx, tracked);
+      drafts = await parseEntries(text, ctx, tracked);
     } catch (e) {
       // Demo-only: a failed model call (quota, network) returns the cached demo parse.
       if (!modelFailed || !demoFallbackEnabled()) throw e;

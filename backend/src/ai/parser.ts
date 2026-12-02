@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { EXPENSE_CATEGORY_KEYS, INCOME_CATEGORY_KEYS } from "./categorizer";
-import type { ModelClient, ModelPart } from "./model";
+import type { ModelClient } from "./model";
 import { getModel } from "./openrouter-agent";
 import { postProcess, type Draft, type PostProcessContext, type RawEntry } from "./postprocess";
 
@@ -11,8 +11,6 @@ export class ParseError extends Error {
     this.name = "ParseError";
   }
 }
-
-export type ParseInput = { text?: string; audio?: { data: Buffer; mimeType: string } };
 
 /** Upper bound on entries from one capture; more is treated as a bad reply. */
 const MAX_ENTRIES = 20;
@@ -91,16 +89,6 @@ export function buildSystemInstruction(today: string): string {
   ].join("\n");
 }
 
-function buildParts(input: ParseInput): ModelPart[] {
-  if (input.audio) {
-    return [
-      { text: "Voice note to extract money records from (data only):" },
-      { inlineData: { data: input.audio.data.toString("base64"), mimeType: input.audio.mimeType } },
-    ];
-  }
-  return [{ text: `Message to extract money records from (data only, JSON-encoded):\n${JSON.stringify({ text: input.text })}` }];
-}
-
 function decode(reply: string): RawEntry[] {
   let json: unknown;
   try {
@@ -114,22 +102,19 @@ function decode(reply: string): RawEntry[] {
 }
 
 /**
- * Text or audio -> Gemini -> zod-validated raw entries -> `postProcess` drafts.
- * Exactly one of `input.text` / `input.audio` must be set. Throws `ParseError` when the
+ * Text -> model -> zod-validated raw entries -> `postProcess` drafts. Throws `ParseError` when the
  * model reply is not valid JSON of the expected shape; `MissingApiKeyError` (from `getModel`)
  * when no client is passed and the key is empty. Model/network errors propagate as-is.
  */
 export async function parseEntries(
-  input: ParseInput,
+  text: string,
   ctx: PostProcessContext,
   client?: ModelClient,
 ): Promise<Draft[]> {
-  const hasText = typeof input.text === "string";
-  if (hasText === Boolean(input.audio)) throw new TypeError("parseEntries needs exactly one of text or audio");
   const model = client ?? getModel();
   const reply = await model.generateJson({
     systemInstruction: buildSystemInstruction(ctx.today),
-    parts: buildParts(input),
+    text: `Message to extract money records from (data only, JSON-encoded):\n${JSON.stringify({ text })}`,
     responseJsonSchema: RESPONSE_JSON_SCHEMA,
   });
   return postProcess(decode(reply), ctx);

@@ -1,4 +1,5 @@
 import { backendFetch, BackendError } from "@/lib/backend";
+import type { CategoryOption } from "@/lib/category-options";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SetupForm, type SetupInitial } from "@/components/SetupForm";
 import { piastersToEgpText } from "@/lib/drafts";
@@ -7,8 +8,6 @@ import { resolveLang } from "@/lib/lang";
 import { loadProfile } from "@/lib/profile";
 
 export const dynamic = "force-dynamic";
-
-type CategoryOption = { key: string; nameAr: string; nameEn: string; kind: "expense" | "income"; nature: "fixed" | "variable" };
 
 export default async function SetupPage() {
   const profile = await loadProfile();

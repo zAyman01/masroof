@@ -25,7 +25,7 @@ Masroof is a voice-first money partner for salaried employees in Egypt. It is ou
 
 ```text
 frontend/    Next.js app (UI, pages, client components) — proxies /api/* to backend
-backend/     Node/TypeScript Hono API, Prisma/Postgres, LangChain, evals
+backend/     Node/TypeScript Hono API, Prisma/Postgres, OpenRouter, evals
 packages/domain/  @masroof/domain: pure money/cycle/formula/detector logic shared by frontend and backend
 docs/        PRD, SPEC, PLAN, RESEARCH, platform roadmap, demo script, design specs and plans
 ```
@@ -33,7 +33,7 @@ docs/        PRD, SPEC, PLAN, RESEARCH, platform roadmap, demo script, design sp
 ## Stack
 
 - **Frontend:** Next.js (App Router), TypeScript, Tailwind + shadcn/ui, Vitest
-- **Backend:** Node.js, TypeScript, Hono, Prisma 7 + PostgreSQL/Supabase, LangChain (`@langchain/google`), `@google/genai` for tool-calling chat, Vitest
+- **Backend:** Node.js, TypeScript, Hono, Prisma 7 + PostgreSQL/Supabase, OpenRouter (tool-calling agent, parse, input guard), Groq Whisper (voice), Vitest
 - **Domain:** pure money/cycle/formula/detector logic, deterministic grounding, 10 read-only agent tools
 
 ## Prerequisites
@@ -41,7 +41,7 @@ docs/        PRD, SPEC, PLAN, RESEARCH, platform roadmap, demo script, design sp
 - **Node.js 22.9+**
 - **pnpm 11+** (`corepack enable` or install pnpm)
 - **Supabase account / CLI** (optional for local CLI workflows; DB credentials are enough to run the app)
-- **Gemini API key** for parse/agent/voice features
+- **OpenRouter API key** for parse/agent, and a **Groq (Whisper) API key** for voice
 
 ## Quick start
 
@@ -70,9 +70,8 @@ The examples are the source of truth for every variable, with comments. The tabl
 | `DIRECT_URL` | Required for migrations | Direct/session URL used by Prisma. |
 | `SUPABASE_URL` | Required | Project URL. JWTs are verified against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`; also used for Storage. Same project as `NEXT_PUBLIC_SUPABASE_URL`. |
 | `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | Bill evidence uploads | Server-side secret. Bucket defaults to `bill-evidence`. |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Parse, agent, chat | Without a key those routes return 503. |
-| `WHISPER_API_KEY`, `WHISPER_BASE_URL`, `WHISPER_MODEL` | Voice transcription (Groq) | `/api/parse` uses Whisper when the key is set. |
-| `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_THINKING_MODEL` | Thinking model | `OPENROUTER_APP_URL` and `OPENROUTER_APP_NAME` are optional attribution headers. |
+| `WHISPER_API_KEY`, `WHISPER_BASE_URL`, `WHISPER_MODEL` | Voice transcription (Groq) | Voice is always transcribed by Whisper; without the key voice requests return 503. |
+| `OPENROUTER_API_KEY` | Parse and agent | Without it `/api/parse` and `/api/agent` return 503. Optional: `OPENROUTER_MODELS`, `GUARD_MODEL`, `OPENROUTER_BASE_URL`, `OPENROUTER_APP_URL`, `OPENROUTER_APP_NAME`. |
 | `PORT`, `FRONTEND_ORIGINS` | Server | Defaults: `3001`, and the comma-separated CORS list. Add the Vercel domain in production. |
 | `DEMO_PARSE_FALLBACK=1` | Demo only | Failed `/api/parse` calls return cached drafts. Ignored in production builds. |
 
@@ -182,8 +181,7 @@ Audio is still sent to `/api/parse` for transcription/parsing and is not stored 
 | `pnpm --filter masroof-frontend test` | Frontend unit tests |
 | `pnpm --filter masroof-frontend build` | Production frontend build |
 | `pnpm --filter masroof-backend eval:detectors` | Detector precision/recall against seed ledgers |
-| `pnpm --filter masroof-backend eval` | 15-case agent eval (needs Gemini key/quota) |
-| `pnpm --filter masroof-backend eval:voice` | Voice parse eval (needs Gemini key/quota) |
+| `pnpm --filter masroof-backend eval` | 15-case agent eval (needs an OpenRouter key) |
 
 ## Frontend structure and PWA
 
@@ -193,26 +191,6 @@ Audio is still sent to `/api/parse` for transcription/parsing and is not stored 
 - Dashboard charts use Recharts through `components/ui/chart.tsx`; every number comes from `@masroof/domain` (`series.ts` adds `dailySeries` and `cycleHistory`).
 - PWA: `app/manifest.ts`, `public/sw.js` (shell only, never caches `/api`), `/offline`. Install from the browser menu or the in-app prompt. No push yet.
 - Brand assets are built with `node frontend/scripts/build-icons.mjs`.
-
-## Migration status
-
-- [x] Workspace split into `frontend/` and `backend/`
-- [x] Backend scaffolded with Hono, Prisma schema, LangChain deps
-- [x] DB/service/AI layers converted to async repo seam
-- [x] API handlers ported to backend routes
-- [x] Frontend server pages read through backend APIs
-- [x] Legacy frontend DB/AI/API/drizzle/eval artifacts removed
-- [x] Backend typecheck/tests pass locally
-- [x] Frontend typecheck/tests/build pass locally
-- [x] Supabase project created (`masroof-mvp`, `oxqccfabaaaeezynmdxg`, eu-central-1)
-- [x] Schema pushed and initial migration baselined
-- [x] Demo seed applied
-- [x] Supabase Storage bucket `bill-evidence` created for bill/evidence uploads
-- [x] OpenRouter thinking-model LangChain wrapper added (`backend/src/ai/openrouter.ts`)
-- [x] Whisper speech-to-text wrapper added (`backend/src/ai/whisper.ts`); `/api/parse` uses Whisper when `WHISPER_API_KEY` is set
-- [x] Supabase Auth: email one-time code, JWT verified by the backend, per-user data
-- [x] Frontend redesign: landing page, merged Ask screen, filters, PWA shell
-- [ ] Live agent eval and voice eval rerun (needs Gemini quota)
 
 ## Trust and safety
 

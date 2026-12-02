@@ -1,6 +1,6 @@
 /**
  * The 15 agent evaluation cases (SPEC §10) and their pure checks. `scripts/eval.ts` runs each case
- * through `runAgent` with the real Gemini on a fresh seeded `:memory:` database; the checks here
+ * through `runAgent` with the real model on a fresh seeded `:memory:` database; the checks here
  * only look at the outcome, so `tests/eval/cases.test.ts` verifies them with fake replies.
  */
 import { completedCycles } from "@masroof/domain/cycle";
@@ -317,11 +317,9 @@ export function unknownIds(only: number[] | undefined, cases: EvalCase[]): numbe
 
 export type Status = "PASS" | "FAIL" | "ERROR(quota)";
 
-/** A 429 / RESOURCE_EXHAUSTED error, still failing after the retries. */
+/** A 429 error, still failing after the retries. */
 export function isQuotaError(err: unknown): boolean {
-  const e = err as { status?: unknown; message?: unknown } | null;
-  if (e?.status === 429) return true;
-  return typeof e?.message === "string" && /RESOURCE_EXHAUSTED/.test(e.message);
+  return (err as { status?: unknown } | null)?.status === 429;
 }
 
 /** The final line(s): the total, plus the quota notice when every case hit the quota. */

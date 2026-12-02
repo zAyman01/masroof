@@ -137,7 +137,6 @@ export function ConfirmCard({
     });
     return () => registerConfirm?.(null);
     // confirm closes over current state; registration is refreshed by renders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   });
 
   return (

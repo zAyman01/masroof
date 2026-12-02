@@ -14,10 +14,8 @@
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
-    "db:seed-history": "tsx --env-file-if-exists=.env scripts/seed-history.ts",
     "db:studio": "prisma studio",
     "eval": "tsx --env-file-if-exists=.env scripts/eval.ts",
-    "eval:voice": "tsx --env-file-if-exists=.env scripts/eval-voice.ts",
     "eval:detectors": "tsx scripts/eval-detectors.ts"
   },
   "dependencies": {
@@ -25,7 +23,6 @@
     "@masroof/domain": "workspace:*",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
-    "dotenv": "^17.4.2",
     "hono": "^4.13.23",
     "jose": "^6.2.18",
     "pg": "^8.23.1",

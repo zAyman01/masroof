@@ -253,9 +253,8 @@ describe("toolCallsFrom", () => {
 
 describe("quota and summary", () => {
   const apiError = (status: number, message = "{}") => Object.assign(new Error(message), { name: "ApiError", status });
-  it("isQuotaError: 429 or RESOURCE_EXHAUSTED only", async () => {
+  it("isQuotaError: 429 only", async () => {
     expect(isQuotaError(apiError(429))).toBe(true);
-    expect(isQuotaError(new Error('{"status":"RESOURCE_EXHAUSTED"}'))).toBe(true);
     expect(isQuotaError(apiError(503))).toBe(false);
     expect(isQuotaError(new TypeError("fetch failed"))).toBe(false);
   });

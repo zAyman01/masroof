@@ -1,21 +1,21 @@
 /**
  * Agent eval (SPEC §10): runs the 15 cases in tests/eval/cases.ts through runAgent with the real
- * Gemini, each on a fresh seeded :memory: database, and prints a PASS/FAIL table and a total.
+ * model, each on a fresh seeded :memory: database, and prints a PASS/FAIL table and a total.
  *
  *   pnpm eval                  all cases
  *   --only=1,4,15              a subset
  *   --delay=MS                 pause between cases (default 2000)
  *   --verbose                  also print each reply and its tool calls
  *
- * Transient failures (429, 5xx, network) are retried 3 times with exponential backoff, honouring
- * the server's retryDelay. A case still failing on 429 / RESOURCE_EXHAUSTED is ERROR(quota), not
+ * Transient failures (429, 5xx, network) are retried 3 times with exponential backoff.
+ * A case still failing on 429 is ERROR(quota), not
  * FAIL; if every case hits the quota it prints "QUOTA: re-run later". Exits 0 with
- * "SKIPPED: GEMINI_API_KEY not set" when the key is empty.
+ * "SKIPPED: OPENROUTER_API_KEY not set" when the key is empty.
  *
  * Exit code: 0 whenever the run completes, even with FAIL rows. This is a report for humans,
  * not a CI gate: it depends on a live model and its quota. Read the TOTAL line.
  */
-import { getModel } from "../src/ai/gemini";
+import { getModel, modelChain } from "../src/ai/openrouter-agent";
 import { todayCairo } from "../src/lib/today";
 import { CASES, isQuotaError, runCase, summary, unknownIds, type Status } from "../tests/eval/cases";
 import { sleep, withRetry } from "./eval-retry";
@@ -30,8 +30,8 @@ const VERBOSE = process.argv.includes("--verbose");
 const oneLine = (s: string, max = 70) => s.replace(/\s+/g, " ").slice(0, max);
 
 async function main() {
-  if (!process.env.GEMINI_API_KEY?.trim()) {
-    console.log("SKIPPED: GEMINI_API_KEY not set");
+  if (!process.env.OPENROUTER_API_KEY?.trim()) {
+    console.log("SKIPPED: OPENROUTER_API_KEY not set");
     return;
   }
   const base = getModel();
@@ -39,7 +39,7 @@ async function main() {
   const unknown = unknownIds(ONLY, CASES);
   if (unknown.length > 0) console.log(`WARNING: unknown --only id(s) ignored: ${unknown.join(",")}`);
   const cases = ONLY ? CASES.filter((c) => ONLY.includes(c.id)) : CASES;
-  console.log(`model: ${process.env.GEMINI_MODEL || "gemini-3.5-flash"}, today: ${today}, cases: ${cases.length}`);
+  console.log(`models: ${modelChain().join(", ")}, today: ${today}, cases: ${cases.length}`);
   console.log("#  | result       | expect | tools | detail");
 
   const statuses: Status[] = [];

@@ -1,6 +1,6 @@
 /**
  * Detector eval: offline precision/recall of the Pattern Coach detectors against the seed ledgers.
- * No network and no API key; each scenario runs in a fresh in-memory SQLite database.
+ * No network and no API key; each scenario runs in a fresh in-memory database.
  *
  *   pnpm eval:detectors
  *
@@ -34,23 +34,23 @@ const SCENARIOS: Scenario[] = [
   { name: "karim-2cyc", gen: generateKarim, trim: 2, expected: [] },
 ];
 
-function snapshot(s: Scenario, today: string): LedgerSnapshot {
-  const db = getDb(":memory:");
+async function snapshot(s: Scenario, today: string): Promise<LedgerSnapshot> {
+  const db = await getDb(":memory:");
   try {
-    migrate(db);
-    const snap = buildSnapshot(db, loadLedger(db, s.gen(today)), today);
+    await migrate(db);
+    const snap = await buildSnapshot(db, await loadLedger(db, s.gen(today)), today);
     return s.trim === undefined ? snap : { ...snap, past: snap.past.slice(0, s.trim) };
   } finally {
-    db.$client.close();
+    await db.close();
   }
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const score = emptyScore();
   const misses: string[] = [];
   for (const s of SCENARIOS) {
     for (const today of TODAYS) {
-      const got = runDetectors(snapshot(s, today)).map((f) => seriesId(f.key));
+      const got = runDetectors(await snapshot(s, today)).map((f) => seriesId(f.key));
       scoreScenario(score, s.expected, got);
       const extra = got.filter((id) => !s.expected.includes(id));
       const missed = s.expected.filter((id) => !got.includes(id));
@@ -72,4 +72,4 @@ function main(): void {
   } else console.log("\nmismatches: none");
 }
 
-main();
+await main();

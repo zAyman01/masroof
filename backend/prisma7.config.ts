@@ -1,8 +1,8 @@
-import { config as loadEnv } from "dotenv";
+import { existsSync } from "node:fs";
+import { defineConfig } from "prisma/config";
 
 // Load backend/.env for Prisma CLI commands (migrations, push, studio).
-loadEnv();
-import { defineConfig } from "prisma/config";
+if (existsSync(".env")) process.loadEnvFile(".env");
 
 export default defineConfig({
   schema: "prisma/schema.prisma",

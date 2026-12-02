@@ -1,4 +1,4 @@
-import type { AgentModel, ChatContent, ChatPart, ModelPart } from "./model";
+import type { AgentModel, ChatContent, ChatPart } from "./model";
 import { MissingApiKeyError } from "./model";
 
 const DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
@@ -36,7 +36,7 @@ export function modelChain(env: NodeJS.ProcessEnv = process.env): string[] {
 
 /** The guard classifier chain. Set `GUARD_MODEL` to override (comma-separated). */
 export function guardModelChain(env: NodeJS.ProcessEnv = process.env): string[] {
-  return parseModelList(env.GUARD_MODEL ?? env.OPENROUTER_GUARD_MODEL, DEFAULT_GUARD_MODELS);
+  return parseModelList(env.GUARD_MODEL, DEFAULT_GUARD_MODELS);
 }
 
 /**
@@ -90,15 +90,6 @@ export function fromOpenAIMessage(msg: { content?: string | null; tool_calls?: O
   return { role: "model", parts };
 }
 
-function toOpenAIContent(parts: ModelPart[]): unknown[] {
-  return parts.map((p) => {
-    if ("text" in p) return { type: "text", text: p.text };
-    const { data, mimeType } = p.inlineData;
-    if (mimeType.startsWith("audio/")) return { type: "input_audio", input_audio: { data, format: mimeType.split(/[/;]/)[1] } };
-    return { type: "image_url", image_url: { url: `data:${mimeType};base64,${data}` } };
-  });
-}
-
 export type OpenRouterOptions = {
   maxTokens?: number;
   temperature?: number;
@@ -135,7 +126,7 @@ export function createOpenRouterModel(
       },
       body: JSON.stringify({ models, temperature, max_tokens: maxTokens, reasoning: { effort: reasoningEffort }, ...body }),
     });
-    if (!res.ok) throw new Error(`openrouter ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) throw Object.assign(new Error(`openrouter ${res.status}: ${(await res.text()).slice(0, 200)}`), { status: res.status });
     const json = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: OpenAIToolCall[] } }[] };
     return json.choices?.[0]?.message;
   }
@@ -153,7 +144,7 @@ export function createOpenRouterModel(
       const msg = await complete({
         messages: [
           { role: "system", content: req.systemInstruction },
-          { role: "user", content: toOpenAIContent(req.parts) },
+          { role: "user", content: req.text },
         ],
         response_format: { type: "json_schema", json_schema: { name: "masroof_parse", schema: req.responseJsonSchema } },
       });

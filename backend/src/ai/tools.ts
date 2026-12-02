@@ -204,7 +204,7 @@ const parseEntriesTool = defineTool({
   async run(ctx, { text }) {
     const nowMs = ctx.nowMs ?? Date.now();
     const drafts = await parseEntries(
-      { text },
+      text,
       {
         today: ctx.today,
         memory: await listMerchantMemoryKeys(ctx.db, ctx.userId),

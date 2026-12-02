@@ -298,7 +298,7 @@ describe("POST /api/parse", async () => {
       vi.doMock("@/ai/parser", async (importOriginal) => ({
         ...(await importOriginal<typeof import("@/ai/parser")>()),
         parseEntries: async () => {
-          throw new TypeError("parseEntries needs exactly one of text or audio");
+          throw new TypeError("boom");
         },
       }));
       try {

@@ -26,10 +26,7 @@ export function Ledger({ rows, t, lang, title, total = false }: { rows: LedgerRo
 
   useEffect(() => {
     const ids = rows.map((r) => r.id);
-    if (ids.length === 0) {
-      setEvidenceByTxn({});
-      return;
-    }
+    if (ids.length === 0) return;
     let cancelled = false;
     (async () => {
       try {
