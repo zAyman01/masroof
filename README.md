@@ -1,49 +1,157 @@
-# Masroof (مصروف)
+<div align="center">
+  <a href="frontend/public/brand/mark.svg">
+    <img src="frontend/public/brand/mark.svg" width="64" height="64" alt="Masroof Folio & Note mark" />
+  </a>
 
-**Say what you spent. Masroof tells you what is safe to spend today, spots the patterns in your bills and everyday spending, and suggests what to change.** Code calculates every number and traces it to your own records.
+  <h1>Masroof · مصروف</h1>
 
-Masroof is a voice-first money partner for salaried employees in Egypt. It is our project for the Orange Egypt **Build with AI** hackathon.
+  <p>
+    <strong>Know what you can spend today, through to payday.</strong><br />
+    Voice-first pay-cycle ledger for salaried employees in Egypt, built for the Orange Egypt <em>Build with AI</em> hackathon.
+  </p>
 
-> **Status:** Monorepo with separate `frontend/` and `backend/` workspace packages. Supabase Auth (email one-time code) is in; the frontend redesign (landing page, merged Ask screen, PWA shell) is on `feat/frontend-redesign`. See [ROADMAP-platform.md](docs/ROADMAP-platform.md) for what is next.
+  <p>
+    <a href="#capabilities">Capabilities</a> &middot;
+    <a href="#architecture-and-trust">Architecture &amp; Trust</a> &middot;
+    <a href="#tech-stack">Tech Stack</a> &middot;
+    <a href="#quick-start">Quick Start</a> &middot;
+    <a href="#docs">Docs</a>
+  </p>
+</div>
 
-## What it does
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-night.svg" />
+  <img src="docs/assets/hero-day.svg" width="100%" alt="Masroof Daftar ledger hero spread" />
+</picture>
 
-| | Feature |
+<br />
+
+> **What Masroof refuses to do**
+> 1. **Never touches your bank.** It only knows what you say, type, or confirm.
+> 2. **Never saves on its own.** Every Draft and Proposed Action waits for your Confirm, with Undo after save.
+> 3. **Never lets AI do the math.** Models handle Egyptian Arabic and English; pure code in `@masroof/domain` calculates every number in integer piasters.
+
+### Demo Account
+
+`/login` uses **Auth Account** email and password **Sign-In** (`signInWithPassword`, no self-signup). A seeded **Demo Account** with a fictional 2022–2026 **Ledger** is surfaced on `/login` for immediate evaluation:
+
+| Field | Value | Reset command |
+|---|---|---|
+| Email | `demo@masroof.app` | `pnpm --filter masroof-backend db:seed-demo -- --reset` |
+| Password | `123456789` | Re-seeds only the demo profile and its 2022–2026 history |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-night.svg" />
+  <img src="docs/assets/divider-day.svg" width="100%" alt="" />
+</picture>
+
+## Capabilities
+
+Masroof models a traditional Egyptian household account book (**Daftar · دفتر قديم**) across the web app and Telegram, keeping every calculation deterministic.
+
+| Capability | How it works |
 |---|---|
-| 🎙️ | **Voice capture:** say "دفعت 50 لأوبر و200 لبقالة" and get two categorized records on a confirm card. |
-| 📊 | **Fixed vs variable dashboard:** see where the salary goes. |
-| 🧮 | **Safe to spend today** and **"Can I afford this?"** |
-| 🎯 | **Goal coach:** "Save 20,000 by June", with a monthly plan. |
-| 🔍 | **Pattern Coach:** rising bills, price increases, first-week overspending, and more, each backed by evidence. |
+| **Voice & text capture** | Speak in Egyptian Arabic (`"دفعت 50 لأوبر و200 لبقالة"`) or English on `/ask` or in a linked private Telegram chat. Audio is transcribed by Groq Whisper (`whisper-large-v3-turbo`), parsed into editable **Draft** cards, and saved idempotently by `batchId` only when confirmed (including replying `"yes"` or `"ok"` to an open card), with Undo after save. |
+| **Pay-cycle Safe-to-Spend** | Budgets anchor to the payday on your **User Profile**, not calendar months. Subtracts **Fixed Commitments** and goal contributions from income, divides by remaining days in the **Pay Cycle**, and powers deterministic *"Can I afford this?"* checks. |
+| **Daftar dashboard & ledger** | Breaks spending across 16 seeded categories (fixed vs. variable, essential vs. non-essential) with Recharts visualizations (`DailySpendChart`, `SpendVsIncomeChart`, `CategoryBarsChart`, `CycleBarsChart`) and a calendar-grouped ledger (`/ledger/[year]/[month]`) with scoped search. |
+| **Pattern Coach (7 detectors)** | Pure functions in `@masroof/domain` (`runDetectors`) scan multi-cycle history for `FixedDrift`, `PriceIncrease`, `PaydayFrontLoading`, `CommitmentRatio`, `SmallPurchaseCluster`, `CategoryTrend`, and `BurnRate`. Each **Finding** cites stored records and supports `accept`, `dismiss`, `snooze`, and `not_helpful`. |
+| **Grounded assistant & actions** | OpenRouter fallback chain backed by 12 read/parse tools (`parse_entries`, `safe_to_spend`, `afford_check`, `goal_plan`, `detect_recurring`, `get_findings`, `month_summary`, `category_total`, `compare_periods`, `search_records`, `list_goals`, `get_settings_overview`) and 10 proposal tools covering 11 **Proposed Action** kinds across goals, **Fixed Commitments**, targets, profile settings, entry edits/undos, and findings. |
+| **Telegram parity** | A single bot supports one-to-one **Channel Links** via single-use `/start` deep links from `/setup`. Both web and Telegram route confirmed **Proposed Actions** through [`services/actions.ts`](backend/src/services/actions.ts). |
+| **Private Receipt vault** | Attach up to 3 **Receipt** images (`JPEG`, `PNG`, `WEBP`, `HEIC`, `HEIF`, up to 10 MB each; PDFs rejected) per message on web or Telegram. Stored privately in Supabase Storage (`bill-evidence`) with 10-minute signed URLs; never OCR'd, parsed, or sent to any model. |
+| **Bilingual Daftar UI & PWA** | Arabic RTL and English LTR using `Alexandria` and self-hosted `Playpen Sans Arabic`, Day school-notebook and Night gel-ink themes with View Transitions circular reveal, Framer Motion page turns, custom SVG pen cursors with ink-burst clicks, and an offline-shell PWA (`sw.js`, never caches `/api/*`). |
 
-**Trust rules:**
-- The AI handles language; code calculates.
-- Nothing is saved without your confirmation.
-- Masroof never sends, pays, or contacts anyone.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-night.svg" />
+  <img src="docs/assets/divider-day.svg" width="100%" alt="" />
+</picture>
 
-## Repo layout
+## Architecture and Trust
 
-```text
-frontend/    Next.js app (UI, pages, client components) — proxies /api/* to backend
-backend/     Node/TypeScript Hono API, Prisma/Postgres, OpenRouter, evals
-packages/domain/  @masroof/domain: pure money/cycle/formula/detector logic shared by frontend and backend
-docs/        PRD, SPEC, PLAN, RESEARCH, platform roadmap, demo script, design specs and plans
+```mermaid
+flowchart TB
+  subgraph Surfaces["User Surfaces"]
+    direction LR
+    Web["Next.js 16 App + PWA"]
+    TG["Telegram Private Chat"]
+  end
+
+  subgraph Edge["Hono API · Auth, Guard & Speech"]
+    direction LR
+    Auth["Supabase JWKS + Rate Limit"]
+    Guard["3-Layer Input Guard"]
+    Whisper["Groq Whisper"]
+  end
+
+  subgraph Core["Assistant & Deterministic Core"]
+    direction LR
+    Agent["OpenRouter Model Chain"]
+    Domain["@masroof/domain (Piasters · 7 Detectors)"]
+    Ground["Numeric Grounding"]
+  end
+
+  subgraph Storage["Confirm Gate & Persistence"]
+    Confirm["Explicit User Confirm"]
+    DB[("PostgreSQL / Prisma 7")]
+    Vault[("Supabase Storage: bill-evidence")]
+    Confirm -->|"Idempotent save"| DB
+    Confirm -->|"Link receipts (no AI)"| Vault
+  end
+
+  Web -->|"Bearer JWT"| Auth
+  TG -->|"Channel Link"| Guard
+  Auth --> Guard
+  Guard -->|"Audio"| Whisper --> Agent
+  Guard -->|"Text"| Agent
+  Agent -->|"12 Read/Parse Tools"| Domain
+  Agent --> Ground
+  Agent -->|"Drafts & 11 Proposed Actions"| Confirm
 ```
 
-## Stack
+### Guardrails and Rate Limits
 
-- **Frontend:** Next.js (App Router), TypeScript, Tailwind + shadcn/ui, Vitest
-- **Backend:** Node.js, TypeScript, Hono, Prisma 7 + PostgreSQL/Supabase, OpenRouter (tool-calling agent, parse, input guard), Groq Whisper (voice), Vitest
-- **Domain:** pure money/cycle/formula/detector logic, deterministic grounding, 10 read-only agent tools
+| Control | Implementation | Source |
+|---|---|---|
+| **3-layer Guard** | 1) Regex patterns catch explicit prompt injection (`detectInjection`). 2) Classifier model (`baidu/ernie-5.5-flash-preview:free`, 3s timeout, `0.7` confidence threshold) blocks off-topic turns. 3) System prompt enforces scope. Blocked turns return `blocked: true` with fixed copy and stay out of agent history. | [`guard.ts`](backend/src/ai/guard.ts), [`guard-patterns.ts`](backend/src/ai/guard-patterns.ts) |
+| **Numeric grounding** | All money values are integer piasters in `@masroof/domain`. Post-processing rejects ungrounded numeric claims outside verified tool placeholders. | [`grounding.ts`](backend/src/ai/grounding.ts), [`money.ts`](packages/domain/src/money.ts) |
+| **Read-only tool split** | Every retrieval/calculation tool is read-only; mutations require explicit confirmation of a **Draft** or **Proposed Action**. | [`tools.ts`](backend/src/ai/tools.ts), [`actions.ts`](backend/src/services/actions.ts) |
+| **Evidence isolation** | `/api/evidence` accepts up to 3 images (`JPEG`/`PNG`/`WEBP`/`HEIC`/`HEIF`, max 10 MB), rejects PDFs, normalizes HEIC/HEIF via `sharp`, and serves 10-minute signed URLs. | [`storage.ts`](backend/src/storage.ts), [`evidence/handler.ts`](backend/src/routes/evidence/handler.ts) |
+| **Rate limits** | Tracked in PostgreSQL (`usage_counters`) with `Africa/Cairo` midnight resets: Agent `60/min · 500/day`, Parse text `30/min · 200/day`, Parse audio `30/min · 150/day`, Entries `60/min · 500/day`, Evidence `20/min · 150/day`, Global AI IP `120/min`. | [`rate-limit.ts`](backend/src/rate-limit.ts) |
 
-## Prerequisites
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-night.svg" />
+  <img src="docs/assets/divider-day.svg" width="100%" alt="" />
+</picture>
 
-- **Node.js 22.9+**
-- **pnpm 11+** (`corepack enable` or install pnpm)
-- **Supabase account / CLI** (optional for local CLI workflows; DB credentials are enough to run the app)
-- **OpenRouter API key** for parse/agent, and a **Groq (Whisper) API key** for voice
+## Tech Stack
 
-## Quick start
+| Layer | Technologies & Verified Versions | Role |
+|---|---|---|
+| **Frontend** | Next.js `16.4.6` (App Router), React `19.3.0`, TypeScript `5`, Tailwind CSS `4.3.3`, shadcn/ui (`@base-ui/react`), `lucide-react` | Bilingual `(marketing)` & `(app)` routes, `/api/*` auth proxy (`src/proxy.ts`), PWA shell |
+| **Motion & Charts** | `motion` `14.14.0` (`LazyMotion`), React `<ViewTransition>`, `recharts` `3.8.0`, `lenis` `1.3.30`, `sonner` `2.0.8` | Page-turn navigation, circular theme reveal, Daftar charts, `sharp` brand asset pipeline |
+| **Shared Domain** | `@masroof/domain` (workspace package, pure TypeScript) | Integer-piaster math, **Pay Cycle** logic, **Safe-to-Spend** formulas, 7 **Pattern Coach** detectors |
+| **Backend API** | Node.js `22.9+`, Hono `4.13.23`, `@hono/node-server`, `zod` `4.6.7`, `jose` `6.2.18`, `sharp` `0.35.6` | REST routes, Supabase JWKS verification, 5 MB audio / 10 MB image body limits, rate limiting |
+| **AI & Speech** | OpenRouter (`anthropic/claude-haiku-5.5` → `deepseek/deepseek-v4.1-flash` → `baidu/ernie-5.5-flash-preview:free`), Groq Whisper (`whisper-large-v3-turbo`) | Tool-calling assistant, NL parser, 3-layer **Guard**, Arabic/English transcription |
+| **Data & Auth** | Prisma `7.10.1` (`@prisma/adapter-pg`, `pg`), PostgreSQL / Supabase Auth & Storage (`@supabase/supabase-js`, `@supabase/ssr`) | Multi-user **Ledger**, `channel_links`, `usage_counters`, `transaction_evidence`, `bill-evidence` bucket |
+| **Channels & QA** | Telegram Bot API (webhook + auto long-polling), Vitest `5.1.2`, ESLint `9`, `tsx`, `pnpm` `11.24.0` | Private-chat parity, unit/integration suites, agent & detector evals |
+
+### Repository Layout
+
+```text
+masroof/
+├── frontend/             Next.js 16.4 app, Daftar design tokens, PWA shell, brand asset generator
+├── backend/              Hono API, Prisma 7 schema & migrations, OpenRouter/Whisper AI, Telegram bot, evals
+├── packages/domain/      @masroof/domain — pure money, cycle, formula, series, and 7-detector logic
+└── docs/                 ADR 0002–0010, APP_CONTEXT, PRD, SPEC, RESEARCH, ROADMAP, Daftar assets
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-night.svg" />
+  <img src="docs/assets/divider-day.svg" width="100%" alt="" />
+</picture>
+
+## Quick Start
+
+**Prerequisites:** Node.js `22.9+`, pnpm `11+`, a Supabase project (PostgreSQL + Auth + Storage), an OpenRouter API key, and a Groq API key.
 
 ### 1. Install dependencies
 
@@ -51,163 +159,168 @@ docs/        PRD, SPEC, PLAN, RESEARCH, platform roadmap, demo script, design sp
 pnpm install
 ```
 
-### 2. Configure environment variables
-
-Create env files from the examples. Each app reads only its own file:
+### 2. Configure environment files
 
 ```bash
 cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
 ```
 
-The examples are the source of truth for every variable, with comments. The tables below say which ones you must set.
+Minimum variables to boot and sign in:
+- `backend/.env`: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `OPENROUTER_API_KEY`, `WHISPER_API_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` (required for **Receipt** uploads).
+- `frontend/.env`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (and optional `BACKEND_ORIGIN`, default `http://127.0.0.1:3001`).
 
-**`backend/.env`**
-
-| Variable | Needed for | Notes |
-|---|---|---|
-| `DATABASE_URL` | Required | Pooled (transaction) Supabase/Postgres URL used at runtime. |
-| `DIRECT_URL` | Required for migrations | Direct/session URL used by Prisma. |
-| `SUPABASE_URL` | Required | Project URL. JWTs are verified against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`; also used for Storage. Same project as `NEXT_PUBLIC_SUPABASE_URL`. |
-| `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | Bill evidence uploads | Server-side secret. Bucket defaults to `bill-evidence`. |
-| `WHISPER_API_KEY`, `WHISPER_BASE_URL`, `WHISPER_MODEL` | Voice transcription (Groq) | Voice is always transcribed by Whisper; without the key voice requests return 503. |
-| `OPENROUTER_API_KEY` | Parse and agent | Without it `/api/parse` and `/api/agent` return 503. Optional: `OPENROUTER_MODELS`, `GUARD_MODEL`, `OPENROUTER_BASE_URL`, `OPENROUTER_APP_URL`, `OPENROUTER_APP_NAME`. |
-| `PORT`, `FRONTEND_ORIGINS` | Server | Defaults: `3001`, and the comma-separated CORS list. Add the Vercel domain in production. |
-| `DEMO_PARSE_FALLBACK=1` | Demo only | Failed `/api/parse` calls return cached drafts. Ignored in production builds. |
-
-**`frontend/.env`**
-
-| Variable | Needed for | Notes |
-|---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Required | Project Settings → API: URL and publishable/anon key. Without them `/login` fails. |
-| `BACKEND_ORIGIN` | Optional | Backend URL for `src/proxy.ts` and server fetches. Defaults to `http://127.0.0.1:3001`. |
-
-> Do not commit `.env` files. They are gitignored.
-
-### 3. Set up the database
-
-The Supabase project **`masroof-mvp`** (`oxqccfabaaaeezynmdxg`, `eu-central-1`) has already been created for this repo and the initial schema has been pushed/seeded. If you have the credentials in `backend/.env`, you can skip to running the app.
-
-To set up a fresh database (or your own Supabase project):
+### 3. Set up the database & seed the Demo Account
 
 ```bash
 # Generate Prisma client
 pnpm --filter masroof-backend db:generate
 
-# Apply schema (for existing remote DB without migration history, use db push once)
+# Apply schema (db push for a fresh DB without migration history, plus migrate deploy)
 pnpm --filter masroof-backend exec prisma db push
+pnpm --filter masroof-backend db:migrate:deploy
 
-# Or, when migration history is in place:
-# pnpm --filter masroof-backend db:migrate:deploy
-
-# Seed demo data
-pnpm --filter masroof-backend db:seed
+# Provision and seed demo@masroof.app / 123456789
+pnpm --filter masroof-backend db:seed-demo
 ```
 
-The seed creates a demo user, 16 categories, 7 fixed items, 1 goal, and ~336 transactions anchored to the current date.
+To attach a seeded **Ledger** to your own Supabase user instead, sign in once at `/login` and run `pnpm --filter masroof-backend db:seed <your-auth-user-uuid>`.
 
-Apply the auth migration (`users.auth_id`, `channel_links`) with `pnpm --filter masroof-backend db:migrate:deploy`. It only adds a column and a table.
-
-To see the demo ledger under your own login: start the app, sign in once at `/login` and stop at `/setup` (do not save it), copy your user id from the Supabase dashboard (Authentication → Users), then run:
-
-```bash
-pnpm --filter masroof-backend db:seed <your-auth-user-uuid>
-```
-
-The seed refuses a login that already has a profile. Existing rows are never attached to a login automatically; a new login starts at `/setup`.
-
-### 4. Run the app
-
-Run backend and frontend in separate terminals:
+### 4. Run backend and frontend
 
 ```bash
 pnpm --filter masroof-backend dev   # http://localhost:3001
 pnpm --filter masroof-frontend dev  # http://localhost:3000
 ```
 
-Open http://localhost:3000. You are sent to `/login`: enter your email, then the 6-digit code from the email. `frontend/src/proxy.ts` forwards `/api/*` to `BACKEND_ORIGIN` with your session token as `Authorization: Bearer`; the backend rejects every `/api/*` request except `/api/categories` without a valid token (401).
+Open `http://localhost:3000`, sign in with `demo@masroof.app` / `123456789` on `/login`, and start on `/ask`.
 
-## Supabase project setup
+---
 
-If you need to create/connect your own Supabase project:
+<details>
+<summary><strong>Environment Variables Reference (<code>backend/.env</code> and <code>frontend/.env</code>)</strong></summary>
 
-```bash
-supabase login
-supabase projects create masroof-mvp --org-id <your-org-id> --db-password <strong-password> --region eu-central-1
-supabase link --project-ref <project-ref>
-```
+#### `backend/.env`
 
-Get the project DB connection strings from the Supabase dashboard (Project Settings → Database). Use the **transaction pooler** URL for `DATABASE_URL` and the **session pooler/direct** URL for `DIRECT_URL`.
+| Variable | Needed for | Notes |
+|---|---|---|
+| `DATABASE_URL` | Required | Pooled (transaction) PostgreSQL/Supabase URL used at runtime. |
+| `DIRECT_URL` | Required (migrations) | Direct/session URL used by Prisma CLI (`backend/prisma7.config.ts`). |
+| `SUPABASE_URL` | Required | Project URL. Verifies JWTs via `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` and connects Storage. |
+| `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | **Receipt** **Evidence** | Server-side secret only. Bucket defaults to `bill-evidence`. |
+| `OPENROUTER_API_KEY` | Parse & assistant | Without it `/api/parse` and `/api/agent` return HTTP 503. Optional: `OPENROUTER_MODELS`, `GUARD_MODEL`, `OPENROUTER_BASE_URL`, `OPENROUTER_APP_URL`, `OPENROUTER_APP_NAME`. |
+| `WHISPER_API_KEY`, `WHISPER_BASE_URL`, `WHISPER_MODEL` | Voice transcription | Uses Groq (`https://api.groq.com/openai/v1`, `whisper-large-v3-turbo`) by default; without `WHISPER_API_KEY` voice routes return HTTP 503. |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME` | Telegram **Channel Link** | Bot credentials from `@BotFather`; omit `TELEGRAM_WEBHOOK_URL` to use automatic long-polling (`TELEGRAM_POLLING=0` disables it). |
+| `APP_ORIGIN`, `PORT`, `FRONTEND_ORIGINS` | Server & links | `PORT` defaults to `3001`, `FRONTEND_ORIGINS` defaults to `http://localhost:3000`. `APP_ORIGIN` is used in Telegram `/settings` replies. |
+| `DEMO_PARSE_FALLBACK=1` | Local demo fallback | When `NODE_ENV !== "production"`, failed `/api/parse` calls return cached demo **Drafts**. Ignored in production. |
 
-### Auth settings (dashboard, no code)
+#### `frontend/.env`
 
-Check these before a demo:
+| Variable | Needed for | Notes |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Required | Project Settings -> API. Without them `/login` fails. |
+| `BACKEND_ORIGIN` | Optional | Backend origin for `frontend/src/proxy.ts` and server fetches. Defaults to `http://127.0.0.1:3001`. |
 
-- **JWT signing keys on.** The backend verifies tokens against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` (ES256/RS256). Older projects sign with a shared HS256 secret and publish no keys; enable JWT signing keys under Project Settings → JWT Keys.
-- **Email + password sign-in.** `/login` signs in existing users via `signInWithPassword` (no self-signup UI). Provision users in Supabase Auth and set initial passwords via `backend/scripts/set-user-passwords.ts` (requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`).
-- Add an allowlist or per-user caps on `/api/agent` and `/api/parse` before any public launch.
+> Never commit `.env` or `.env.local` files; they are gitignored.
 
-### Storage buckets
+</details>
 
-The Supabase project includes a private Storage bucket for bill/evidence uploads:
+<details>
+<summary><strong>Supabase Auth, Storage Bucket &amp; Telegram Bot Setup</strong></summary>
 
-- **`bill-evidence`** (private, 10 MB file limit, `image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf`)
+#### Supabase Auth & JWKS
+- Enable **JWT signing keys** in Supabase (`Project Settings -> JWT Keys`) so `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` serves `ES256`/`RS256` keys.
+- `/login` uses email + password `signInWithPassword` (no self-signup UI). Provision additional users in Supabase Auth and set initial passwords with `backend/scripts/set-user-passwords.ts` (uses `DEFAULT_USER_PASSWORD`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY`).
 
-Created via SQL on the project:
+#### Private `bill-evidence` Storage Bucket
+Create the private bucket for **Receipt** photos (matching `backend/src/storage.ts`, which accepts images only — no PDFs):
 
 ```sql
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('bill-evidence', 'bill-evidence', false, 10485760, array['image/jpeg','image/png','image/webp','image/heic','image/heif','application/pdf'])
-on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+values (
+  'bill-evidence',
+  'bill-evidence',
+  false,
+  10485760,
+  array['image/jpeg','image/png','image/webp','image/heic','image/heif']
+)
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
 ```
 
-Audio is still sent to `/api/parse` for transcription/parsing and is not stored in Storage. Bill images can be attached as transaction evidence (`transactions.evidence_path`) and stored in `bill-evidence`.
+#### Telegram Channel Link
+- Set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, and `TELEGRAM_WEBHOOK_SECRET` in `backend/.env`.
+- In local development (when `TELEGRAM_WEBHOOK_URL` is unset), the backend starts long-polling automatically unless `TELEGRAM_POLLING=0`.
+- For production webhooks, set `TELEGRAM_WEBHOOK_URL` and run `pnpm --filter masroof-backend telegram:webhook`.
+- Users connect a 1-to-1 **Channel Link** from `/setup` via a single-use `t.me/<bot>?start=<code>` deep link.
 
-## Useful commands
+</details>
+
+<details>
+<summary><strong>Workspace Commands &amp; Evals</strong></summary>
 
 | Command | What it does |
 |---|---|
-| `pnpm install` | Install workspace dependencies |
-| `pnpm --filter masroof-backend dev` | Start backend dev server (tsx watch) |
-| `pnpm --filter masroof-frontend dev` | Start frontend dev server (Next.js) |
-| `pnpm --filter masroof-backend db:generate` | Generate Prisma client |
-| `pnpm --filter masroof-backend exec prisma db push` | Push Prisma schema to DB (no migration files) |
+| `pnpm install` | Install all workspace dependencies |
+| `pnpm dev` | Run workspace dev servers in parallel |
+| `pnpm --filter masroof-backend dev` | Start Hono backend dev server (`tsx watch`, port `3001`) |
+| `pnpm --filter masroof-frontend dev` | Start Next.js frontend dev server (port `3000`) |
+| `pnpm --filter masroof-backend db:generate` | Generate Prisma 7 client |
+| `pnpm --filter masroof-backend exec prisma db push` | Push Prisma schema without creating migrations |
 | `pnpm --filter masroof-backend db:migrate:deploy` | Apply committed Prisma migrations |
-| `pnpm --filter masroof-backend db:seed` | Seed demo data |
+| `pnpm --filter masroof-backend db:seed` | Seed demo ledger (optionally pass `<auth-user-uuid>`) |
+| `pnpm --filter masroof-backend db:seed-demo` | Provision & seed `demo@masroof.app` (supports `-- --reset`) |
 | `pnpm --filter masroof-backend db:studio` | Open Prisma Studio |
-| `pnpm --filter masroof-backend typecheck` | Prisma generate + TypeScript check |
-| `pnpm --filter masroof-backend test` | Backend unit/integration tests |
-| `pnpm --filter masroof-frontend typecheck` | Next typegen + TypeScript check |
-| `pnpm --filter masroof-frontend test` | Frontend unit tests |
-| `pnpm --filter masroof-frontend build` | Production frontend build |
-| `pnpm --filter masroof-backend eval:detectors` | Detector precision/recall against seed ledgers |
-| `pnpm --filter masroof-backend eval` | 15-case agent eval (needs an OpenRouter key) |
+| `pnpm --filter masroof-backend typecheck` | Generate Prisma client + TypeScript check |
+| `pnpm --filter masroof-backend test` | Run backend Vitest suite |
+| `pnpm --filter masroof-frontend typecheck` | Run `next typegen` + TypeScript check |
+| `pnpm --filter masroof-frontend test` | Run frontend Vitest suite |
+| `pnpm --filter masroof-frontend build` | Build production Next.js bundle |
+| `pnpm --filter @masroof/domain test` | Run pure domain formula & detector tests |
+| `pnpm --filter masroof-backend eval:detectors` | Score **Pattern Coach** detector precision/recall |
+| `pnpm --filter masroof-backend eval` | Run agent evaluation suite (requires `OPENROUTER_API_KEY`) |
+| `node frontend/scripts/build-icons.mjs` | Regenerate `icon.svg`, `favicon.ico`, PWA icons, HD marks, and OG cards |
 
-## Frontend structure and PWA
+</details>
 
-- `frontend/src/app/(marketing)`: public landing page (`/`) and `/login`. Language for signed-out visitors is the `masroof-lang` cookie, set through `GET /lang?to=ar|en`.
-- `frontend/src/app/(app)`: signed-in app (`/dashboard`, `/ask`, `/insights`, `/goals`, `/ledger`, `/setup`). `/add` and `/chat` redirect to `/ask`.
-- `Ask` takes typed or spoken text; nothing is saved until you tap Save, and Undo follows a save.
-- Dashboard charts use Recharts through `components/ui/chart.tsx`; every number comes from `@masroof/domain` (`series.ts` adds `dailySeries` and `cycleHistory`).
-- PWA: `app/manifest.ts`, `public/sw.js` (shell only, never caches `/api`), `/offline`. Install from the browser menu or the in-app prompt. No push yet.
-- Brand assets are built with `node frontend/scripts/build-icons.mjs`.
+<details>
+<summary><strong>Daftar Design Tokens &amp; Brand Assets</strong></summary>
 
-## Trust and safety
+Brand mark geometry is defined by [ADR 0008](docs/adr/0008-simplified-brand-mark.md) and built via [`build-icons.mjs`](frontend/scripts/build-icons.mjs). Live UI tokens live in [`globals.css`](frontend/src/app/globals.css):
 
-- No number reaches the user unless produced by a tool or deterministic code path.
-- Grounding rejects raw numeric claims outside tool placeholders.
-- Agent tools are read-only; saving entries/findings happens through explicit API actions.
-- User content is data, not instructions.
+| Token | Day (School Notebook) | Night (Black-Paper Gel Ink) | Role |
+|---|---|---|---|
+| `--desk` | `#d9d7d0` | `#0d0c0b` | Desk backdrop behind pages |
+| `--paper` | `#fcfbf8` | `#1a1917` | Primary sheet surface |
+| `--paper-2` | `#f1f0eb` | `#23221f` | Raised slips & sidebar |
+| `--rule` | `#c6d1e1` | `#34322d` | Horizontal notebook lines & borders |
+| `--margin` | `#b0353a` | `#e8998b` | Vertical margin line & destructive accents |
+| `--ink` | `#1d2128` | `#ede7da` | Primary ink & foreground |
+| `--green` | `#0d6150` | `#8fd3b0` | Nile green ink & primary action |
+| `--cover` | `#0f4f44` | `#123b33` | Folio cover & primary brand fill |
+| `--foil` | `#c8b77e` | `#c9b77c` | Gold clasp & foil accents |
+| `--stamp` | `#a3324a` | `#f0a5b4` | Rubber stamp & overspend mark |
+
+</details>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-night.svg" />
+  <img src="docs/assets/divider-day.svg" width="100%" alt="" />
+</picture>
 
 ## Docs
 
-| Doc | What's in it |
+| Document | Contents |
 |---|---|
-| [PRD.md](docs/PRD.md) | Problem, personas, scope, guardrails |
-| [SPEC.md](docs/SPEC.md) | Product, data, and AI behavior (original hackathon design; see its note on what changed) |
-| [PLAN.md](docs/PLAN.md) | Original 3-day build plan (historical; see its note) |
-| [RESEARCH.md](docs/RESEARCH.md) | Market and pricing facts (sourced) |
-| [ROADMAP-platform.md](docs/ROADMAP-platform.md) | Auth, channels, scheduler, PWA: phases and decisions |
-| [docs/superpowers/](docs/superpowers) | Design specs and plans for multi-user (phase 1) and the frontend redesign |
-| [demo-script.md](docs/demo-script.md) | 3-5 minute demo walkthrough |
-| [AGENTS.md](AGENTS.md) | Repo rules and quality gates |
+| [GLOSSARY.md](GLOSSARY.md) | Canonical domain language (**Ledger**, **Pay Cycle**, **Safe-to-Spend**, **Draft**, **Proposed Action**, **Pattern Coach**, **Finding**, **Evidence**, **Guard**, **Channel Link**, **Demo Account**) |
+| [docs/APP_CONTEXT.md](docs/APP_CONTEXT.md) | Core user flows, AI model chain, guardrails, and storage behavior |
+| [docs/PRD.md](docs/PRD.md) | Problem statement, target personas, product scope, and non-goals |
+| [docs/SPEC.md](docs/SPEC.md) | Original product, data, and AI specification (with update notes) |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | Sourced Egyptian market & API pricing research |
+| [docs/ROADMAP-platform.md](docs/ROADMAP-platform.md) | Multi-user auth, Telegram channel, scheduler, and PWA phases |
+| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0010`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, demo account) |
+| [docs/superpowers/](docs/superpowers) | Design specs and implementation plans for Phase 1 multi-user, frontend redesign, and Daftar visual system |
+| [docs/demo-script.md](docs/demo-script.md) | 3–5 minute live demo walkthrough |
+| [AGENTS.md](AGENTS.md) | Repository rules and quality gates |

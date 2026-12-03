@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="Masroof Daftar ledger hero spread (Night)">
+  <defs>
+    <radialGradient id="lampGlow" cx="50%" cy="-12%" r="76%">
+      <stop offset="0%" stop-color="#ffd28c" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#1a1917" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="nightShadow" x="-4%" y="-6%" width="108%" height="116%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.65"/>
+    </filter>
+  </defs>
+
+  <!-- Dark desk surface -->
+  <rect width="1200" height="360" rx="16" fill="#0d0c0b"/>
+
+  <!-- Black-paper notebook spread -->
+  <rect x="24" y="20" width="1152" height="320" rx="10" fill="#1a1917" stroke="#34322d" stroke-width="1.4" filter="url(#nightShadow)"/>
+  <rect x="24" y="20" width="1152" height="320" rx="10" fill="url(#lampGlow)"/>
+
+  <!-- Chalk-faint rules -->
+  <g stroke="#34322d" stroke-width="1" opacity="0.9">
+    <line x1="24" y1="64" x2="1176" y2="64"/>
+    <line x1="24" y1="98" x2="1176" y2="98"/>
+    <line x1="24" y1="132" x2="1176" y2="132"/>
+    <line x1="24" y1="166" x2="1176" y2="166"/>
+    <line x1="24" y1="200" x2="1176" y2="200"/>
+    <line x1="24" y1="234" x2="1176" y2="234"/>
+    <line x1="24" y1="268" x2="1176" y2="268"/>
+    <line x1="24" y1="302" x2="1176" y2="302"/>
+  </g>
+
+  <!-- Coral margin on the right (RTL Daftar) -->
+  <line x1="1114" y1="20" x2="1114" y2="340" stroke="#e8998b" stroke-width="1.6" opacity="0.75"/>
+  <line x1="1107" y1="20" x2="1107" y2="340" stroke="#e8998b" stroke-width="1" opacity="0.45"/>
+
+  <!-- Worked example daftar leaf on the left (matching Hero.tsx Night) -->
+  <g transform="translate(72, 42)">
+    <!-- Raised black-paper slip -->
+    <rect x="0" y="0" width="320" height="276" rx="8" fill="#23221f" stroke="#34322d" stroke-width="1.3"/>
+    <!-- Spiral binder rings -->
+    <g stroke="#b3ab9b" stroke-width="2" fill="none" stroke-linecap="round">
+      <circle cx="32" cy="14" r="3" fill="#0d0c0b" stroke="none"/>
+      <path d="M30 14 C27 7 29 0 34 -1 C38 -1 38 6 35 13"/>
+      <circle cx="64" cy="14" r="3" fill="#0d0c0b" stroke="none"/>
+      <path d="M62 14 C59 7 61 0 66 -1 C70 -1 70 6 67 13"/>
+      <circle cx="96" cy="14" r="3" fill="#0d0c0b" stroke="none"/>
+      <path d="M94 14 C91 7 93 0 98 -1 C102 -1 102 6 99 13"/>
+      <circle cx="128" cy="14" r="3" fill="#0d0c0b" stroke="none"/>
+      <path d="M126 14 C123 7 125 0 130 -1 C134 -1 134 6 131 13"/>
+      <circle cx="160" cy="14" r="3" fill="#0d0c0b" stroke="none"/>
+      <path d="M158 14 C155 7 157 0 162 -1 C166 -1 166 6 163 13"/>
+      <circle cx="192" cy="14" r="3" fill="#0d0c0b" stroke="none"/>
+      <path d="M190 14 C187 7 189 0 194 -1 C198 -1 198 6 195 13"/>
+      <circle cx="224" cy="14" r="3" fill="#0d0c0b" stroke="none"/>
+      <path d="M222 14 C219 7 221 0 226 -1 C230 -1 230 6 227 13"/>
+      <circle cx="256" cy="14" r="3" fill="#0d0c0b" stroke="none"/>
+      <path d="M254 14 C251 7 253 0 258 -1 C262 -1 262 6 259 13"/>
+      <circle cx="288" cy="14" r="3" fill="#0d0c0b" stroke="none"/>
+      <path d="M286 14 C283 7 285 0 290 -1 C294 -1 294 6 291 13"/>
+    </g>
+
+    <!-- Leaf lines in milky & gel ink -->
+    <g font-family="Segoe UI, system-ui, sans-serif" font-size="14">
+      <text x="24" y="48" fill="#b3ab9b">Salary</text>
+      <text x="296" y="48" text-anchor="end" font-weight="600" fill="#ede7da">12,120</text>
+      <line x1="20" y1="58" x2="300" y2="58" stroke="#34322d" stroke-width="0.9"/>
+
+      <text x="24" y="79" fill="#b3ab9b"><tspan fill="#e8998b">− </tspan>Rent</text>
+      <text x="296" y="79" text-anchor="end" fill="#ede7da">4,500</text>
+      <line x1="20" y1="89" x2="300" y2="89" stroke="#34322d" stroke-width="0.9"/>
+
+      <text x="24" y="110" fill="#b3ab9b"><tspan fill="#e8998b">− </tspan>Electricity &amp; net</text>
+      <text x="296" y="110" text-anchor="end" fill="#ede7da">620</text>
+      <line x1="20" y1="120" x2="300" y2="120" stroke="#34322d" stroke-width="0.9"/>
+
+      <text x="24" y="141" fill="#b3ab9b"><tspan fill="#e8998b">− </tspan>Gam'eya</text>
+      <text x="296" y="141" text-anchor="end" fill="#ede7da">1,000</text>
+
+      <!-- Hand-drawn gel-ink sum line -->
+      <path d="M22 158 C95 155 215 160 298 156" fill="none" stroke="#ede7da" stroke-width="2.2" stroke-linecap="round"/>
+
+      <text x="24" y="181" fill="#b3ab9b">Left after fixed</text>
+      <text x="296" y="181" text-anchor="end" font-weight="600" fill="#ede7da">6,000</text>
+      <line x1="20" y1="191" x2="300" y2="191" stroke="#34322d" stroke-width="0.9"/>
+
+      <text x="24" y="212" fill="#b3ab9b">Days remaining</text>
+      <text x="296" y="212" text-anchor="end" fill="#ede7da"><tspan fill="#e8998b">÷ </tspan>20</text>
+      <line x1="20" y1="222" x2="300" y2="222" stroke="#34322d" stroke-width="0.9"/>
+
+      <text x="24" y="251" font-weight="700" fill="#ede7da">Safe today</text>
+      <text x="284" y="252" text-anchor="end" font-size="18" font-weight="800" fill="#8fd3b0">300 EGP</text>
+
+      <!-- Mint gel-ink ring around today's share -->
+      <path d="M242 229 C212 227 190 235 190 247 C190 259 216 265 246 264 C276 263 298 256 297 244 C296 234 274 228 242 231" fill="none" stroke="#8fd3b0" stroke-width="2" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <!-- Calm editorial title block -->
+  <g transform="translate(444, 62)">
+    <rect x="0" y="0" width="166" height="28" rx="6" fill="#1f2b25" stroke="#8fd3b0" stroke-opacity="0.28"/>
+    <text x="83" y="19" text-anchor="middle" direction="rtl" font-family="Segoe UI, Tahoma, sans-serif" font-size="14" font-weight="700" fill="#8fd3b0">دفتر مصاريف البيت</text>
+
+    <text x="0" y="92" font-family="Segoe UI, system-ui, sans-serif" font-size="54" font-weight="800" fill="#ede7da" letter-spacing="-0.8">Masroof <tspan fill="#8fd3b0">· مصروف</tspan></text>
+
+    <text x="0" y="138" font-family="Segoe UI, system-ui, sans-serif" font-size="21" font-weight="600" fill="#b3ab9b">Know what you can spend today, through to payday.</text>
+    <text x="0" y="174" font-family="Segoe UI, system-ui, sans-serif" font-size="15.5" font-weight="500" fill="#8a8273">Voice capture in Egyptian Arabic and English, pay-cycle math, and</text>
+    <text x="0" y="197" font-family="Segoe UI, system-ui, sans-serif" font-size="15.5" font-weight="500" fill="#8a8273">evidence-backed Pattern Coach notes — confirmed before anything saves.</text>
+
+    <rect x="0" y="226" width="152" height="30" rx="6" fill="#23221f" stroke="#34322d"/>
+    <text x="76" y="246" text-anchor="middle" direction="rtl" font-family="Segoe UI, Tahoma, sans-serif" font-size="14" font-weight="600" fill="#8fd3b0">"دفعت ٢٥٠ بنزين"</text>
+    <text x="166" y="246" font-family="Segoe UI, system-ui, sans-serif" font-size="14.5" font-weight="600" fill="#b3ab9b">→  Editable Draft  →  Confirm</text>
+  </g>
+
+  <!-- Tilted Rose Gel-Ink Stamp -->
+  <g transform="translate(1018, 272) rotate(-5)">
+    <rect x="-56" y="-21" width="112" height="42" rx="6" fill="#1a1917" fill-opacity="0.85" stroke="#f0a5b4" stroke-width="2.4"/>
+    <rect x="-50" y="-15" width="100" height="30" rx="4" fill="none" stroke="#f0a5b4" stroke-width="1"/>
+    <text x="0" y="7" text-anchor="middle" direction="rtl" font-family="Segoe UI, Tahoma, sans-serif" font-size="19" font-weight="800" fill="#f0a5b4">اتسجل</text>
+  </g>
+</svg>
