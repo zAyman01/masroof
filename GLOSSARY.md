@@ -59,3 +59,11 @@ _Avoid_: Auto-save, direct write, Draft
 **Demo Account**:
 A shared, pre-seeded **Auth Account** (`demo@masroof.app`) linked to a fictional multi-year **Ledger** (2022–2026) and advertised on **Sign-In** so judges and evaluators can explore Masroof concurrently without creating an account.
 _Avoid_: Test user, admin login, guest mode
+
+**Pattern Coach**:
+The deterministic analysis capability that reviews a **User Profile**'s multi-cycle **Ledger** history to surface behavioral spending **Findings** backed by stored records.
+_Avoid_: AI insights generator, predictive advisor
+
+**Finding**:
+An evidence-backed observation raised by the **Pattern Coach** about a recurring bill drift, price hike, front-loaded **Pay Cycle**, or spending trend, which the user can accept, dismiss, snooze, or mark not helpful.
+_Avoid_: Notification, generic tip, alert
