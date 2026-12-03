@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
 import { attachEvidence, createUser, insertTxns } from "@/db/repo";
+import { RATE_LIMITS } from "@/rate-limit";
 import { MissingStorageKeyError, UnsupportedImageError, type EvidenceStorage } from "@/storage";
 import { handleEvidenceList, handleEvidenceUpload, type EvidenceDeps } from "./handler";
 
@@ -133,8 +134,8 @@ describe("POST /api/evidence", () => {
     expect((await handleEvidenceUpload(imageReq(), null, deps())).status).toBe(409);
   });
 
-  it("429 with Retry-After on the 11th upload in a minute", async () => {
-    for (let i = 0; i < 10; i++) {
+  it("429 with Retry-After after the per-minute upload limit", async () => {
+    for (let i = 0; i < RATE_LIMITS.evidence.minute; i++) {
       expect((await handleEvidenceUpload(imageReq(10), userId, deps())).status).toBe(200);
     }
     const res = await handleEvidenceUpload(imageReq(10), userId, deps());

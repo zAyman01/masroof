@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
 import type { TxnSource } from "../db/types";
 import type { HistoryMessage } from "../ai/agent";
 import type { Draft } from "../ai/postprocess";
+import type { AgentAction } from "../ai/tools";
 
 export type TelegramChannel = "telegram";
 
@@ -16,8 +16,10 @@ export type PendingDraftRecord = {
   source: TxnSource;
   originalDrafts: Draft[];
   editedDrafts: Draft[];
+  pendingActions: AgentAction[];
   evidenceIds: number[];
   savedIds: number[];
+  deletedEntryIds: number[];
   revision: number;
   status: PendingDraftStatus;
   expiresAt: number;
@@ -27,10 +29,16 @@ export type PendingDraftRecord = {
   updatedAt: number;
 };
 
-export type NewPendingDraft = Omit<PendingDraftRecord, "id" | "revision" | "savedIds" | "createdAt" | "updatedAt" | "editingDraftIndex" | "editingField">;
+export type NewPendingDraft = Omit<
+  PendingDraftRecord,
+  "id" | "revision" | "savedIds" | "deletedEntryIds" | "createdAt" | "updatedAt" | "editingDraftIndex" | "editingField"
+>;
 
 export type PendingDraftPatch = Partial<
-  Pick<PendingDraftRecord, "editedDrafts" | "evidenceIds" | "savedIds" | "status" | "expiresAt" | "editingDraftIndex" | "editingField">
+  Pick<
+    PendingDraftRecord,
+    "editedDrafts" | "pendingActions" | "evidenceIds" | "savedIds" | "deletedEntryIds" | "status" | "expiresAt" | "editingDraftIndex" | "editingField"
+  >
 >;
 
 export type TelegramLinkResult = "linked" | "conflict";

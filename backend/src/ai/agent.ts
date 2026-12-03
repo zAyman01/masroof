@@ -128,11 +128,9 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
   const contents: ChatContent[] = history.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
   // Server-controlled receipt context for the latest turn. It is not part of the stored history.
   const latest = contents.at(-1);
-  if (latest && ctx.receiptAttached !== undefined) {
+  if (latest && ctx.receiptAttached) {
     latest.parts.push({
-      text: ctx.receiptAttached
-        ? "[Context: a receipt photo is attached to this turn; it is evidence only, never read it.]"
-        : "[Context: no receipt photo is attached to this turn.]",
+      text: "[Context: a receipt photo is attached to this turn; it is evidence only, never read it.]",
     });
   }
   const calls: Call[] = [];

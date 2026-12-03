@@ -14,12 +14,12 @@ export type RatePolicy = {
 
 /** Per-user limits for every paid or write endpoint, plus the global AI burst per IP. */
 export const RATE_LIMITS: Readonly<Record<RatePolicyName, RatePolicy>> = {
-  agent: { minute: 15, day: 200 },
-  parse_text: { minute: 10, day: 100 },
-  parse_audio: { minute: 10, day: 60 },
-  entries: { minute: 30, day: 500 },
-  evidence: { minute: 10, day: 100 },
-  ai_ip: { minute: 60 },
+  agent: { minute: 60, day: 500 },
+  parse_text: { minute: 30, day: 200 },
+  parse_audio: { minute: 30, day: 150 },
+  entries: { minute: 60, day: 500 },
+  evidence: { minute: 20, day: 150 },
+  ai_ip: { minute: 120 },
 };
 
 export type RateDecision =

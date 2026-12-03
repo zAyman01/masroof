@@ -47,3 +47,15 @@ _Avoid_: OCR, parsed receipt, model input
 **Guard**:
 The layered input check before the answer model: regex rules, then a small classifier model, then the main model's scope prompt. A blocked turn returns fixed copy and never reaches the answer model.
 _Avoid_: Moderation only, prompt filter
+
+**Channel Link**:
+A 1-to-1 binding between a **User Profile** and an external messaging chat (such as a private Telegram chat), established through a single-use deep link.
+_Avoid_: User webhook, bot token, linked account
+
+**Proposed Action**:
+An unconfirmed change prepared by the assistant — such as creating, editing, or deleting a goal, **Fixed Commitment**, budget target, **User Profile** setting, saved **Ledger** record, or Pattern Coach finding — that takes effect only after the user presses Confirm.
+_Avoid_: Auto-save, direct write, Draft
+
+**Demo Account**:
+A shared, pre-seeded **Auth Account** (`demo@masroof.app`) linked to a fictional multi-year **Ledger** (2022–2026) and advertised on **Sign-In** so judges and evaluators can explore Masroof concurrently without creating an account.
+_Avoid_: Test user, admin login, guest mode

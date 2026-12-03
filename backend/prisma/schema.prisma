@@ -281,8 +281,10 @@ model PendingDraft {
   source              TxnSource
   originalDrafts      Json @map("original_drafts")
   editedDrafts        Json @map("edited_drafts")
+  pendingActions      Json @default("[]") @map("pending_actions")
   evidenceIds         Json @default("[]") @map("evidence_ids")
   savedIds            Json @default("[]") @map("saved_ids")
+  deletedEntryIds     Json @default("[]") @map("deleted_entry_ids")
   revision            Int @default(0)
   status              String
   expiresAt           Int @map("expires_at")

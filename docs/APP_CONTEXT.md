@@ -15,7 +15,7 @@ Masroof is a personal expense and pay-cycle budgeting assistant. It helps one au
 
 - The Ask screen is one thread for questions and logging.
 - Text questions go to `/api/agent`.
-- Voice input is recorded in the browser. Recorded voice is always transcribed with Groq Whisper; purchase-logging voice without an attached receipt is routed through the agent so it can ask for a bill photo or accept "skip" before drafting. A short "yes/ok" while a confirm card is open confirms it instead.
+- Voice input is recorded in the browser. Recorded voice is always transcribed with Groq Whisper; transcripts are routed through the agent (or `/api/parse` when parsing directly). A short "yes/ok" while a confirm card is open confirms it instead.
 - Voice transcription endpoints: `/api/parse` (transcribe + parse) and `/api/transcribe` (Whisper-only, returns `{ text }`). `WHISPER_API_KEY` is required.
 - Manual entry builds a draft locally and can attach up to 3 optional receipt photos directly in the manual sheet; those photos are local to that draft.
 - Any parsed draft renders a confirm card. Save happens only through Confirm.
@@ -29,8 +29,7 @@ Masroof is a personal expense and pay-cycle budgeting assistant. It helps one au
 
 ### Receipt Photos
 
-- Users can attach up to 3 receipt images per message, via chat composer or manual add.
-- Receipt photo is optional; when logging a new purchase without one, the assistant asks for it and the user can say "skip".
+- Users can attach up to 3 optional receipt images per message, via chat composer, manual add, or Telegram; the assistant never asks for a receipt photo when none is attached.
 - Supported image types: JPEG, PNG, WEBP, HEIC, HEIF. Max 10 MB each. PDF is not accepted.
 - Images are uploaded to `/api/evidence`, stored privately in Supabase Storage bucket `bill-evidence`, and recorded as pending evidence rows.
 - On Confirm, each pending photo is attached to every transaction in the saved batch.

@@ -1,0 +1,381 @@
+import { formatMoney } from "@masroof/domain/money";
+import type { Draft } from "../ai/postprocess";
+import type { AgentAction } from "../ai/tools";
+import type { DraftEditField } from "./drafts";
+
+export type TelegramLocale = "ar" | "en";
+
+export type TelegramCategoryLabel = { key: string; kind: string; nameAr?: string; nameEn?: string };
+
+const FIELD_LABELS: Record<DraftEditField, Record<TelegramLocale, string>> = {
+  amount: { ar: "المبلغ", en: "amount" },
+  type: { ar: "النوع", en: "type" },
+  category: { ar: "التصنيف", en: "category" },
+  date: { ar: "التاريخ", en: "date" },
+  note: { ar: "الملاحظة", en: "note" },
+};
+
+const TARGET_KIND_LABELS: Record<"weekly_allowance" | "category_cap" | "goal_boost" | "bill_review", Record<TelegramLocale, string>> = {
+  weekly_allowance: { ar: "مصروف أسبوعي", en: "Weekly allowance" },
+  category_cap: { ar: "سقف تصنيف", en: "Category cap" },
+  goal_boost: { ar: "دعم هدف", en: "Goal boost" },
+  bill_review: { ar: "مراجعة فاتورة", en: "Bill review" },
+};
+
+const FINDING_ACTION_LABELS: Record<"accept" | "dismiss" | "snooze" | "not_helpful", Record<TelegramLocale, string>> = {
+  accept: { ar: "قبول وتطبيق", en: "Accept" },
+  dismiss: { ar: "تجاهل", en: "Dismiss" },
+  snooze: { ar: "تأجيل", en: "Snooze" },
+  not_helpful: { ar: "غير مفيدة", en: "Mark not helpful" },
+};
+
+export function categoryLabel(key: string | null | undefined, categories: readonly TelegramCategoryLabel[], locale: TelegramLocale): string {
+  if (!key) return locale === "ar" ? "غير محدد" : "Uncategorized";
+  const match = categories.find((c) => c.key === key);
+  if (!match) return key;
+  return locale === "ar" ? (match.nameAr ?? match.nameEn ?? key) : (match.nameEn ?? match.nameAr ?? key);
+}
+
+export function tgButtons(locale: TelegramLocale) {
+  const ar = locale === "ar";
+  return {
+    confirm: ar ? "تأكيد" : "Confirm",
+    edit: ar ? "تعديل" : "Edit",
+    cancel: ar ? "إلغاء" : "Cancel",
+    undo: ar ? "تراجع" : "Undo",
+    unlink: ar ? "فصل الربط" : "Unlink",
+    cancelEditing: ar ? "إلغاء التعديل" : "Cancel editing",
+    amount: ar ? "المبلغ" : "Amount",
+    type: ar ? "النوع" : "Type",
+    category: ar ? "التصنيف" : "Category",
+    date: ar ? "التاريخ" : "Date",
+    note: ar ? "الملاحظة" : "Note",
+    remove: ar ? "حذف" : "Remove",
+    expense: ar ? "مصروف" : "Expense",
+    income: ar ? "دخل" : "Income",
+  };
+}
+
+export function formatDraftLine(
+  index: number,
+  draft: Draft,
+  categories: readonly TelegramCategoryLabel[],
+  locale: TelegramLocale,
+): string {
+  const typeLabel = draft.type === "income" ? (locale === "ar" ? "دخل" : "Income") : locale === "ar" ? "مصروف" : "Expense";
+  const amount = formatMoney(draft.amount, locale);
+  const cat = categoryLabel(draft.categoryKey, categories, locale);
+  const label = draft.merchantNorm || draft.note || cat;
+  return `${index + 1}. ${typeLabel} ${amount} — ${label} (${cat} · ${draft.date})`;
+}
+
+export function formatActionLine(
+  index: number,
+  action: AgentAction,
+  categories: readonly TelegramCategoryLabel[],
+  locale: TelegramLocale,
+): string {
+  const ar = locale === "ar";
+  const n = index + 1;
+  switch (action.kind) {
+    case "create_goal": {
+      const target = formatMoney(action.target, locale);
+      const monthly = action.monthlyContribution > 0 ? ` (${ar ? "شهريًا" : "monthly"} ${formatMoney(action.monthlyContribution, locale)})` : "";
+      return ar
+        ? `${n}. إنشاء هدف "${action.name}": ${target} قبل ${action.deadline}${monthly}`
+        : `${n}. Create goal "${action.name}": ${target} by ${action.deadline}${monthly}`;
+    }
+    case "update_goal": {
+      const target = formatMoney(action.target, locale);
+      const deadline = action.deadline ? (ar ? ` قبل ${action.deadline}` : ` by ${action.deadline}`) : "";
+      return ar
+        ? `${n}. تعديل هدف "${action.name}": ${target}${deadline}`
+        : `${n}. Update goal "${action.name}": ${target}${deadline}`;
+    }
+    case "delete_goal":
+      return ar
+        ? `${n}. حذف هدف "${action.name}" (${formatMoney(action.target, locale)})`
+        : `${n}. Delete goal "${action.name}" (${formatMoney(action.target, locale)})`;
+    case "upsert_fixed_item": {
+      const cat = categoryLabel(action.categoryKey, categories, locale);
+      const verb = action.fixedItemId !== undefined ? (ar ? "تعديل التزام ثابت" : "Update fixed bill") : ar ? "إضافة التزام ثابت" : "Add fixed bill";
+      return `${n}. ${verb} "${action.name}": ${formatMoney(action.expected, locale)} (${cat})`;
+    }
+    case "delete_fixed_item":
+      return ar
+        ? `${n}. حذف التزام ثابت "${action.name}" (${formatMoney(action.expected, locale)})`
+        : `${n}. Delete fixed bill "${action.name}" (${formatMoney(action.expected, locale)})`;
+    case "create_target": {
+      const kind = TARGET_KIND_LABELS[action.targetKind][locale];
+      const cat = action.categoryKey ? ` (${categoryLabel(action.categoryKey, categories, locale)})` : "";
+      const amt = action.amount !== null ? `: ${formatMoney(action.amount, locale)}` : "";
+      return ar ? `${n}. تحديد هدف ميزانية — ${kind}${cat}${amt}` : `${n}. Set budget target — ${kind}${cat}${amt}`;
+    }
+    case "delete_target": {
+      const kind = TARGET_KIND_LABELS[action.targetKind][locale];
+      const cat = action.categoryKey ? ` (${categoryLabel(action.categoryKey, categories, locale)})` : "";
+      const amt = action.amount !== null ? `: ${formatMoney(action.amount, locale)}` : "";
+      return ar ? `${n}. حذف هدف ميزانية — ${kind}${cat}${amt}` : `${n}. Delete budget target — ${kind}${cat}${amt}`;
+    }
+    case "update_profile": {
+      const parts: string[] = [];
+      if (action.name !== undefined) parts.push(ar ? `الاسم: ${action.name}` : `Name: ${action.name}`);
+      if (action.salary !== undefined) parts.push(ar ? `الراتب: ${formatMoney(action.salary, locale)}` : `Salary: ${formatMoney(action.salary, locale)}`);
+      if (action.payDay !== undefined) parts.push(ar ? `يوم القبض: ${action.payDay}` : `Pay day: ${action.payDay}`);
+      if (action.language !== undefined) {
+        const langName = action.language === "ar" ? (ar ? "العربية" : "Arabic") : ar ? "الإنجليزية" : "English";
+        parts.push(ar ? `اللغة: ${langName}` : `Language: ${langName}`);
+      }
+      return ar ? `${n}. تحديث الملف الشخصي (${parts.join(" · ")})` : `${n}. Update profile (${parts.join(" · ")})`;
+    }
+    case "edit_entry": {
+      const cat = categoryLabel(action.categoryKey, categories, locale);
+      const label = action.note || action.merchantNorm || cat;
+      return ar
+        ? `${n}. تعديل معاملة: ${formatMoney(action.amount, locale)} — ${label} (${cat} · ${action.date})`
+        : `${n}. Edit record: ${formatMoney(action.amount, locale)} — ${label} (${cat} · ${action.date})`;
+    }
+    case "delete_entry": {
+      const cat = action.categoryKey ? categoryLabel(action.categoryKey, categories, locale) : "";
+      const label = action.note || action.merchantNorm || cat || (ar ? "معاملة" : "record");
+      return ar
+        ? `${n}. حذف معاملة: ${formatMoney(action.amount, locale)} — ${label} (${action.date})`
+        : `${n}. Delete record: ${formatMoney(action.amount, locale)} — ${label} (${action.date})`;
+    }
+    case "finding_action": {
+      const verb = FINDING_ACTION_LABELS[action.action][locale];
+      const extra =
+        action.action === "accept" && action.targetKind
+          ? ` — ${TARGET_KIND_LABELS[action.targetKind][locale]}${action.amount != null ? ` (${formatMoney(action.amount, locale)})` : ""}`
+          : "";
+      return ar
+        ? `${n}. ملاحظة المدرب (${action.subject}): ${verb}${extra}`
+        : `${n}. Coach finding (${action.subject}): ${verb}${extra}`;
+    }
+  }
+}
+
+export const tgCopy = {
+  help(locale: TelegramLocale): string {
+    return locale === "ar"
+      ? "الأوامر: /help، /settings، /unlink، /cancel. ابعت رسالة نصية أو فويس أو صورة فاتورة، ومفيش حاجة بتتحفظ غير لما تضغط تأكيد."
+      : "Commands: /help, /settings, /unlink, /cancel. Send text, voice, or receipt photos. Nothing is saved until Confirm.";
+  },
+
+  helpBilingual(): string {
+    return `${tgCopy.help("ar")}\n${tgCopy.help("en")}`;
+  },
+
+  settingsLink(origin: string, locale: TelegramLocale): string {
+    if (locale === "ar") {
+      return origin ? `افتح إعدادات مصروف من هنا: ${origin}/setup` : "افتح الإعدادات من تطبيق مصروف على الويب.";
+    }
+    return origin ? `Open Masroof settings: ${origin}/setup` : "Open Masroof settings in the web app.";
+  },
+
+  settingsLinkBilingual(origin: string): string {
+    return `${tgCopy.settingsLink(origin, "ar")}\n${tgCopy.settingsLink(origin, "en")}`;
+  },
+
+  linkInstructions(origin: string): string {
+    const ar = origin
+      ? `اربط تيليجرام الأول من ${origin}/setup واضغط «ربط تيليجرام» عشان يطلعلك رابط التفعيل.`
+      : "اربط المحادثة دي الأول من إعدادات مصروف على الويب باستخدام رابط الربط.";
+    const en = origin
+      ? `Open ${origin}/setup and tap Connect Telegram to get a one-time /start link.`
+      : "Link this private chat from Masroof Settings first using a one-time /start link.";
+    return `${ar}\n${en}\n\n${tgCopy.helpBilingual()}`;
+  },
+
+  invalidLinkCode(): string {
+    return "رابط التفعيل غير صالح أو منتهي أو اتستخدم قبل كده. اعمل رابط جديد من إعدادات مصروف.\nThat link code is invalid, expired, or already used. Generate a new one in Masroof Settings.";
+  },
+
+  completeProfileFirst(): string {
+    return "كمّل ملفك الشخصي في مصروف الأول وبعدين اعمل رابط ربط جديد.\nComplete your Masroof profile first, then generate a new link.";
+  },
+
+  linkConflict(): string {
+    return "محادثة تيليجرام دي مربوطة بحساب مصروف تاني بالفعل.\nThis Telegram chat is already linked to another Masroof account.";
+  },
+
+  linkedSuccess(locale: TelegramLocale): string {
+    return locale === "ar"
+      ? `تم ربط تيليجرام بنجاح.\n${tgCopy.help("ar")}`
+      : `Telegram linked.\n${tgCopy.help("en")}`;
+  },
+
+  alreadyLinked(locale: TelegramLocale): string {
+    return locale === "ar"
+      ? `تيليجرام مربوط بحسابك بالفعل.\n${tgCopy.help("ar")}`
+      : `Telegram is linked.\n${tgCopy.help("en")}`;
+  },
+
+  unlinkPrompt(locale: TelegramLocale): string {
+    return locale === "ar"
+      ? "عايز تفصل ربط محادثة تيليجرام دي؟ معاملاتك وبياناتك المحفوظة في مصروف هتفضل زي ما هي."
+      : "Unlink this Telegram chat? Saved records stay in Masroof.";
+  },
+
+  unlinkConfirmed(locale: TelegramLocale): string {
+    return locale === "ar"
+      ? "تم فصل ربط تيليجرام. بياناتك المحفوظة في مصروف زي ما هي."
+      : "Telegram unlinked. Saved Masroof records are unchanged.";
+  },
+
+  unlinkCancelled(locale: TelegramLocale): string {
+    return locale === "ar" ? "تم إلغاء فصل الربط." : "Unlink cancelled.";
+  },
+
+  draftCancelled(locale: TelegramLocale): string {
+    return locale === "ar"
+      ? "تم إلغاء المسودة والإجراءات المعلقة. بياناتك المحفوظة متغيرتش."
+      : "Current pending draft and actions cancelled. Saved records are unchanged.";
+  },
+
+  draftCancelledBilingual(): string {
+    return `${tgCopy.draftCancelled("ar")}\n${tgCopy.draftCancelled("en")}`;
+  },
+
+  unknownCommand(locale: TelegramLocale): string {
+    return locale === "ar" ? `أمر غير معروف. ${tgCopy.help("ar")}` : `Unknown command. ${tgCopy.help("en")}`;
+  },
+
+  voiceEmpty(locale: TelegramLocale): string {
+    return locale === "ar" ? "مقدرتش أسمع صوت واضح أفرّغه." : "I couldn't hear anything to transcribe.";
+  },
+
+  voiceUnavailable(locale: TelegramLocale): string {
+    return locale === "ar" ? "تفريغ الصوت مش متاح حاليًا. مفيش حاجة اتحفظت." : "Voice transcription is unavailable. Nothing was saved.";
+  },
+
+  receiptLimit(max: number, locale: TelegramLocale): string {
+    return locale === "ar"
+      ? `الحد الأقصى ${max} صور إيصالات في الرسالة الواحدة.`
+      : `A maximum of ${max} receipt images is allowed per message.`;
+  },
+
+  receiptUnavailable(locale: TelegramLocale): string {
+    return locale === "ar" ? "رفع الإيصال مش متاح حاليًا. مفيش حاجة اتحفظت." : "Receipt upload is unavailable. Nothing was saved.";
+  },
+
+  receiptFallbackText(locale: TelegramLocale): string {
+    return locale === "ar" ? "تم إرفاق صورة إيصال." : "Receipt photo attached.";
+  },
+
+  rateLimit(retryAfterSec: number, locale: TelegramLocale): string {
+    return locale === "ar"
+      ? `وصلت للحد المسموح حاليًا. جرّب تاني بعد ${retryAfterSec} ثانية.`
+      : `Rate limit reached. Try again in ${retryAfterSec} seconds.`;
+  },
+
+  agentUnavailable(locale: TelegramLocale): string {
+    return locale === "ar" ? "المساعد مش متاح حاليًا. رسالتك متحفظتش." : "The agent is unavailable. Your message was not saved.";
+  },
+
+  reviewHeading(locale: TelegramLocale): string {
+    return locale === "ar" ? "راجع قبل الحفظ والتنفيذ:" : "Review before saving:";
+  },
+
+  draftsHeading(locale: TelegramLocale): string {
+    return locale === "ar" ? "المعاملات المقترحة:" : "Draft records:";
+  },
+
+  actionsHeading(locale: TelegramLocale): string {
+    return locale === "ar" ? "الإجراءات المقترحة:" : "Proposed actions:";
+  },
+
+  nothingToConfirm(locale: TelegramLocale): string {
+    return locale === "ar" ? "مفيش مسودة أو إجراء معلق للتأكيد." : "No pending draft or action to confirm.";
+  },
+
+  savedSummary(savedCount: number, actionCount: number, locale: TelegramLocale): string {
+    if (locale === "ar") {
+      const parts: string[] = [];
+      if (savedCount > 0) parts.push(`تم حفظ ${savedCount} ${savedCount === 1 ? "معاملة" : "معاملات"}`);
+      if (actionCount > 0) parts.push(`تم تنفيذ ${actionCount} ${actionCount === 1 ? "إجراء" : "إجراءات"}`);
+      return parts.length > 0 ? `${parts.join("، و")}.` : "تم الحفظ.";
+    }
+    const parts: string[] = [];
+    if (savedCount > 0) parts.push(`Saved ${savedCount} record${savedCount === 1 ? "" : "s"}`);
+    if (actionCount > 0) parts.push(`applied ${actionCount} action${actionCount === 1 ? "" : "s"}`);
+    if (parts.length === 0) return "Saved.";
+    const joined = parts.join(" and ");
+    return `${joined.charAt(0).toUpperCase()}${joined.slice(1)}.`;
+  },
+
+  saveFailed(locale: TelegramLocale): string {
+    return locale === "ar"
+      ? "تعذر الحفظ أو التنفيذ. المسودة المعلقة لسه موجودة."
+      : "Could not save. The pending draft is still available.";
+  },
+
+  noPendingDraft(locale: TelegramLocale): string {
+    return locale === "ar" ? "مفيش مسودة أو إجراء معلق." : "No pending draft.";
+  },
+
+  nothingToUndo(locale: TelegramLocale): string {
+    return locale === "ar" ? "مفيش حاجة تتراجع عنها." : "Nothing to undo.";
+  },
+
+  undoneSummary(removedCount: number, restoredCount: number, locale: TelegramLocale): string {
+    if (locale === "ar") {
+      if (removedCount > 0 && restoredCount > 0) return "تم التراجع: حذف المعاملات المحفوظة واسترجاع المحذوف.";
+      if (restoredCount > 0) return "تم استرجاع المعاملة المحذوفة.";
+      return "تم التراجع عن المعاملات المحفوظة.";
+    }
+    if (removedCount > 0 && restoredCount > 0) return "Undone: saved records removed and deleted records restored.";
+    if (restoredCount > 0) return "Deleted records restored.";
+    return "Saved records undone.";
+  },
+
+  noDraftsToEdit(locale: TelegramLocale): string {
+    return locale === "ar" ? "مفيش معاملات مسودة للتعديل." : "No drafts to edit.";
+  },
+
+  chooseDraftPrompt(locale: TelegramLocale): string {
+    return locale === "ar"
+      ? "اختار المعاملة اللي عايز تعدلها، واضغط تأكيد لما تخلص."
+      : "Choose a draft to edit, then tap Confirm when finished.";
+  },
+
+  draftNLabel(index: number, locale: TelegramLocale): string {
+    return locale === "ar" ? `معاملة ${index + 1}` : `Draft ${index + 1}`;
+  },
+
+  chooseTypePrompt(index: number, locale: TelegramLocale): string {
+    return locale === "ar" ? `اختار نوع المعاملة ${index + 1}:` : `Choose a type for draft ${index + 1}.`;
+  },
+
+  chooseCategoryPrompt(index: number, locale: TelegramLocale): string {
+    return locale === "ar" ? `اختار تصنيف المعاملة ${index + 1}:` : `Choose a category for draft ${index + 1}.`;
+  },
+
+  sendFieldPrompt(index: number, field: DraftEditField, locale: TelegramLocale): string {
+    const label = FIELD_LABELS[field][locale];
+    return locale === "ar"
+      ? `ابعت ${label} الجديد للمعاملة ${index + 1}:`
+      : `Send the new ${label} for draft ${index + 1}.`;
+  },
+
+  invalidFieldPrompt(field: DraftEditField, locale: TelegramLocale): string {
+    const label = FIELD_LABELS[field][locale];
+    return locale === "ar"
+      ? `قيمة ${label} غير صالحة. ابعت قيمة صحيحة أو /cancel.`
+      : `Invalid ${label}. Send a valid value or /cancel.`;
+  },
+
+  invalidEdit(locale: TelegramLocale): string {
+    return locale === "ar" ? "تعديل غير صالح. مفيش حاجة اتغيرت." : "Invalid edit. Nothing was changed.";
+  },
+
+  draftChanged(locale: TelegramLocale): string {
+    return locale === "ar" ? "حالة المسودة اتغيرت. جرّب تاني." : "Draft changed. Please try again.";
+  },
+
+  allDraftsRemoved(locale: TelegramLocale): string {
+    return locale === "ar"
+      ? "تم حذف كل المسودات. التأكيد متعطل."
+      : "All drafts removed. Confirm is disabled.";
+  },
+};

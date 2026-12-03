@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type PendingDraft as PendingDraftRow, type PrismaClient } from "../../generated/prisma/client";
 import type { HistoryMessage } from "../ai/agent";
 import type { Draft } from "../ai/postprocess";
+import type { AgentAction } from "../ai/tools";
 import type { TxnSource } from "../db/types";
 import type { NewPendingDraft, PendingDraftPatch, PendingDraftRecord, TelegramLinkResult, TelegramStore } from "./store";
 
 type TelegramClient = PrismaClient | Prisma.TransactionClient;
 
 const toDrafts = (value: Prisma.JsonValue): Draft[] => (Array.isArray(value) ? (value as unknown as Draft[]) : []);
+const toActions = (value: Prisma.JsonValue): AgentAction[] => (Array.isArray(value) ? (value as unknown as AgentAction[]) : []);
 const toEvidenceIds = (value: Prisma.JsonValue): number[] =>
   Array.isArray(value) ? value.filter((id): id is number => typeof id === "number" && Number.isSafeInteger(id) && id > 0) : [];
 
@@ -21,8 +23,10 @@ function toPendingDraft(row: PendingDraftRow): PendingDraftRecord {
     source: row.source as TxnSource,
     originalDrafts: toDrafts(row.originalDrafts),
     editedDrafts: toDrafts(row.editedDrafts),
+    pendingActions: toActions(row.pendingActions),
     evidenceIds: toEvidenceIds(row.evidenceIds),
     savedIds: toEvidenceIds(row.savedIds),
+    deletedEntryIds: toEvidenceIds(row.deletedEntryIds),
     revision: row.revision,
     status: row.status as PendingDraftRecord["status"],
     expiresAt: row.expiresAt,
@@ -72,6 +76,12 @@ export class PrismaTelegramStore implements TelegramStore {
       select: { userId: true },
     });
     if (existing && existing.userId !== userId) return "conflict";
+    await this.client.channelLink.deleteMany({
+      where: { userId, channel: "telegram", address: { not: chatId } },
+    });
+    await this.client.pendingDraft.deleteMany({
+      where: { userId, channel: "telegram", address: { not: chatId } },
+    });
     await this.client.channelLink.upsert({
       where: { channel_address: { channel: "telegram", address: chatId } },
       create: { userId, channel: "telegram", address: chatId, createdAt: nowSec },
@@ -147,8 +157,10 @@ export class PrismaTelegramStore implements TelegramStore {
             source,
             originalDrafts: [],
             editedDrafts: [],
+            pendingActions: [],
             evidenceIds: [evidenceId],
             savedIds: [],
+            deletedEntryIds: [],
             revision: 0,
             status: "collecting",
             expiresAt: nowSec + 24 * 60 * 60,
@@ -158,6 +170,33 @@ export class PrismaTelegramStore implements TelegramStore {
           skipDuplicates: true,
         });
         if (inserted.count === 1) return this.getPendingDraft(userId, address);
+        continue;
+      }
+      const isActive = (current.status === "collecting" || current.status === "open") && current.expiresAt > nowSec;
+      if (!isActive) {
+        const reset = await this.client.pendingDraft.updateMany({
+          where: { id: current.id, revision: current.revision },
+          data: {
+            batchId: randomUUID(),
+            source,
+            originalDrafts: [],
+            editedDrafts: [],
+            pendingActions: [],
+            evidenceIds: [evidenceId],
+            savedIds: [],
+            deletedEntryIds: [],
+            status: "collecting",
+            expiresAt: nowSec + 24 * 60 * 60,
+            editingDraftIndex: null,
+            editingField: null,
+            revision: current.revision + 1,
+            updatedAt: nowSec,
+          },
+        });
+        if (reset.count === 1) {
+          const row = await this.client.pendingDraft.findUnique({ where: { id: current.id } });
+          return row ? toPendingDraft(row) : null;
+        }
         continue;
       }
       const evidenceIds = toEvidenceIds(current.evidenceIds);
@@ -186,8 +225,10 @@ export class PrismaTelegramStore implements TelegramStore {
         source: draft.source,
         originalDrafts: draft.originalDrafts as unknown as Prisma.InputJsonValue,
         editedDrafts: draft.editedDrafts as unknown as Prisma.InputJsonValue,
+        pendingActions: draft.pendingActions as unknown as Prisma.InputJsonValue,
         evidenceIds: draft.evidenceIds as unknown as Prisma.InputJsonValue,
         savedIds: [],
+        deletedEntryIds: [],
         revision: 0,
         status: draft.status,
         expiresAt: draft.expiresAt,
@@ -199,12 +240,14 @@ export class PrismaTelegramStore implements TelegramStore {
         source: draft.source,
         originalDrafts: draft.originalDrafts as unknown as Prisma.InputJsonValue,
         editedDrafts: draft.editedDrafts as unknown as Prisma.InputJsonValue,
+        pendingActions: draft.pendingActions as unknown as Prisma.InputJsonValue,
         evidenceIds: draft.evidenceIds as unknown as Prisma.InputJsonValue,
         status: draft.status,
         expiresAt: draft.expiresAt,
         editingDraftIndex: null,
         editingField: null,
         savedIds: [],
+        deletedEntryIds: [],
         revision: { increment: 1 },
         updatedAt: nowSec,
       },
@@ -219,8 +262,10 @@ export class PrismaTelegramStore implements TelegramStore {
       where: { id: current.id, revision: current.revision },
       data: {
         ...(patch.editedDrafts === undefined ? {} : { editedDrafts: patch.editedDrafts as unknown as Prisma.InputJsonValue }),
+        ...(patch.pendingActions === undefined ? {} : { pendingActions: patch.pendingActions as unknown as Prisma.InputJsonValue }),
         ...(patch.evidenceIds === undefined ? {} : { evidenceIds: patch.evidenceIds as unknown as Prisma.InputJsonValue }),
         ...(patch.savedIds === undefined ? {} : { savedIds: patch.savedIds as unknown as Prisma.InputJsonValue }),
+        ...(patch.deletedEntryIds === undefined ? {} : { deletedEntryIds: patch.deletedEntryIds as unknown as Prisma.InputJsonValue }),
         ...(patch.status === undefined ? {} : { status: patch.status }),
         ...(patch.expiresAt === undefined ? {} : { expiresAt: patch.expiresAt }),
         ...(patch.editingDraftIndex === undefined ? {} : { editingDraftIndex: patch.editingDraftIndex }),

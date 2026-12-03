@@ -23,18 +23,22 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 
-/** Mark alone, or mark plus the Arabic (Playpen) and Latin (Alexandria) wordmark. Always announces itself as "Masroof مصروف". */
+/** Mark alone, or mark plus the single active-language wordmark ("مصروف" in Arabic/RTL, "Masroof" in English/LTR). */
 export function Logo({ variant = "full", className }: { variant?: "mark" | "full"; className?: string }) {
   return (
     <span className={cn("inline-flex items-center gap-2 text-primary", className)}>
       <LogoMark />
       {variant === "full" ? (
-        <span className="flex items-baseline gap-1.5 leading-none text-foreground" aria-hidden>
-          <span className="hidden font-display text-xl font-bold rtl:inline sm:inline sm:ltr:text-sm sm:ltr:font-semibold sm:ltr:text-muted-foreground">مصروف</span>
-          <span className="hidden font-sans text-xl font-bold ltr:inline ltr:order-first sm:inline sm:rtl:text-sm sm:rtl:font-semibold sm:rtl:text-muted-foreground">Masroof</span>
+        <span className="leading-none text-foreground">
+          <span className="hidden font-display text-xl font-bold rtl:inline">مصروف</span>
+          <span className="hidden font-sans text-xl font-bold ltr:inline">Masroof</span>
         </span>
-      ) : null}
-      <span className="sr-only">Masroof مصروف</span>
+      ) : (
+        <span className="sr-only">
+          <span className="hidden rtl:inline">مصروف</span>
+          <span className="hidden ltr:inline">Masroof</span>
+        </span>
+      )}
     </span>
   );
 }

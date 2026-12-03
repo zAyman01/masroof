@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app";
+import type { AgentModel } from "../ai/model";
 import type { Draft } from "../ai/postprocess";
+import { getCategories } from "../db/categories";
 import { getDb, migrate } from "../db/client";
-import { createUserForAuth } from "../db/repo";
-import { splitTelegramText } from "./api";
-import { applyDraftEdit, computeCorrected, recomputeDraftFlags } from "./drafts";
+import { createUserForAuth, insertEvidence, insertTxns, listGoals, listTxns } from "../db/repo";
+import { splitTelegramText, type TelegramApi, type TelegramInlineKeyboard } from "./api";
+import { applyDraftEdit, computeCorrected, confirmPendingDraft, recomputeDraftFlags, renderPendingBatch } from "./drafts";
+import { processTelegramUpdate, type TelegramDeps } from "./handler";
 import { extractAudio, extractImage } from "./media";
 import { MemoryTelegramStore } from "./memory-store";
 
@@ -82,6 +85,309 @@ describe("Telegram formatting and persistence", () => {
     expect(await store.unlinkTelegramByUserId(1)).toBe(true);
     expect(await store.getTelegramLinkByUserId(1)).toBeNull();
     expect(await store.findTelegramUserId("987654")).toBeNull();
+  });
+  it("enforces 1-to-1 telegram link replacement and clears old pending drafts", async () => {
+    const store = new MemoryTelegramStore();
+    expect(await store.linkTelegram(1, "chat-a", 100)).toBe("linked");
+    await store.savePendingDraft(
+      {
+        userId: 1,
+        channel: "telegram",
+        address: "chat-a",
+        batchId: "b-old",
+        source: "text",
+        originalDrafts: [draft],
+        editedDrafts: [draft],
+        pendingActions: [],
+        evidenceIds: [],
+        status: "open",
+        expiresAt: 9999,
+      },
+      100,
+    );
+
+    // Linking a different user to chat-a is still a conflict.
+    expect(await store.linkTelegram(2, "chat-a", 101)).toBe("conflict");
+
+    // Re-linking user 1 to chat-b replaces chat-a and drops its pending draft.
+    expect(await store.linkTelegram(1, "chat-b", 102)).toBe("linked");
+    expect(await store.findTelegramUserId("chat-a")).toBeNull();
+    expect(await store.findTelegramUserId("chat-b")).toBe(1);
+    expect(await store.getTelegramLinkByUserId(1)).toEqual({ chatId: "chat-b", createdAt: 102 });
+    expect(await store.getPendingDraft(1, "chat-a")).toBeNull();
+  });
+
+  it("resets stale evidence once a pending draft has been saved", async () => {
+    const store = new MemoryTelegramStore();
+    await store.savePendingDraft(
+      {
+        userId: 1,
+        channel: "telegram",
+        address: "chat-1",
+        batchId: "b1",
+        source: "text",
+        originalDrafts: [draft],
+        editedDrafts: [draft],
+        pendingActions: [],
+        evidenceIds: [11],
+        status: "open",
+        expiresAt: 9999,
+      },
+      10,
+    );
+    await store.updatePendingDraft(1, "chat-1", { status: "saved", savedIds: [50] }, 11);
+
+    const next = await store.addPendingEvidence(1, "chat-1", 22, 3, 12, "text");
+    expect(next).toMatchObject({
+      status: "collecting",
+      evidenceIds: [22],
+      editedDrafts: [],
+      pendingActions: [],
+      savedIds: [],
+    });
+  });
+
+  it("renders localized Arabic and English draft + action cards", () => {
+    const baseRecord = {
+      id: 1,
+      userId: 1,
+      channel: "telegram" as const,
+      address: "1",
+      batchId: "b",
+      source: "text" as const,
+      originalDrafts: [draft],
+      editedDrafts: [draft],
+      pendingActions: [
+        {
+          kind: "create_goal" as const,
+          name: "طوارئ",
+          target: 1_000_000,
+          saved: 0,
+          deadline: "2027-06-01",
+          monthlyContribution: 100_000,
+        },
+      ],
+      evidenceIds: [],
+      savedIds: [],
+      deletedEntryIds: [],
+      revision: 0,
+      status: "open" as const,
+      expiresAt: 9999,
+      editingDraftIndex: null,
+      editingField: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const cats = [{ key: "groceries", kind: "expense", nameAr: "بقالة", nameEn: "Groceries" }];
+    const arText = renderPendingBatch(baseRecord, cats, "ar");
+    expect(arText).toContain("راجع قبل الحفظ والتنفيذ:");
+    expect(arText).toContain("بقالة");
+    expect(arText).toContain("إنشاء هدف");
+    const enText = renderPendingBatch(baseRecord, cats, "en");
+    expect(enText).toContain("Review before saving:");
+    expect(enText).toContain("Groceries");
+    expect(enText).toContain("Create goal");
+  });
+});
+
+describe("Telegram agent action parity & end-to-end updates", () => {
+  it("handles combined draft + proposed action turns, natural confirmation, and undo", async () => {
+    const db = await getDb(":memory:");
+    await migrate(db);
+    const userId = await createUserForAuth(db, "tg-parity", { name: "Salma", language: "ar", salary: 1_500_000, payDay: 1 });
+    await db.telegramStore.linkTelegram(userId, "777001", 100);
+    const groceriesCat = (await getCategories(db)).find((c) => c.key === "groceries")!;
+    const [existingId] = await insertTxns(db, userId, "seed-batch", [
+      {
+        date: "2026-12-01",
+        amount: 10_000,
+        type: "expense",
+        categoryId: groceriesCat.id,
+        merchantNorm: "kiosk",
+        note: "old snack",
+        source: "form",
+      },
+    ]);
+    const [ev] = await insertEvidence(db, userId, [{ storagePath: "1/old.jpg", mimeType: "image/jpeg", sizeBytes: 100 }]);
+    await db.telegramStore.savePendingDraft(
+      {
+        userId,
+        channel: "telegram",
+        address: "777001",
+        batchId: "prev-saved",
+        source: "text",
+        originalDrafts: [draft],
+        editedDrafts: [draft],
+        pendingActions: [],
+        evidenceIds: [ev.id],
+        status: "open",
+        expiresAt: 2_000_000_000,
+      },
+      100,
+    );
+    await db.telegramStore.updatePendingDraft(userId, "777001", { status: "saved", savedIds: [existingId!] }, 101);
+
+    const sent: { chatId: string; text: string; markup?: TelegramInlineKeyboard }[] = [];
+    const mockTelegram = {
+      sendChatAction: async () => undefined,
+      sendMessage: async (chatId: string, text: string, markup?: TelegramInlineKeyboard) => {
+        sent.push({ chatId, text, markup });
+      },
+      answerCallbackQuery: async () => undefined,
+    } as unknown as TelegramApi;
+
+    let seenAnyReceiptContext = false;
+    let modelTurn = 0;
+    const mockModel: AgentModel = {
+      async generateJson() {
+        return JSON.stringify({
+          entries: [
+            {
+              amount: "150",
+              type: "expense",
+              category_guess: "groceries",
+              merchant: "Carrefour",
+              note: "milk",
+              date: "2026-12-02",
+              confidence: 1,
+            },
+          ],
+        });
+      },
+      async chat(req) {
+        const lastUser = req.contents.at(-1);
+        if (lastUser?.parts.some((p) => p.text?.includes("receipt photo"))) {
+          seenAnyReceiptContext = true;
+        }
+        modelTurn++;
+        if (modelTurn === 1) {
+          return {
+            role: "model",
+            parts: [
+              {
+                functionCall: {
+                  id: "fc1",
+                  name: "parse_entries",
+                  args: { text: "دفعت 150 بقالة" },
+                },
+              },
+              {
+                functionCall: {
+                  id: "fc2",
+                  name: "propose_goal",
+                  args: { mode: "create", name: "سفر", target: 10000, deadline: "2027-06-01" },
+                },
+              },
+              {
+                functionCall: {
+                  id: "fc3",
+                  name: "propose_entry_undo",
+                  args: { entryId: existingId },
+                },
+              },
+            ],
+          };
+        }
+        return { role: "model", parts: [{ text: "جهزتلك التعديلات والمصروف للتأكيد." }] };
+      },
+    };
+
+    const deps: TelegramDeps = {
+      db,
+      telegramStore: db.telegramStore,
+      telegram: mockTelegram,
+      getClient: () => mockModel,
+      getGuard: () => null,
+      now: () => new Date("2026-12-02T10:00:00.000Z"),
+    };
+
+    await processTelegramUpdate(
+      {
+        update_id: 501,
+        message: {
+          message_id: 1,
+          chat: { id: "777001", type: "private" },
+          from: { id: "777001" },
+          text: "سجّل 150 بقالة واعمل هدف سفر بـ 10000 وامسح المعاملة القديمة",
+        },
+      },
+      deps,
+    );
+
+    // Stale saved receipt from earlier turn must NOT bleed into this turn, and no receipt nudge is injected.
+    expect(seenAnyReceiptContext).toBe(false);
+    expect(sent.at(-1)?.text).toContain("راجع قبل الحفظ والتنفيذ:");
+    expect(sent.at(-1)?.text).toContain("بقالة");
+    expect(sent.at(-1)?.text).toContain("إنشاء هدف");
+    expect(sent.at(-1)?.text).toContain("حذف معاملة");
+    expect(sent.at(-1)?.markup?.inline_keyboard[0]?.map((b) => b.text)).toEqual(["تأكيد", "تعديل", "إلغاء"]);
+
+    // Confirm via natural Arabic confirmation text ("تمام").
+    await processTelegramUpdate(
+      {
+        update_id: 502,
+        message: {
+          message_id: 2,
+          chat: { id: "777001", type: "private" },
+          from: { id: "777001" },
+          text: "تمام",
+        },
+      },
+      deps,
+    );
+
+    const txnsAfterConfirm = await listTxns(db, userId, "0000-01-01", "2026-12-31");
+    expect(txnsAfterConfirm.some((t) => t.id === existingId)).toBe(false);
+    expect(txnsAfterConfirm.some((t) => t.amount === 15_000 && t.note === "milk")).toBe(true);
+    const goalsAfterConfirm = await listGoals(db, userId);
+    expect(goalsAfterConfirm.some((g) => g.name === "سفر" && g.target === 1_000_000)).toBe(true);
+    expect(sent.at(-1)?.markup?.inline_keyboard[0]?.[0]).toMatchObject({ text: "تراجع", callback_data: "undo" });
+
+    // Undo via inline callback restores deleted entry and removes newly saved entry.
+    await processTelegramUpdate(
+      {
+        update_id: 503,
+        callback_query: {
+          id: "cb1",
+          from: { id: "777001" },
+          data: "undo",
+          message: { message_id: 3, chat: { id: "777001", type: "private" } },
+        },
+      },
+      deps,
+    );
+
+    const txnsAfterUndo = await listTxns(db, userId, "0000-01-01", "2026-12-31");
+    expect(txnsAfterUndo.some((t) => t.id === existingId)).toBe(true);
+    expect(txnsAfterUndo.some((t) => t.note === "milk")).toBe(false);
+    expect(sent.at(-1)?.text).toContain("تم التراجع");
+  });
+
+  it("supports action-only confirmation and profile language switch", async () => {
+    const db = await getDb(":memory:");
+    await migrate(db);
+    const userId = await createUserForAuth(db, "tg-lang", { name: "Omar", language: "ar", salary: 1_000_000, payDay: 1 });
+    await db.telegramStore.linkTelegram(userId, "888002", 100);
+    await db.telegramStore.savePendingDraft(
+      {
+        userId,
+        channel: "telegram",
+        address: "888002",
+        batchId: "act-only",
+        source: "text",
+        originalDrafts: [],
+        editedDrafts: [],
+        pendingActions: [{ kind: "update_profile", language: "en" }],
+        evidenceIds: [],
+        status: "open",
+        expiresAt: 2_000_000_000,
+      },
+      100,
+    );
+
+    const confirmed = await confirmPendingDraft(db, db.telegramStore, userId, "888002", new Date("2026-12-02T10:00:00.000Z"));
+    expect(confirmed).toMatchObject({ savedIds: [], appliedActionCount: 1, deletedEntryIds: [], languageChangedTo: "en" });
+    expect((await db.getUser(userId))?.language).toBe("en");
   });
 });
 

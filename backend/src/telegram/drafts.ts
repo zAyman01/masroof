@@ -1,12 +1,13 @@
 import { toPiasters } from "@masroof/domain/money";
 import type { Db } from "../db/client";
-
 import { isRealDate, todayCairo } from "../lib/today";
 import { evidenceStorage } from "../storage";
 import { handleEntries } from "../routes/entries/handler";
+import { executeAgentActions } from "../services/actions";
 import type { Draft, Flag } from "../ai/postprocess";
 import type { PendingDraftRecord, TelegramStore } from "./store";
 import type { TelegramInlineKeyboard } from "./api";
+import { formatActionLine, formatDraftLine, tgButtons, tgCopy, type TelegramCategoryLabel, type TelegramLocale } from "./i18n";
 
 export const PENDING_DRAFT_TTL_SEC = 24 * 60 * 60;
 const MAX_NOTE = 200;
@@ -14,47 +15,115 @@ const DATE_RANGE_DAYS = 60;
 
 export type DraftEditField = "amount" | "type" | "category" | "date" | "note";
 
+export type ConfirmBatchResult = {
+  savedIds: number[];
+  appliedActionCount: number;
+  deletedEntryIds: number[];
+  languageChangedTo?: "ar" | "en";
+};
+
 export function activePendingDraft(pendingDraft: PendingDraftRecord | null, nowSec: number): pendingDraft is PendingDraftRecord {
-  return pendingDraft !== null && pendingDraft.status === "open" && pendingDraft.expiresAt > nowSec && pendingDraft.editedDrafts.length > 0;
+  return (
+    pendingDraft !== null &&
+    pendingDraft.status === "open" &&
+    pendingDraft.expiresAt > nowSec &&
+    (pendingDraft.editedDrafts.length > 0 || pendingDraft.pendingActions.length > 0)
+  );
 }
 
-export function draftKeyboard(): TelegramInlineKeyboard {
-  return { inline_keyboard: [[{ text: "Confirm", callback_data: "draft:confirm" }, { text: "Edit", callback_data: "draft:edit" }, { text: "Cancel", callback_data: "draft:cancel" }]] };
+export function draftKeyboard(locale: TelegramLocale = "en", opts: { canEdit?: boolean } = {}): TelegramInlineKeyboard {
+  const b = tgButtons(locale);
+  const canEdit = opts.canEdit ?? true;
+  const row = canEdit
+    ? [
+        { text: b.confirm, callback_data: "draft:confirm" },
+        { text: b.edit, callback_data: "draft:edit" },
+        { text: b.cancel, callback_data: "draft:cancel" },
+      ]
+    : [
+        { text: b.confirm, callback_data: "draft:confirm" },
+        { text: b.cancel, callback_data: "draft:cancel" },
+      ];
+  return { inline_keyboard: [row] };
 }
 
-export function renderPendingDraft(pendingDraft: PendingDraftRecord): string {
-  const drafts = pendingDraft.editedDrafts
-    .map((draft, index) => `${index + 1}. ${draft.type} ${draft.amount / 100} EGP — ${draft.merchantNorm || draft.note || draft.categoryKey} (${draft.categoryKey}, ${draft.date})`)
-    .join("\n");
-  return `Review before saving:\n${drafts}`;
+export function renderPendingBatch(
+  pendingDraft: PendingDraftRecord,
+  categories: readonly TelegramCategoryLabel[] = [],
+  locale: TelegramLocale = "en",
+): string {
+  const sections: string[] = [tgCopy.reviewHeading(locale)];
+  const hasDrafts = pendingDraft.editedDrafts.length > 0;
+  const hasActions = pendingDraft.pendingActions.length > 0;
+
+  if (hasDrafts) {
+    if (hasActions) sections.push(tgCopy.draftsHeading(locale));
+    sections.push(
+      pendingDraft.editedDrafts.map((draft, index) => formatDraftLine(index, draft, categories, locale)).join("\n"),
+    );
+  }
+  if (hasActions) {
+    if (hasDrafts) sections.push(tgCopy.actionsHeading(locale));
+    sections.push(
+      pendingDraft.pendingActions.map((action, index) => formatActionLine(index, action, categories, locale)).join("\n"),
+    );
+  }
+  return sections.join("\n");
 }
 
-export function editKeyboard(index: number): TelegramInlineKeyboard {
+export const renderPendingDraft = renderPendingBatch;
+
+export function editKeyboard(index: number, locale: TelegramLocale = "en"): TelegramInlineKeyboard {
+  const b = tgButtons(locale);
   return {
     inline_keyboard: [
       [
-        { text: "Amount", callback_data: `edit:${index}:amount` },
-        { text: "Type", callback_data: `edit:${index}:type` },
+        { text: b.amount, callback_data: `edit:${index}:amount` },
+        { text: b.type, callback_data: `edit:${index}:type` },
       ],
       [
-        { text: "Category", callback_data: `edit:${index}:category` },
-        { text: "Date", callback_data: `edit:${index}:date` },
+        { text: b.category, callback_data: `edit:${index}:category` },
+        { text: b.date, callback_data: `edit:${index}:date` },
       ],
-      [{ text: "Note", callback_data: `edit:${index}:note` }, { text: "Remove", callback_data: `draft:remove:${index}` }],
-      [{ text: "Cancel editing", callback_data: "edit:cancel" }],
+      [
+        { text: b.note, callback_data: `edit:${index}:note` },
+        { text: b.remove, callback_data: `draft:remove:${index}` },
+      ],
+      [{ text: b.cancelEditing, callback_data: "edit:cancel" }],
     ],
   };
 }
 
-export function typeKeyboard(index: number): TelegramInlineKeyboard {
-  return { inline_keyboard: [[{ text: "Expense", callback_data: `type:${index}:expense` }, { text: "Income", callback_data: `type:${index}:income` }]] };
-}
-
-export function categoryKeyboard(index: number, kind: Draft["type"], categories: { key: string; kind: string }[]): TelegramInlineKeyboard {
+export function typeKeyboard(index: number, locale: TelegramLocale = "en"): TelegramInlineKeyboard {
+  const b = tgButtons(locale);
   return {
     inline_keyboard: [
-      ...categories.filter((category) => category.kind === kind).map((category) => [{ text: category.key, callback_data: `category:${index}:${category.key}` }]),
-      [{ text: "Cancel editing", callback_data: "edit:cancel" }],
+      [
+        { text: b.expense, callback_data: `type:${index}:expense` },
+        { text: b.income, callback_data: `type:${index}:income` },
+      ],
+    ],
+  };
+}
+
+export function categoryKeyboard(
+  index: number,
+  kind: Draft["type"],
+  categories: readonly TelegramCategoryLabel[],
+  locale: TelegramLocale = "en",
+): TelegramInlineKeyboard {
+  const b = tgButtons(locale);
+  return {
+    inline_keyboard: [
+      ...categories
+        .filter((category) => category.kind === kind)
+        .map((category) => [
+          {
+            text: locale === "ar" ? (category.nameAr ?? category.nameEn ?? category.key) : (category.nameEn ?? category.nameAr ?? category.key),
+            callback_data: `category:${index}:${category.key}`,
+          },
+        ]),
+      [{ text: b.cancelEditing, callback_data: "edit:cancel" }],
     ],
   };
 }
@@ -115,7 +184,13 @@ export function computeCorrected(original: Draft[], edited: Draft[]): { merchant
   return [...corrected].map(([merchantNorm, categoryKey]) => ({ merchantNorm, categoryKey }));
 }
 
-export async function confirmPendingDraft(db: Db, store: TelegramStore, userId: number, address: string, now: Date): Promise<number[] | null> {
+export async function confirmPendingDraft(
+  db: Db,
+  store: TelegramStore,
+  userId: number,
+  address: string,
+  now: Date,
+): Promise<ConfirmBatchResult | null> {
   const nowSec = Math.floor(now.getTime() / 1000);
   const pendingDraft = await store.getPendingDraft(userId, address);
   if (!activePendingDraft(pendingDraft, nowSec)) return null;
@@ -123,28 +198,50 @@ export async function confirmPendingDraft(db: Db, store: TelegramStore, userId: 
   if (!locked) return null;
 
   try {
-    const response = await handleEntries(
-      new Request("http://telegram.local/api/entries", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          batchId: locked.batchId,
-          source: locked.source,
-          entries: locked.editedDrafts,
-          corrected: computeCorrected(locked.originalDrafts, locked.editedDrafts),
-          evidenceIds: locked.evidenceIds,
+    let savedIds: number[] = [];
+    if (locked.editedDrafts.length > 0) {
+      const response = await handleEntries(
+        new Request("http://telegram.local/api/entries", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            batchId: locked.batchId,
+            source: locked.source,
+            entries: locked.editedDrafts,
+            corrected: computeCorrected(locked.originalDrafts, locked.editedDrafts),
+            evidenceIds: locked.evidenceIds,
+          }),
         }),
-      }),
+        userId,
+        { getDb: async () => db, now: () => now },
+      );
+      if (!response.ok) throw new Error("telegram confirmation rejected");
+      const saved = (await response.json()) as { ids?: unknown };
+      if (!Array.isArray(saved.ids) || !saved.ids.every((id) => Number.isSafeInteger(id))) {
+        throw new Error("telegram confirmation response invalid");
+      }
+      savedIds = saved.ids as number[];
+    }
+
+    let appliedActionCount = 0;
+    let deletedEntryIds: number[] = [];
+    let languageChangedTo: "ar" | "en" | undefined;
+    if (locked.pendingActions.length > 0) {
+      const actionResult = await executeAgentActions(db, userId, locked.pendingActions, now);
+      appliedActionCount = actionResult.results.length;
+      deletedEntryIds = actionResult.deletedEntryIds;
+      languageChangedTo = actionResult.languageChangedTo;
+    }
+
+    await store.updatePendingDraft(
       userId,
-      { getDb: async () => db, now: () => now },
+      address,
+      { status: "saved", savedIds, deletedEntryIds },
+      nowSec,
     );
-    if (!response.ok) throw new Error("telegram confirmation rejected");
-    const saved = (await response.json()) as { ids?: unknown };
-    if (!Array.isArray(saved.ids) || !saved.ids.every((id) => Number.isSafeInteger(id))) throw new Error("telegram confirmation response invalid");
-    await store.updatePendingDraft(userId, address, { status: "saved", savedIds: saved.ids as number[] }, Math.floor(Date.now() / 1000));
-    return saved.ids as number[];
+    return { savedIds, appliedActionCount, deletedEntryIds, languageChangedTo };
   } catch (error) {
-    await store.updatePendingDraft(userId, address, { status: "open" }, Math.floor(Date.now() / 1000));
+    await store.updatePendingDraft(userId, address, { status: "open" }, nowSec);
     throw error;
   }
 }
@@ -161,5 +258,3 @@ export async function discardPendingDraft(db: Db, store: TelegramStore, userId: 
   }
   await store.deletePendingDraft(userId, address);
 }
-
-

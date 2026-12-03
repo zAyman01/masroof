@@ -1,5 +1,6 @@
 import { backendFetch, BackendError } from "@/lib/backend";
 import type { CategoryOption } from "@/lib/category-options";
+import { ConnectTelegram } from "@/components/ConnectTelegram";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SetupForm, type SetupInitial } from "@/components/SetupForm";
 import { piastersToEgpText } from "@/lib/drafts";
@@ -39,6 +40,7 @@ export default async function SetupPage() {
   return (
     <div className="space-y-8">
       {profile && <InstallPrompt t={t} />}
+      {profile && <ConnectTelegram lang={lang} />}
       <SetupForm t={t} lang={lang} initial={initial} fixedCategories={fixedCategories} />
     </div>
   );

@@ -5,10 +5,14 @@ import { useId, useState } from "react";
 import { FieldError } from "@/components/FieldError";
 import { useReduced } from "@/components/motion/MotionRoot";
 import { NotebookLoader } from "@/components/NotebookLoader";
+import { Button } from "@/components/ui/button";
 import type { Dict, Lang } from "@/lib/i18n";
 import { localDigits } from "@/lib/i18n";
 import { signInWithPassword } from "@/lib/auth-actions";
 import { safeNext } from "@/lib/safe-next";
+
+const DEMO_EMAIL = "demo@masroof.app";
+const DEMO_PASSWORD = "123456789";
 
 const inkButton =
   "inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-green px-6 text-base font-bold text-paper shadow-[0_3px_0_color-mix(in_srgb,var(--green)_55%,#000)] transition-[translate,background-color] duration-200 hover:-translate-y-0.5 active:translate-y-px disabled:pointer-events-none disabled:opacity-70 motion-reduce:transition-none";
@@ -37,14 +41,11 @@ export function LoginForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(linkFailed ? t.linkFailed : undefined);
 
-  async function submit() {
+  async function authenticate(targetEmail: string, targetPassword: string) {
     if (busy) return;
-    if (!email.trim()) return setError(t.loginInvalidEmail);
-    if (!password) return setError(t.loginInvalidPassword);
-
     setBusy(true);
     setError(undefined);
-    const res = await signInWithPassword(email, password);
+    const res = await signInWithPassword(targetEmail, targetPassword);
     if (!res.ok) {
       setBusy(false);
       const messages = {
@@ -59,6 +60,20 @@ export function LoginForm({
 
     const target = next ? safeNext(next) : "/dashboard";
     window.location.assign(target);
+  }
+
+  async function submit() {
+    if (busy) return;
+    if (!email.trim()) return setError(t.loginInvalidEmail);
+    if (!password) return setError(t.loginInvalidPassword);
+    await authenticate(email, password);
+  }
+
+  async function signInAsDemo() {
+    if (busy) return;
+    setEmail(DEMO_EMAIL);
+    setPassword(DEMO_PASSWORD);
+    await authenticate(DEMO_EMAIL, DEMO_PASSWORD);
   }
 
   const errId = `${ids}-err`;
@@ -129,6 +144,34 @@ export function LoginForm({
             {busy ? <NotebookLoader size="sm" label={t.signingIn} /> : t.signInButton}
           </button>
         </m.form>
+
+        <aside className="mt-5 space-y-3 rounded-md border border-dashed border-rule bg-paper-2/75 p-4">
+          <div className="space-y-1">
+            <p className="kicker">{t.loginDemoBadge}</p>
+            <p className="text-sm leading-relaxed text-ink-2">{t.loginDemoDesc}</p>
+          </div>
+
+          <div dir="ltr" className="grid gap-1.5 rounded-sm border border-rule bg-paper px-3 py-2 font-mono text-xs text-ink">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-2">Email</span>
+              <span className="font-semibold select-all">{DEMO_EMAIL}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-2">Password</span>
+              <span className="font-semibold select-all">{DEMO_PASSWORD}</span>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void signInAsDemo()}
+            className="h-11 w-full border-green/40 bg-paper font-bold text-green hover:bg-green-soft hover:text-green"
+          >
+            {t.loginDemoButton}
+          </Button>
+        </aside>
       </div>
 
       <TodayPage t={t} lang={lang} />

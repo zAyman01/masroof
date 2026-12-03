@@ -10,7 +10,7 @@ AI and upload endpoints are cost-bearing and abuse-prone. Limits must be enforce
 
 - Enforce per-user limits in Postgres `usage_counters`, counted before guard/model/storage work.
 - Window rules: rolling minute window and Cairo-calendar-day window where configured; day reset is at Africa/Cairo midnight.
-- Policies: agent 15/min + 200/day; parse text 10/min + 100/day; parse audio 10/min + 60/day; entries 30/min + 500/day; evidence 10/min + 100/day; global AI IP burst 60/min.
+- Policies: agent 60/min + 500/day; parse text 30/min + 200/day; parse audio 30/min + 150/day; entries 60/min + 500/day; evidence 20/min + 150/day; global AI IP burst 120/min.
 - Exceeded limits return HTTP 429 with `Retry-After`.
 - The counter store is best-effort for availability: counter failures are logged and do not take the product offline.
 

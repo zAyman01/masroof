@@ -40,6 +40,8 @@ export class MemoryTelegramStore implements TelegramStore {
   async linkTelegram(userId: number, chatId: string, nowSec: number): Promise<TelegramLinkResult> {
     const existing = this.links.find((link) => link.chatId === chatId);
     if (existing && existing.userId !== userId) return "conflict";
+    this.links = this.links.filter((link) => link.userId !== userId || link.chatId === chatId);
+    this.pendingDrafts = this.pendingDrafts.filter((draft) => draft.userId !== userId || draft.address === chatId);
     if (!existing) this.links.push({ userId, chatId, createdAt: nowSec });
     return "linked";
   }
@@ -96,8 +98,10 @@ export class MemoryTelegramStore implements TelegramStore {
         source,
         originalDrafts: [],
         editedDrafts: [],
+        pendingActions: [],
         evidenceIds: [evidenceId],
         savedIds: [],
+        deletedEntryIds: [],
         revision: 0,
         status: "collecting",
         expiresAt: nowSec + 24 * 60 * 60,
@@ -108,6 +112,26 @@ export class MemoryTelegramStore implements TelegramStore {
       };
       this.pendingDrafts.push(created);
       return structuredClone(created);
+    }
+    const isActive = (pendingDraft.status === "collecting" || pendingDraft.status === "open") && pendingDraft.expiresAt > nowSec;
+    if (!isActive) {
+      Object.assign(pendingDraft, {
+        batchId: randomUUID(),
+        source,
+        originalDrafts: [],
+        editedDrafts: [],
+        pendingActions: [],
+        evidenceIds: [evidenceId],
+        savedIds: [],
+        deletedEntryIds: [],
+        status: "collecting",
+        expiresAt: nowSec + 24 * 60 * 60,
+        editingDraftIndex: null,
+        editingField: null,
+        revision: pendingDraft.revision + 1,
+        updatedAt: nowSec,
+      });
+      return structuredClone(pendingDraft);
     }
     if (pendingDraft.evidenceIds.includes(evidenceId)) return structuredClone(pendingDraft);
     if (pendingDraft.evidenceIds.length >= maxImages) return null;
@@ -126,6 +150,7 @@ export class MemoryTelegramStore implements TelegramStore {
         editingDraftIndex: null,
         editingField: null,
         savedIds: [],
+        deletedEntryIds: [],
         updatedAt: nowSec,
       });
       return structuredClone(existing);
@@ -134,6 +159,7 @@ export class MemoryTelegramStore implements TelegramStore {
       ...structuredClone(draft),
       id: this.nextPendingDraftId++,
       savedIds: [],
+      deletedEntryIds: [],
       revision: 0,
       editingDraftIndex: null,
       editingField: null,

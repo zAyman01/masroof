@@ -1,0 +1,205 @@
+import type { AgentAction } from "@/ai/tools";
+import type { Db } from "@/db/client";
+import { todayCairo } from "@/lib/today";
+import { handleDeleteEntry, handlePatchEntry } from "@/routes/entries/[id]/handler";
+import { handleFindings } from "@/routes/findings/handler";
+import { handleDeleteGoal, handlePatchGoal, handlePostGoals } from "@/routes/goals/handler";
+import { handleDeleteFixedItem, handlePatchProfile, handlePostFixedItem } from "@/routes/settings/handler";
+import { handleDeleteTarget, handlePostTarget } from "@/routes/targets/handler";
+
+export type ExecutedActionResult = {
+  kind: AgentAction["kind"];
+  deletedEntryId?: number;
+  languageChangedTo?: "ar" | "en";
+};
+
+export function piastersToEgpString(piasters: number): string {
+  const sign = piasters < 0 ? "-" : "";
+  const abs = Math.abs(Math.trunc(piasters));
+  const whole = Math.trunc(abs / 100);
+  const frac = abs % 100;
+  return frac === 0 ? `${sign}${whole}` : `${sign}${whole}.${String(frac).padStart(2, "0")}`;
+}
+
+function jsonReq(body: unknown, method: "POST" | "PATCH" = "POST"): Request {
+  return new Request("http://actions.local/internal", {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+async function assertOk(res: Response, kind: AgentAction["kind"]): Promise<void> {
+  if (res.ok) return;
+  const payload = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  const detail = typeof payload?.error === "string" && payload.error.trim() ? payload.error : `status ${res.status}`;
+  throw new Error(`action ${kind} rejected (${res.status}): ${detail}`);
+}
+
+/**
+ * Executes a single confirmed `AgentAction` through the same backend route handlers used by the
+ * web UI, keeping validation, merchant memory, and business rules identical across channels.
+ */
+export async function executeAgentAction(db: Db, userId: number, action: AgentAction, now: Date): Promise<ExecutedActionResult> {
+  const getDb = () => db;
+  const today = () => todayCairo(now);
+  const viewer = { authId: `user:${userId}`, userId };
+
+  switch (action.kind) {
+    case "create_goal": {
+      const res = await handlePostGoals(
+        jsonReq({
+          name: action.name,
+          target: piastersToEgpString(action.target),
+          saved: piastersToEgpString(action.saved),
+          deadline: action.deadline,
+          monthlyContribution: piastersToEgpString(action.monthlyContribution),
+        }),
+        userId,
+        { getDb, today },
+      );
+      await assertOk(res, action.kind);
+      return { kind: action.kind };
+    }
+    case "update_goal": {
+      const res = await handlePatchGoal(
+        jsonReq(
+          {
+            name: action.name,
+            target: piastersToEgpString(action.target),
+            saved: piastersToEgpString(action.saved),
+            deadline: action.deadline,
+            monthlyContribution: piastersToEgpString(action.monthlyContribution),
+          },
+          "PATCH",
+        ),
+        String(action.goalId),
+        userId,
+        { getDb, today },
+      );
+      await assertOk(res, action.kind);
+      return { kind: action.kind };
+    }
+    case "delete_goal": {
+      const res = await handleDeleteGoal(String(action.goalId), userId, { getDb, today });
+      await assertOk(res, action.kind);
+      return { kind: action.kind };
+    }
+    case "upsert_fixed_item": {
+      const res = await handlePostFixedItem(
+        jsonReq({
+          ...(action.fixedItemId !== undefined ? { id: action.fixedItemId } : {}),
+          name: action.name,
+          categoryKey: action.categoryKey,
+          expected: piastersToEgpString(action.expected),
+        }),
+        viewer,
+        { getDb },
+      );
+      await assertOk(res, action.kind);
+      return { kind: action.kind };
+    }
+    case "delete_fixed_item": {
+      const res = await handleDeleteFixedItem(String(action.fixedItemId), viewer, { getDb });
+      await assertOk(res, action.kind);
+      return { kind: action.kind };
+    }
+    case "create_target": {
+      const res = await handlePostTarget(
+        jsonReq({
+          kind: action.targetKind,
+          ...(action.targetKind === "category_cap" && action.categoryKey ? { categoryKey: action.categoryKey } : {}),
+          ...(action.targetKind !== "bill_review" && action.amount !== null ? { amount: piastersToEgpString(action.amount) } : {}),
+        }),
+        userId,
+        { getDb, today },
+      );
+      await assertOk(res, action.kind);
+      return { kind: action.kind };
+    }
+    case "delete_target": {
+      const res = await handleDeleteTarget(String(action.targetId), userId, { getDb, today });
+      await assertOk(res, action.kind);
+      return { kind: action.kind };
+    }
+    case "update_profile": {
+      const patch: Record<string, unknown> = {};
+      if (action.name !== undefined) patch.name = action.name;
+      if (action.salary !== undefined) patch.salary = piastersToEgpString(action.salary);
+      if (action.payDay !== undefined) patch.payDay = action.payDay;
+      if (action.language !== undefined) patch.language = action.language;
+      const res = await handlePatchProfile(jsonReq(patch, "PATCH"), viewer, { getDb });
+      await assertOk(res, action.kind);
+      return {
+        kind: action.kind,
+        ...(action.language !== undefined ? { languageChangedTo: action.language } : {}),
+      };
+    }
+    case "edit_entry": {
+      const res = await handlePatchEntry(
+        jsonReq(
+          {
+            amount: piastersToEgpString(action.amount),
+            type: action.type,
+            categoryKey: action.categoryKey,
+            date: action.date,
+            merchantNorm: action.merchantNorm,
+            note: action.note,
+          },
+          "PATCH",
+        ),
+        String(action.entryId),
+        userId,
+        { getDb },
+      );
+      await assertOk(res, action.kind);
+      return { kind: action.kind };
+    }
+    case "delete_entry": {
+      const res = await handleDeleteEntry(String(action.entryId), userId, { getDb });
+      await assertOk(res, action.kind);
+      return { kind: action.kind, deletedEntryId: action.entryId };
+    }
+    case "finding_action": {
+      const res = await handleFindings(
+        jsonReq({
+          key: action.findingKey,
+          action: action.action,
+          ...(action.action === "accept" && action.targetKind
+            ? {
+                target: {
+                  kind: action.targetKind,
+                  ...(action.categoryId !== undefined ? { categoryId: action.categoryId } : {}),
+                  ...(action.targetKind !== "bill_review" && action.amount != null ? { amount: piastersToEgpString(action.amount) } : {}),
+                },
+              }
+            : {}),
+        }),
+        userId,
+        { getDb, today },
+      );
+      await assertOk(res, action.kind);
+      return { kind: action.kind };
+    }
+  }
+}
+
+export async function executeAgentActions(
+  db: Db,
+  userId: number,
+  actions: AgentAction[],
+  now: Date,
+): Promise<{ results: ExecutedActionResult[]; deletedEntryIds: number[]; languageChangedTo?: "ar" | "en" }> {
+  const results: ExecutedActionResult[] = [];
+  const deletedEntryIds: number[] = [];
+  let languageChangedTo: "ar" | "en" | undefined;
+
+  for (const action of actions) {
+    const result = await executeAgentAction(db, userId, action, now);
+    results.push(result);
+    if (result.deletedEntryId !== undefined) deletedEntryIds.push(result.deletedEntryId);
+    if (result.languageChangedTo !== undefined) languageChangedTo = result.languageChangedTo;
+  }
+
+  return { results, deletedEntryIds, languageChangedTo };
+}

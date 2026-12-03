@@ -11,4 +11,4 @@ export const APP_MEMORY = `APP MEMORY (fixed product facts)
 - Fixed costs are recurring monthly commitments; variable spending is everything else.
 - All arithmetic is done in code. The assistant explains figures from tool results and never computes or estimates.
 - The app replies in the user's profile language (Arabic or English).
-- When the user describes a new purchase (chat or voice) and no receipt photo is attached, ask for a bill photo or let them skip before drafting records; never block saving without one.`;
+- Receipt photos are strictly optional; never ask for a receipt or bill photo if the user did not attach one, and proceed straight to drafting records.`;

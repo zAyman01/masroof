@@ -191,12 +191,6 @@ h2{font-size:52px}
 .im ul{list-style:none;font-size:16px;line-height:1.45;color:var(--ink-2)}
 .im li{padding:9px 0;border-top:1px dashed var(--rule)}
 .im li b{color:var(--ink)}
-.sqa .qgrid{position:absolute;left:72px;right:72px;top:206px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
-.q{background:var(--card);border:1px solid var(--rule);border-radius:16px;padding:18px 20px;height:206px}
-.q h4{font:700 17px/1.25 var(--display);margin-bottom:8px}
-.q p{font-size:14px;line-height:1.5;color:var(--ink-2)}
-.q.hi{background:var(--green);border-color:var(--green)} .q.hi h4{color:var(--paper)} .q.hi p{color:rgba(244,236,216,.82)}
-.sqa h2{font-size:46px}
 
 /* ================= 09 MARKET ================= */
 .s9 .funnel{position:absolute;left:72px;top:232px;width:700px}
@@ -264,15 +258,20 @@ h2{font-size:52px}
 /* ================= 14 CLOSE ================= */
 .s14{background:radial-gradient(120% 100% at 80% 0%,var(--green-3),var(--green) 50%,var(--green-2));color:var(--paper)}
 .s14 .frame{position:absolute;inset:22px;border:1.5px solid rgba(200,183,126,.7)}
-.s14 .quote{position:absolute;left:84px;top:92px;font:900 62px/1.05 var(--display);letter-spacing:-.035em;max-width:1060px}
+.s14 .quote{position:absolute;left:80px;top:76px;width:740px;font:900 50px/1.08 var(--display);letter-spacing:-.035em}
 .s14 .quote em{font-style:normal;color:var(--mint)}
-.s14 .asks{position:absolute;left:84px;right:84px;top:410px;display:grid;grid-template-columns:repeat(3,1fr);gap:30px}
+.s14 .asks{position:absolute;left:80px;top:338px;width:740px;display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
 .s14 .asks div{border-top:1.5px solid rgba(200,183,126,.6);padding-top:16px}
-.s14 .asks h4{font:700 20px var(--display);color:var(--foil)}
-.s14 .asks p{font-size:16px;line-height:1.5;color:rgba(244,236,216,.78);margin-top:6px}
-.s14 .sign{position:absolute;left:84px;right:84px;bottom:58px;display:flex;justify-content:space-between;align-items:flex-end}
+.s14 .asks h4{font:700 19px var(--display);color:var(--foil)}
+.s14 .asks p{font-size:15px;line-height:1.5;color:rgba(244,236,216,.78);margin-top:6px}
+.s14 .sign{position:absolute;left:80px;width:740px;bottom:54px;display:flex;justify-content:space-between;align-items:flex-end}
 .s14 .sign .w{font:900 44px var(--display)}
 .s14 .sign .t{font-size:14px;color:rgba(244,236,216,.6);text-align:right;line-height:1.6}
+.s14 .qr-card{position:absolute;right:76px;top:50%;transform:translateY(-50%);width:336px;background:#ffffff;color:var(--ink);border:2px solid var(--foil);border-radius:22px;padding:24px 22px 20px;box-shadow:0 28px 64px rgba(0,0,0,.38);text-align:center}
+.s14 .qr-eyebrow{font:800 12px var(--display);letter-spacing:.09em;color:var(--green);text-transform:uppercase;margin-bottom:12px}
+.s14 .qr-box{display:flex;justify-content:center}
+.s14 .qr-box svg{width:268px;height:268px;display:block;border-radius:8px}
+.s14 .qr-url{margin-top:14px;font:600 14px var(--mono);color:var(--green)}
 </style>
 </head>
 <body>
@@ -764,23 +763,13 @@ h2{font-size:52px}
     <div><h4>Back it</h4><p>Mentorship and cloud credits to reach our first 5,000 users.</p></div>
   </div>
   <div class="sign"><div class="w ar">مصروف</div><div class="t">Team Shawarma Driven Development<br>Thank you — questions welcome</div></div>
-</section>
-
-<!-- ============ 17 BACKUP Q&A ============ -->
-<section class="slide sqa ruled margin">
-  <div class="pad">
-    <div class="eyebrow">Backup · judges’ questions</div>
-    <h2>Six questions, 30 seconds each.</h2>
+  <div class="qr-card">
+    <div class="qr-eyebrow">Scan to try live</div>
+    <div class="qr-box">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" shape-rendering="crispEdges" role="img" aria-label="QR code to open Masroof demo login"><path fill="#ffffff" d="M0 0h33v33H0z"/><path stroke="#111111" d="M2 2.5h7m2 0h1m5 0h2m1 0h3m1 0h7M2 3.5h1m5 0h1m2 0h1m7 0h2m3 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h1m1 0h2m2 0h1m1 0h1m2 0h1m2 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h3m6 0h1m2 0h1m1 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h3m2 0h3m1 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h1m2 0h5m4 0h1m1 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h2m1 0h3m2 0h1m3 0h1M2 10.5h1m1 0h5m5 0h1m1 0h1m2 0h1m4 0h5M2 11.5h2m1 0h1m3 0h2m1 0h3m3 0h9m3 0h1M2 12.5h5m1 0h3m1 0h3m2 0h2m5 0h1M5 13.5h1m3 0h1m1 0h1m2 0h1m1 0h2m2 0h3m1 0h1m1 0h2m1 0h1M2 14.5h2m2 0h1m1 0h1m2 0h3m5 0h2m1 0h1m2 0h1m1 0h2M2 15.5h1m2 0h3m1 0h1m1 0h1m1 0h1m1 0h2m1 0h9m3 0h1M4 16.5h5m3 0h1m1 0h6m4 0h2m1 0h2M4 17.5h3m3 0h1m1 0h2m1 0h1m2 0h1m1 0h3m1 0h1m1 0h1m2 0h1M2 18.5h2m2 0h4m3 0h2m1 0h2m1 0h1m1 0h1m3 0h1m1 0h2M2 19.5h1m1 0h1m1 0h1m2 0h1m2 0h1m5 0h1m1 0h2m1 0h4m1 0h1m1 0h1M2 20.5h1m1 0h1m3 0h1m1 0h1m6 0h2m1 0h1m1 0h1m2 0h2m1 0h1M2 21.5h1m1 0h1m2 0h1m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m4 0h2m1 0h1m2 0h1M2 22.5h1m2 0h1m1 0h3m4 0h1m4 0h1m1 0h6m1 0h3M10 23.5h2m1 0h4m1 0h1m3 0h1m3 0h5M2 24.5h7m2 0h3m1 0h3m2 0h3m1 0h1m1 0h3M2 25.5h1m5 0h1m1 0h1m4 0h1m1 0h2m1 0h3m3 0h1m3 0h1M2 26.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m2 0h5m1 0h2M2 27.5h1m1 0h3m1 0h1m1 0h3m1 0h1m3 0h1m2 0h1m1 0h1m3 0h4M2 28.5h1m1 0h3m1 0h1m1 0h1m2 0h1m3 0h2m1 0h1m2 0h7M2 29.5h1m5 0h1m2 0h1m4 0h1m1 0h1m1 0h1m1 0h1m1 0h4m1 0h1M2 30.5h7m1 0h1m1 0h1m2 0h1m3 0h3m3 0h1m2 0h1"/></svg>
+    </div>
+    <div class="qr-url">masroof-ai.vercel.app/login</div>
   </div>
-  <div class="qgrid">
-    <div class="q"><h4>What happens when the AI doesn’t know?</h4><p>It names the one missing detail and asks for it. Out of scope, it refuses with a fixed phrase and points to a professional. Under 3 pay cycles of data, Pattern Coach stays silent.</p></div>
-    <div class="q"><h4>How do you stop it inventing numbers?</h4><p>The model can’t write digits. It writes placeholders; tools fill them from the ledger, and a validator rejects any answer with an ungrounded number.</p></div>
-    <div class="q"><h4>Where does your data come from?</h4><p>The user’s own confirmed entries. No scraping, no bank credentials. Market figures: CAPMAS, CBE, Ipsos, DataReportal. The demo ledger is seeded and labelled.</p></div>
-    <div class="q"><h4>Is the user’s data safe?</h4><p>Every request is signed in and scoped to one user, with an isolation test suite. Voice audio is transcribed then discarded. Receipts sit in a private bucket and never reach an LLM.</p></div>
-    <div class="q"><h4>What would you build next?</h4><p>Interviews and a 300-person beta, WhatsApp next to the Telegram bot that already works, then scheduled payday and rising-bill nudges.</p></div>
-    <div class="q hi"><h4>How do you know it works?</h4><p>“We tested it, here are the results”: 966 tests pass, 126/126 Pattern Coach cases with no false alarms. What we haven’t tested, the Impact slide says.</p></div>
-  </div>
-  <div class="foot"><span><svg class="mk"><use href="#mk"/></svg><b>Masroof</b> · مصروف</span><span>17</span></div>
 </section>
 
 </div>

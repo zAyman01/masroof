@@ -1,0 +1,194 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { getCategories } from "@/db/categories";
+import { getDb, migrate, type Db } from "@/db/client";
+import { getFindingStates, getUser, listFixedItems, listGoals, listTargets, listTxns } from "@/db/repo";
+import { generateKarim, loadLedger } from "@/db/seed-data";
+import { getFindings } from "@/services/coach";
+import { executeAgentAction, executeAgentActions, piastersToEgpString } from "./actions";
+
+const TODAY = "2026-11-29";
+const NOW = new Date("2026-11-29T12:00:00.000Z");
+
+describe("executeAgentAction", () => {
+  let db: Db;
+  let userId: number;
+
+  beforeEach(async () => {
+    db = await getDb(":memory:");
+    await migrate(db);
+    userId = await loadLedger(db, generateKarim(TODAY));
+  });
+
+  it("formats piasters to EGP strings without float drift", () => {
+    expect(piastersToEgpString(0)).toBe("0");
+    expect(piastersToEgpString(25000)).toBe("250");
+    expect(piastersToEgpString(12550)).toBe("125.50");
+    expect(piastersToEgpString(105)).toBe("1.05");
+  });
+
+  it("executes all 11 AgentAction kinds through shared route handlers", async () => {
+    // 1. create_goal
+    await executeAgentAction(
+      db,
+      userId,
+      {
+        kind: "create_goal",
+        name: "Laptop",
+        target: 2_000_000,
+        saved: 100_000,
+        deadline: "2027-06-01",
+        monthlyContribution: 200_000,
+      },
+      NOW,
+    );
+    const createdGoal = (await listGoals(db, userId)).find((g) => g.name === "Laptop");
+    expect(createdGoal).toBeDefined();
+
+    // 2. update_goal
+    await executeAgentAction(
+      db,
+      userId,
+      {
+        kind: "update_goal",
+        goalId: createdGoal!.id,
+        name: "Work Laptop",
+        target: 2_500_000,
+        saved: 250_000,
+        deadline: "2027-07-01",
+        monthlyContribution: 250_000,
+      },
+      NOW,
+    );
+    const updatedGoal = (await listGoals(db, userId)).find((g) => g.id === createdGoal!.id);
+    expect(updatedGoal).toMatchObject({ name: "Work Laptop", target: 2_500_000, saved: 250_000 });
+
+    // 3. delete_goal
+    await executeAgentAction(
+      db,
+      userId,
+      { kind: "delete_goal", goalId: createdGoal!.id, name: "Work Laptop", target: 2_500_000, saved: 250_000 },
+      NOW,
+    );
+    expect((await listGoals(db, userId)).some((g) => g.id === createdGoal!.id)).toBe(false);
+
+    // 4. upsert_fixed_item (create then update)
+    await executeAgentAction(
+      db,
+      userId,
+      { kind: "upsert_fixed_item", name: "Fiber Internet", categoryKey: "internet_mobile", expected: 45_000 },
+      NOW,
+    );
+    const fixed = (await listFixedItems(db, userId)).find((f) => f.name === "Fiber Internet");
+    expect(fixed).toMatchObject({ expectedAmount: 45_000 });
+
+    await executeAgentAction(
+      db,
+      userId,
+      { kind: "upsert_fixed_item", fixedItemId: fixed!.id, name: "Home Fiber", categoryKey: "internet_mobile", expected: 50_000 },
+      NOW,
+    );
+    expect((await listFixedItems(db, userId)).find((f) => f.id === fixed!.id)).toMatchObject({
+      name: "Home Fiber",
+      expectedAmount: 50_000,
+    });
+
+    // 5. delete_fixed_item
+    await executeAgentAction(
+      db,
+      userId,
+      { kind: "delete_fixed_item", fixedItemId: fixed!.id, name: "Home Fiber", categoryKey: "internet_mobile", expected: 50_000 },
+      NOW,
+    );
+    expect((await listFixedItems(db, userId)).some((f) => f.id === fixed!.id)).toBe(false);
+
+    // 6. create_target
+    await executeAgentAction(
+      db,
+      userId,
+      { kind: "create_target", targetKind: "category_cap", categoryKey: "eating_out", amount: 150_000 },
+      NOW,
+    );
+    const createdTarget = (await listTargets(db, userId)).find((t) => t.kind === "category_cap" && t.amount === 150_000);
+    expect(createdTarget).toBeDefined();
+
+    // 7. delete_target
+    await executeAgentAction(
+      db,
+      userId,
+      { kind: "delete_target", targetId: createdTarget!.id, targetKind: "category_cap", categoryKey: "eating_out", amount: 150_000 },
+      NOW,
+    );
+    expect((await listTargets(db, userId)).some((t) => t.id === createdTarget!.id)).toBe(false);
+
+    // 8. update_profile
+    const profileOut = await executeAgentAction(
+      db,
+      userId,
+      { kind: "update_profile", name: "Karim N.", salary: 3_000_000, payDay: 5, language: "en" },
+      NOW,
+    );
+    expect(profileOut.languageChangedTo).toBe("en");
+    expect(await getUser(db, userId)).toMatchObject({ name: "Karim N.", salary: 3_000_000, payDay: 5, language: "en" });
+
+    // 9. edit_entry & 10. delete_entry
+    const existingTxn = (await listTxns(db, userId, "0000-01-01", TODAY))[0]!;
+    await executeAgentAction(
+      db,
+      userId,
+      {
+        kind: "edit_entry",
+        entryId: existingTxn.id,
+        date: existingTxn.date,
+        amount: 33_300,
+        type: "expense",
+        categoryKey: "groceries",
+        merchantNorm: "Metro",
+        note: "updated note",
+      },
+      NOW,
+    );
+    const editedTxn = (await listTxns(db, userId, "0000-01-01", TODAY)).find((t) => t.id === existingTxn.id);
+    expect(editedTxn).toMatchObject({ amount: 33_300, note: "updated note" });
+
+    const delOut = await executeAgentAction(
+      db,
+      userId,
+      {
+        kind: "delete_entry",
+        entryId: existingTxn.id,
+        date: existingTxn.date,
+        amount: 33_300,
+        merchantNorm: "Metro",
+        note: "updated note",
+        categoryKey: "groceries",
+      },
+      NOW,
+    );
+    expect(delOut.deletedEntryId).toBe(existingTxn.id);
+    expect((await listTxns(db, userId, "0000-01-01", TODAY)).some((t) => t.id === existingTxn.id)).toBe(false);
+
+    // 11. finding_action
+    const findings = await getFindings(db, userId, TODAY);
+    const catTrend = findings.findings.find((f) => f.type === "CategoryTrend")!;
+    const eatingOutId = (await getCategories(db)).find((c) => c.key === "eating_out")!.id;
+    await executeAgentActions(
+      db,
+      userId,
+      [
+        {
+          kind: "finding_action",
+          findingKey: catTrend.key,
+          action: "accept",
+          findingType: catTrend.type,
+          subject: "eating_out",
+          targetKind: "category_cap",
+          categoryId: eatingOutId,
+          categoryKey: "eating_out",
+          amount: 120_000,
+        },
+      ],
+      NOW,
+    );
+    expect(await getFindingStates(db, userId)).toEqual([{ findingKey: catTrend.key, status: "accepted", untilCycle: null }]);
+  });
+});

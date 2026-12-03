@@ -124,13 +124,18 @@ describe("POST /api/agent", () => {
     expect(reqs).toHaveLength(0);
   });
 
-  it("tells the model whether a receipt photo is attached to the latest turn", async () => {
+  it("tells the model only when a receipt photo is attached to the latest turn", async () => {
     uid = await loadLedger(db, generateKarim("2026-11-29"));
     await handleAgent(post({ history: [{ role: "user", text: "spent 200 on fuel" }], receiptAttached: true }), uid, deps());
     const parts = reqs[0].contents.at(-1)?.parts ?? [];
     expect(parts.some((p) => p.text?.includes("a receipt photo is attached"))).toBe(true);
     expect(reqs[0].contents.at(-1)?.parts[0].text).toBe("spent 200 on fuel");
     expect(JSON.stringify(reqs[0])).not.toContain("base64");
+
+    await handleAgent(post({ history: [{ role: "user", text: "spent 100 on coffee" }], receiptAttached: false }), uid, deps());
+    const secondParts = reqs[1].contents.at(-1)?.parts ?? [];
+    expect(secondParts).toEqual([{ text: "spent 100 on coffee" }]);
+    expect(reqs[1].systemInstruction).not.toContain('say "skip"');
   });
 
   it("503 when the key is missing", async () => {

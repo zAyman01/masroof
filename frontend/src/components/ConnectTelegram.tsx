@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, ExternalLink, RefreshCw, Unlink } from "lucide-react";
 import { TelegramLogo } from "@/components/marketing/BrandIcons";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 type LinkResponse = { url: string; expiresAt: number; botUsername?: string };
 
@@ -129,12 +130,14 @@ export function ConnectTelegram({ lang }: { lang: "ar" | "en" }) {
       : null;
 
   return (
-    <section className="sheet space-y-4 border border-rule p-5 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-rule pb-3">
-        <div className="flex items-center gap-2.5">
-          <TelegramLogo className="size-5 shrink-0 text-[#0e7bb5] dark:text-[#5cc2f0]" />
+    <section className="sheet paper-stock space-y-4 border border-rule p-5 shadow-[var(--shadow-1)] sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-rule pb-3.5">
+        <div className="flex items-center gap-3">
+          <div className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-rule bg-paper-2">
+            <TelegramLogo className="size-5 text-[#0e7bb5] dark:text-[#5cc2f0]" aria-hidden="true" />
+          </div>
           <div>
-            <h2 className="font-display text-lg font-bold text-ink">
+            <h2 className="font-display text-xl font-bold text-ink">
               {ar ? "ربط تيليجرام" : "Connect Telegram"}
             </h2>
             {botHandle && (
@@ -147,11 +150,12 @@ export function ConnectTelegram({ lang }: { lang: "ar" | "en" }) {
 
         {status?.configured && (
           <span
-            className={
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-semibold",
               status.linked
-                ? "inline-flex items-center gap-1.5 rounded-full bg-green-soft px-3 py-1 text-xs font-bold text-green"
-                : "inline-flex items-center rounded-full border border-rule px-3 py-1 text-xs font-medium text-ink-2"
-            }
+                ? "border-green/30 bg-green-soft text-green"
+                : "border-rule bg-paper-2 text-ink-2",
+            )}
           >
             {status.linked && <Check className="size-3.5" aria-hidden="true" />}
             {status.linked ? (ar ? "متصل" : "Connected") : ar ? "غير مرتبط" : "Not linked"}
@@ -167,10 +171,10 @@ export function ConnectTelegram({ lang }: { lang: "ar" | "en" }) {
         </p>
       ) : status?.linked ? (
         <div className="space-y-4">
-          <p className="text-sm text-ink-2">
+          <p className="text-sm leading-relaxed text-ink-2">
             {ar
-              ? "حسابك مربوط بنجاح. ابعت رسالة نصية أو فويس أو صورة فاتورة للبوت وهتظهر هنا في دفترك للمراجعة قبل الحفظ."
-              : "Your private Telegram chat is linked. Send text, voice notes, or receipt photos and confirm before saving."}
+              ? "حسابك مربوط بنجاح. ابعت رسالة نصية أو فويس أو صورة فاتورة للبوت، أو عدّل أهدافك والتزاماتك وبنودك وهيطلب تأكيدك قبل الحفظ."
+              : "Your private Telegram chat is linked. Send text, voice notes, or receipt photos, or manage goals, bills, and targets — nothing is saved until you confirm."}
             {linkedDate ? (ar ? ` (تم الربط: ${linkedDate})` : ` (Linked ${linkedDate})`) : ""}
           </p>
 
@@ -180,65 +184,104 @@ export function ConnectTelegram({ lang }: { lang: "ar" | "en" }) {
                 href={status.botUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-green px-5 text-sm font-bold text-paper transition-colors hover:opacity-95"
+                className={cn(buttonVariants({ variant: "default" }), "h-11 gap-2 px-4")}
               >
-                <ExternalLink className="size-4" aria-hidden="true" />
-                {ar ? "افتح البوت في تيليجرام" : "Open bot in Telegram"}
+                <TelegramLogo className="size-4 shrink-0" aria-hidden="true" />
+                <span>{ar ? "افتح البوت في تيليجرام" : "Open bot in Telegram"}</span>
+                <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
               </a>
             )}
-            <Button type="button" variant="outline" className="min-h-11 gap-2" onClick={() => void disconnectTelegram()} disabled={busy}>
-              <Unlink className="size-4" aria-hidden="true" />
-              {busy ? (ar ? "جارٍ الفصل…" : "Disconnecting…") : ar ? "فصل الربط" : "Disconnect"}
+            <Button
+              type="button"
+              variant="destructive"
+              className="h-11 gap-2 px-4"
+              onClick={() => void disconnectTelegram()}
+              disabled={busy}
+            >
+              <Unlink className="size-4 shrink-0" aria-hidden="true" />
+              <span>{busy ? (ar ? "جارٍ الفصل…" : "Disconnecting…") : ar ? "فصل الربط" : "Disconnect"}</span>
             </Button>
           </div>
         </div>
       ) : (
         <div className="space-y-4">
-          <p className="text-sm text-ink-2">
+          <p className="text-sm leading-relaxed text-ink-2">
             {ar
               ? "اربط محادثة تيليجرام الخاصة بك بحساب مصروف. الكود يعمل مرة واحدة وينتهي خلال عشر دقائق."
               : "Link your private Telegram chat to this Masroof account. The code is single-use and expires in ten minutes."}
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" className="min-h-11" onClick={() => void connectTelegram()} disabled={busy}>
-              {busy
-                ? ar
-                  ? "جارٍ التحضير…"
-                  : "Preparing…"
-                : linkUrl
+            <Button
+              type="button"
+              className="h-11 gap-2 px-4"
+              onClick={() => void connectTelegram()}
+              disabled={busy}
+            >
+              <TelegramLogo className="size-4 shrink-0" aria-hidden="true" />
+              <span>
+                {busy
                   ? ar
-                    ? "إنشاء رابط جديد"
-                    : "New link"
-                  : ar
-                    ? "ربط تيليجرام"
-                    : "Connect Telegram"}
+                    ? "جارٍ التحضير…"
+                    : "Preparing…"
+                  : linkUrl
+                    ? ar
+                      ? "إنشاء رابط جديد"
+                      : "New link"
+                    : ar
+                      ? "ربط تيليجرام"
+                      : "Connect Telegram"}
+              </span>
             </Button>
 
             {linkUrl && (
-              <Button type="button" variant="outline" className="min-h-11 gap-1.5" onClick={() => void loadStatus(true)} disabled={checking}>
-                <RefreshCw className={`size-4 ${checking ? "animate-spin" : ""}`} aria-hidden="true" />
-                {ar ? "تحديث الحالة" : "Check status"}
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 gap-2 border-dashed px-4"
+                onClick={() => void loadStatus(true)}
+                disabled={checking}
+              >
+                <RefreshCw className={cn("size-4 shrink-0", checking && "animate-spin")} aria-hidden="true" />
+                <span>{ar ? "تحديث الحالة" : "Check status"}</span>
               </Button>
             )}
           </div>
 
           {linkUrl && (
-            <div className="space-y-2 rounded-sm border border-dashed border-rule bg-paper-2 p-3.5 text-sm">
+            <div className="space-y-3 rounded-sm border border-dashed border-rule bg-paper-2/70 p-3.5 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <a className="inline-flex min-h-11 items-center gap-1.5 font-bold text-green underline" href={linkUrl} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={linkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(buttonVariants({ variant: "default" }), "h-11 gap-2 px-4")}
+                >
                   <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
-                  {ar
-                    ? `افتح ${botHandle ?? "البوت"} في تيليجرام واضغط Start`
-                    : `Open ${botHandle ?? "bot"} in Telegram & tap Start`}
+                  <span>
+                    {ar
+                      ? `افتح ${botHandle ?? "البوت"} في تيليجرام واضغط Start`
+                      : `Open ${botHandle ?? "bot"} in Telegram & tap Start`}
+                  </span>
                 </a>
-                <Button type="button" variant="ghost" size="sm" className="min-h-11 gap-1.5" onClick={() => void copyLink()}>
-                  {copied ? <Check className="size-4 text-green" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
-                  {copied ? (ar ? "تم النسخ" : "Copied") : ar ? "نسخ الرابط" : "Copy link"}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 gap-2 border-dashed px-3.5"
+                  onClick={() => void copyLink()}
+                >
+                  {copied ? (
+                    <Check className="size-4 shrink-0 text-green" aria-hidden="true" />
+                  ) : (
+                    <Copy className="size-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{copied ? (ar ? "تم النسخ" : "Copied") : ar ? "نسخ الرابط" : "Copy link"}</span>
                 </Button>
               </div>
               <p className="text-xs text-ink-2">
-                {ar ? "بعد الضغط على Start في تيليجرام هتتحدّث الحالة هنا تلقائيًا." : "Status updates automatically once you tap Start in Telegram."}
+                {ar
+                  ? "بعد الضغط على Start في تيليجرام هتتحدّث الحالة هنا تلقائيًا."
+                  : "Status updates automatically once you tap Start in Telegram."}
               </p>
             </div>
           )}
@@ -246,7 +289,7 @@ export function ConnectTelegram({ lang }: { lang: "ar" | "en" }) {
       )}
 
       {error && (
-        <p role="alert" className="text-sm text-stamp">
+        <p role="alert" className="text-sm font-medium text-stamp">
           {error}
         </p>
       )}
