@@ -1,5 +1,4 @@
 import { CalendarIcon } from "lucide-react";
-import { ProgressRing } from "@/components/ProgressRing";
 import { formatMoney } from "@masroof/domain/money";
 import { catName } from "@/lib/category-options";
 import { monthsToTarget, progressPct } from "@/lib/goals";
@@ -45,65 +44,83 @@ export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lan
   const eta = goal.deadline === null ? monthsToTarget(goal.target, goal.saved, goal.monthlyContribution) : null;
 
   return (
-    <article className="sheet ruled pad-margin space-y-4 py-5 pe-5">
+    <article className="space-y-5">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="font-display text-2xl font-bold">{goal.name}</h3>
+        <h3 dir="auto" className="font-display text-2xl font-bold">{goal.name}</h3>
         <p className="flex items-center gap-1.5 text-sm text-ink-2">
           <CalendarIcon className="size-4" aria-hidden />
           {goal.deadline ? <span className="num">{fill(t.goalBy, { date: longDate(goal.deadline, lang) })}</span> : t.goalNoDeadline}
         </p>
       </header>
 
-      <div className="flex items-center gap-4">
-        <ProgressRing pct={pct} label={fill(t.goalRingLabel, { pct: localDigits(pct, lang) })} />
-        <p className="num text-sm text-ink-2">
-          {fill(t.goalSavedOf, { saved: money(goal.saved), target: money(goal.target) })}
-        </p>
-      </div>
-
-      {reached && <p className="font-hand text-2xl text-green">{t.goalReached}</p>}
+      <SavingsTube pct={pct} label={fill(t.goalRingLabel, { pct: localDigits(pct, lang) })} reached={reached} reachedText={t.goalReached} />
+      <p className="num flex flex-wrap items-baseline gap-x-2 text-ink-2">
+        <span className="font-hand text-2xl text-green">{money(goal.saved)}</span>
+        <span>{fill(t.goalSavedOf, { saved: "", target: money(goal.target) }).trim()}</span>
+      </p>
 
       {plan && !reached && (
-        <div className="space-y-3 border-t border-rule pt-4">
-          <div className="flex items-baseline justify-between gap-4">
+        <div className="grid gap-4 sm:grid-cols-[auto_1fr] sm:items-start sm:gap-8">
+          <div className="grid gap-0.5">
             <span className="text-sm text-ink-2">{t.goalRequired}</span>
             <span className="num font-display text-3xl font-bold">{money(plan.required)}</span>
           </div>
-          {verdict && verdict.text && (
-            <p
-              className={cn(
-                "border-s-[3px] px-3 py-1.5 text-sm",
-                verdict.tone === "ok" && "border-green text-green",
-                verdict.tone === "no" && "border-amber bg-note text-note-ink",
-                verdict.tone === "unknown" && "border-rule text-ink-2",
-              )}
-            >
-              {verdict.text}
-            </p>
-          )}
-          {options.length > 0 && (
-            <div className="space-y-2">
-              <h4 className="text-sm font-semibold">{t.goalOptions}</h4>
-              <ul className="space-y-1.5 text-sm">
-                {options.map((o) => (
-                  <li key={o} className="flex gap-2">
-                    <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-amber" />
-                    <span className="num">{o}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <div className="space-y-3">
+            {verdict && verdict.text && (
+              <p
+                className={cn(
+                  "font-hand text-xl leading-snug",
+                  verdict.tone === "ok" && "text-green",
+                  verdict.tone === "no" && "w-fit -rotate-[0.6deg] bg-note px-3 py-1.5 text-note-ink shadow-[var(--shadow-1)]",
+                  verdict.tone === "unknown" && "text-ink-2",
+                )}
+              >
+                {verdict.text}
+              </p>
+            )}
+            {options.length > 0 && (
+              <div className="space-y-1.5">
+                <h4 className="kicker text-base">{t.goalOptions}</h4>
+                <ul className="space-y-1 text-sm">
+                  {options.map((o) => (
+                    <li key={o} className="flex gap-2">
+                      <span aria-hidden className="mt-[0.7em] h-0.5 w-2.5 shrink-0 rounded-full bg-ink-2" />
+                      <span className="num">{o}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {!plan && !reached && (
-        <p className="num border-t border-rule pt-4 text-sm text-ink-2">
+        <p className="num font-hand text-xl text-ink-2">
           {eta !== null
             ? fill(t.goalNoDeadlineEta, { amount: money(goal.monthlyContribution), n: localDigits(eta, lang) })
             : t.goalNoDeadlineNoEta}
         </p>
       )}
     </article>
+  );
+}
+
+/**
+ * The goal as a savings tube drawn in the margin of a notebook: a pen outline, hatched in green up to
+ * what is saved, with pencil ticks at each quarter. It fills from the inline-start edge, the way the
+ * page reads. An image with a text label; the amounts under it carry the exact values.
+ */
+function SavingsTube({ pct, label, reached, reachedText }: { pct: number; label: string; reached: boolean; reachedText: string }) {
+  return (
+    <div className="group solid-on-hover relative pb-3">
+      <div role="img" aria-label={label} className="drawn relative h-7 rounded-full border-2 border-ink/80 p-[3px] transition-[border-color,filter] duration-200 group-hover:border-ink">
+        <div className="goal-fill hatch h-full rounded-full text-green transition-[background-color] duration-200 group-hover:bg-green group-hover:[background-image:none]" style={{ inlineSize: `${Math.max(pct, 2)}%` }} />
+        {[25, 50, 75].map((q) => (
+          <span key={q} aria-hidden className="absolute -bottom-3 h-2 w-px bg-pencil" style={{ insetInlineStart: `${q}%` }} />
+        ))}
+      </div>
+      {reached && <span className="stamp absolute -top-9 end-2 rotate-[-6deg] bg-paper text-base">{reachedText}</span>}
+    </div>
   );
 }

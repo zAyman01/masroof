@@ -53,3 +53,22 @@ export function categoryBars(totals: CategoryTotal[], lang: Lang, max = 6): Cate
   const rest = sorted.slice(max).reduce((s, b) => s + b.total, 0);
   return [...sorted.slice(0, max), { key: "other", label: "", total: rest, other: true }];
 }
+
+export type DayBar = { day: number; spend: Piasters; over: boolean };
+
+/**
+ * Variable spending on each day so far (the series is cumulative, so each day is its difference from
+ * the day before), flagged where it went past `budget`, the even daily share of what the cycle leaves
+ * after fixed costs and the goal.
+ */
+export function dailySpend(daily: DailySeries, budget: Piasters): DayBar[] {
+  return daily.points.map((p, i) => {
+    const spend = Math.max(0, p.spendVariable - (i > 0 ? daily.points[i - 1].spendVariable : 0));
+    return { day: p.day, spend, over: budget > 0 && spend > budget };
+  });
+}
+
+/** The even daily share of the cycle's money after fixed costs and the goal; 0 when nothing is left. */
+export function dailyBudget(income: Piasters, fixed: Piasters, goal: Piasters, lengthDays: number): Piasters {
+  return lengthDays > 0 ? Math.max(0, Math.floor((income - fixed - goal) / lengthDays)) : 0;
+}

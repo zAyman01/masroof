@@ -64,7 +64,8 @@ async function consume(db: Db, key: string, expiresAtSec: number): Promise<numbe
     return await db.bumpCounter(key, expiresAtSec);
   } catch (e) {
     // A counter-store failure must never take the product offline.
-    console.error("rate limit counter failed", e instanceof Error ? e.name : typeof e);
+    const code = typeof (e as { code?: unknown })?.code === "string" ? ` (${(e as { code: string }).code})` : "";
+    console.error(`rate limit counter failed ${e instanceof Error ? e.name : typeof e}${code}`);
     return 0;
   }
 }
@@ -84,19 +85,25 @@ export async function enforceRateLimit(
   const nowSec = Math.floor(now.getTime() / 1000);
 
   const minuteKey = keyFor(subject, policyName, "minute", now);
-  const minuteCount = await consume(db, minuteKey, nowSec + 120);
-  if (minuteCount > policy.minute) {
-    const retryAfterSec = Math.max(1, 60 - (nowSec % 60));
-    return { allowed: false, retryAfterSec, scope: "minute", policy: policyName };
+  if (policy.day === undefined) {
+    const minuteCount = await consume(db, minuteKey, nowSec + 120);
+    if (minuteCount > policy.minute) {
+      return { allowed: false, retryAfterSec: Math.max(1, 60 - (nowSec % 60)), scope: "minute", policy: policyName };
+    }
+    return { allowed: true };
   }
 
-  if (policy.day !== undefined) {
-    const untilMidnight = secondsUntilCairoMidnight(now);
-    const dayKey = keyFor(subject, policyName, "day", now);
-    const dayCount = await consume(db, dayKey, nowSec + untilMidnight + 60);
-    if (dayCount > policy.day) {
-      return { allowed: false, retryAfterSec: untilMidnight, scope: "day", policy: policyName };
-    }
+  const untilMidnight = secondsUntilCairoMidnight(now);
+  const dayKey = keyFor(subject, policyName, "day", now);
+  const [minuteCount, dayCount] = await Promise.all([
+    consume(db, minuteKey, nowSec + 120),
+    consume(db, dayKey, nowSec + untilMidnight + 60),
+  ]);
+  if (minuteCount > policy.minute) {
+    return { allowed: false, retryAfterSec: Math.max(1, 60 - (nowSec % 60)), scope: "minute", policy: policyName };
+  }
+  if (dayCount > policy.day) {
+    return { allowed: false, retryAfterSec: untilMidnight, scope: "day", policy: policyName };
   }
 
   return { allowed: true };

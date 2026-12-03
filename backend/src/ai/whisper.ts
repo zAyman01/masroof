@@ -1,11 +1,27 @@
 const DEFAULT_WHISPER_BASE_URL = "https://api.groq.com/openai/v1";
-const DEFAULT_WHISPER_MODEL = "whisper-large-v3-turbo";
+const DEFAULT_WHISPER_MODEL = "whisper-large-v3";
 
 export class MissingWhisperKeyError extends Error {
   constructor() {
     super("WHISPER_API_KEY not set");
     this.name = "MissingWhisperKeyError";
   }
+}
+
+export class InaudibleAudioError extends Error {
+  constructor(message = "Inaudible or empty speech") {
+    super(message);
+    this.name = "InaudibleAudioError";
+  }
+}
+
+const HALLUCINATION_RE =
+  /^(?:شكر[اًا]\s*للمشاهد[ةه]|اشترك\s*في\s*القنا[ةه]|لا\s*تنس[ىي]\s*الاشتراك|ترجم[ةه]\s*.*|thanks\s+for\s+watching[.!]?|thank\s+you\s+for\s+watching[.!]?|subtitles\s+by.*|amara\.org.*|[.\s،,!?؟\-…]+)$/i;
+
+export function whisperPromptFor(locale: "ar" | "en"): string {
+  return locale === "ar"
+    ? "مصروف، جنيه، دفعت، صرفت، اشتريت، ضيف، أضف، هدف، أهداف، لابتوب، موبايل، ميزانية، مرتب، فاتورة، كهرباء، إيجار، سوبرماركت، بنزين، أوبر، أكل، دواء، اشتراك، بداية الشهر الجاي، الأسبوع، ألف، حد صرف."
+    : "Masroof, EGP, pounds, spent, paid, bought, add, goal, laptop, phone, budget, salary, bill, electricity, rent, supermarket, fuel, Uber, food, medicine, subscription, next month, limit.";
 }
 
 export type WhisperTranscriptionInput = {
@@ -53,6 +69,8 @@ export async function transcribeWithWhisper(
   const bytes = Uint8Array.from(input.data);
   form.append("file", new Blob([bytes], { type: input.mimeType }), fileName);
   form.append("model", model);
+  form.append("temperature", "0");
+  form.append("response_format", "verbose_json");
   if (input.language) form.append("language", input.language);
   if (input.prompt) form.append("prompt", input.prompt);
 
@@ -67,9 +85,21 @@ export async function transcribeWithWhisper(
     throw new Error(`Whisper transcription failed (${res.status}): ${detail}`);
   }
 
-  const body = (await res.json()) as { text?: unknown };
+  const body = (await res.json()) as {
+    text?: unknown;
+    segments?: Array<{ no_speech_prob?: unknown }>;
+  };
   const text = typeof body.text === "string" ? body.text.trim() : "";
-  if (!text) throw new Error("Whisper transcription returned empty text");
+  if (!text || HALLUCINATION_RE.test(text)) {
+    throw new InaudibleAudioError();
+  }
+  const segs = Array.isArray(body.segments) ? body.segments : [];
+  if (
+    segs.length > 0 &&
+    segs.every((s) => typeof s?.no_speech_prob === "number" && s.no_speech_prob > 0.85)
+  ) {
+    throw new InaudibleAudioError();
+  }
   return { text, model };
 }
 

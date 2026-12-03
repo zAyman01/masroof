@@ -17,6 +17,7 @@ import type {
   RecentTxnRow,
   TableName,
   Target,
+  TxnPatch,
   User,
 } from "./types";
 
@@ -198,6 +199,18 @@ export class MemoryDb implements Db {
     if (row) row.deletedAt = nowSec();
   }
 
+  async updateTxn(userId: number, id: number, patch: TxnPatch): Promise<boolean> {
+    const row = this.data.transactions.find((t) => t.id === id && t.userId === userId && t.deletedAt === null);
+    if (!row) return false;
+    if (patch.date !== undefined) row.date = patch.date;
+    if (patch.amount !== undefined) row.amount = patch.amount;
+    if (patch.type !== undefined) row.type = patch.type;
+    if (patch.categoryId !== undefined) row.categoryId = patch.categoryId;
+    if (patch.merchantNorm !== undefined) row.merchantNorm = patch.merchantNorm;
+    if (patch.note !== undefined) row.note = patch.note;
+    return true;
+  }
+
   async restoreTxn(userId: number, id: number): Promise<void> {
     const row = this.data.transactions.find((t) => t.id === id && t.userId === userId);
     if (row) row.deletedAt = null;
@@ -296,6 +309,12 @@ export class MemoryDb implements Db {
     return item.id;
   }
 
+  async deleteFixedItem(userId: number, id: number): Promise<boolean> {
+    const before = this.data.fixedItems.length;
+    this.data.fixedItems = this.data.fixedItems.filter((f) => !(f.id === id && f.userId === userId));
+    return this.data.fixedItems.length < before;
+  }
+
   async listGoals(userId: number): Promise<Goal[]> {
     return clone(this.data.goals.filter((g) => g.userId === userId).sort((a, b) => a.id - b.id)).map(
       ({ userId: _userId, ...g }) => g,
@@ -312,6 +331,12 @@ export class MemoryDb implements Db {
     if (!row) throw new Error(`Goal not found: ${goal.id}`);
     Object.assign(row, clone(goal));
     return goal.id;
+  }
+
+  async deleteGoal(userId: number, id: number): Promise<boolean> {
+    const before = this.data.goals.length;
+    this.data.goals = this.data.goals.filter((g) => !(g.id === id && g.userId === userId));
+    return this.data.goals.length < before;
   }
 
   async getMerchantMemory(userId: number, merchantNorm: string): Promise<number | null> {
@@ -386,6 +411,12 @@ export class MemoryDb implements Db {
     return clone(this.data.targets.filter((t) => t.userId === userId).sort((a, b) => a.id - b.id)).map(
       ({ userId: _userId, ...t }) => t,
     );
+  }
+
+  async deleteTarget(userId: number, id: number): Promise<boolean> {
+    const before = this.data.targets.length;
+    this.data.targets = this.data.targets.filter((t) => !(t.id === id && t.userId === userId));
+    return this.data.targets.length < before;
   }
 
   async countRows(table: TableName): Promise<number> {

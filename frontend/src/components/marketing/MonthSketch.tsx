@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { MarketingCopy } from "@/lib/marketing-copy";
+import { Words } from "./Words";
 
 /*
  * Drawn in a 600×340 box, time running left to right; the SVG mirrors in RTL and the labels are
@@ -35,7 +36,7 @@ export function MonthSketch({ c }: { c: MarketingCopy }) {
       <div className="wrap grid items-center gap-12 lg:grid-cols-[.8fr_1.2fr] lg:gap-16">
         <div className="grid gap-6">
           <h2 id="sketch-title" className="headline">
-            {c.sketchTitle}
+            <Words text={c.sketchTitle} />
           </h2>
           <p className="prose-serif">{c.sketchBody}</p>
           <ul className="grid gap-2.5 text-sm">
@@ -49,7 +50,8 @@ export function MonthSketch({ c }: { c: MarketingCopy }) {
             ))}
           </ul>
         </div>
-        <figure className="rounded-2xl border border-rule bg-paper p-3 shadow-[var(--shadow-2)] sm:p-5" aria-label={`${c.sketchTitle} ${c.exampleLabel}`}>
+        <figure className="solid-on-hover relative rotate-[0.6deg] rounded-[3px] paper-stock p-3 shadow-[var(--shadow-2)] sm:p-5" aria-label={`${c.sketchTitle} ${c.exampleLabel}`}>
+          <span aria-hidden className="tape -top-3 start-10 -rotate-3" />
           <div className="draw-on-scroll graph-paper relative aspect-[600/340] w-full rounded-lg">
             <svg viewBox="0 0 600 340" className="ballpoint absolute inset-0 size-full overflow-visible rtl:-scale-x-100" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <defs>

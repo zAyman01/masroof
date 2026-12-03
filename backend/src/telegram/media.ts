@@ -1,5 +1,5 @@
 import { CONFIG } from "@masroof/domain/config";
-import { MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured } from "../ai/whisper";
+import { MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured, whisperPromptFor } from "../ai/whisper";
 import { insertEvidence } from "../db/repo";
 import { normalizeEvidenceImage, evidenceStorage, UnsupportedImageError } from "../storage";
 import { enforceRateLimit } from "../rate-limit";
@@ -62,7 +62,9 @@ export async function transcribeTelegramAudio(audio: ExtractedAudio, deps: Teleg
   const bytes = await deps.telegram.downloadFile(file.filePath);
   if (bytes.length === 0 || bytes.length > CONFIG.capture.maxAudioBytes) throw new Error("audio too large");
 
-  return (await transcribeWithWhisper({ data: bytes, mimeType: audio.mimeType, fileName: audio.fileName })).text;
+  const profile = await deps.db.getUser(userId);
+  const lang = profile?.language === "en" ? "en" : "ar";
+  return (await transcribeWithWhisper({ data: bytes, mimeType: audio.mimeType, fileName: audio.fileName, prompt: whisperPromptFor(lang) })).text;
 }
 
 export async function storeTelegramReceipt(image: ExtractedImage, deps: TelegramDeps, userId: number): Promise<number> {

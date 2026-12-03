@@ -27,8 +27,11 @@ export function SaveCard({
   categories,
   today,
   evidenceIds = [],
+  initialSavedIds,
+  initialUndone = false,
   registerConfirm,
   onSaved: onSavedExternal,
+  onUndone: onUndoneExternal,
 }: {
   t: Dict;
   lang: Lang;
@@ -37,13 +40,18 @@ export function SaveCard({
   categories: CategoryOption[];
   today: string;
   evidenceIds?: number[];
+  initialSavedIds?: number[];
+  initialUndone?: boolean;
   registerConfirm?: (confirm: (() => void) | null) => void;
-  onSaved?: () => void;
+  onSaved?: (ids: number[]) => void;
+  onUndone?: (ids: number[]) => void;
 }) {
   const router = useRouter();
-  const [state, setState] = useState<SaveCardState>("open");
+  const [state, setState] = useState<SaveCardState>(() =>
+    initialUndone ? "undone" : initialSavedIds?.length ? "saved" : "open",
+  );
   const [dismissed, setDismissed] = useState(false);
-  const [saved, setSaved] = useState<number[]>([]);
+  const [saved, setSaved] = useState<number[]>(() => initialSavedIds ?? []);
   const undoing = useRef(false);
   const confirmRef = useRef<(() => void) | null>(null);
 
@@ -56,7 +64,7 @@ export function SaveCard({
   function onSaved(ids: number[]) {
     setSaved(ids);
     setState((s) => nextSaveState(nextSaveState(s, "tap"), "ok"));
-    onSavedExternal?.();
+    onSavedExternal?.(ids);
   }
 
   async function undo() {
@@ -67,6 +75,7 @@ export function SaveCard({
       const results = await Promise.all(saved.map((id) => apiFetch(`/api/entries/${id}`, { method: "DELETE" })));
       if (results.some((r) => !r.ok)) throw new Error("delete");
       setState((s) => nextSaveState(s, "undoOk"));
+      onUndoneExternal?.(saved);
       router.refresh();
     } catch {
       toast.error(t.deleteFailed);
@@ -97,7 +106,7 @@ export function SaveCard({
       </div>
     );
   return (
-    <div className="torn grain max-w-xl bg-paper px-4 pt-4 pb-7 shadow-[var(--shadow-2)] sm:px-5">
+    <div className="torn paper-stock max-w-xl px-4 pt-4 pb-7 shadow-[var(--shadow-2)] sm:px-5">
       <ConfirmCard
         t={t}
         lang={lang}

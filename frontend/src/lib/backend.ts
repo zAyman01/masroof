@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -14,12 +15,12 @@ export class BackendError extends Error {
 
 export type GetToken = () => Promise<string | null>;
 
-/** The signed-in user's Supabase access token, or null. The backend verifies it. */
-export async function defaultGetToken(): Promise<string | null> {
+/** The signed-in user's Supabase access token, or null. Cached per SSR request so multiple layouts/pages share it. */
+export const defaultGetToken = cache(async (): Promise<string | null> => {
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? null;
-}
+});
 
 /**
  * Server-side call to the backend with the session's Bearer token.

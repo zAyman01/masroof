@@ -10,6 +10,7 @@ import { Stamp } from "@/components/motion/Stamp";
 import { localDigits, type Lang } from "@/lib/i18n";
 import type { MarketingCopy } from "@/lib/marketing-copy";
 import { cn } from "@/lib/utils";
+import { Words } from "./Words";
 
 type Phase = "typing" | "printed" | "saved";
 const CIRCLE = "M27 4 C42 3 51 15 50 28 C49 42 38 51 26 50 C13 49 4 39 5 26 C6 14 15 6 30 6";
@@ -77,8 +78,8 @@ export function Voice({ c, lang }: { c: MarketingCopy; lang: Lang }) {
       <div ref={ref} className="wrap grid gap-12">
         <div className="grid items-end gap-6 lg:grid-cols-[1fr_auto]">
           <p aria-hidden className="voice-phrase min-h-[1.3em] font-display text-[clamp(2.5rem,7vw,6.5rem)] leading-[1.3] font-black text-blue">
-            «{c.receiptSaid.slice(0, chars)}
-            <span className={cn("mx-1 inline-block h-[0.8em] w-[0.07em] bg-current align-middle", phase !== "typing" && "opacity-0")} />»
+            {c.receiptSaid.slice(0, chars)}
+            <span className={cn("mx-1 inline-block h-[0.8em] w-[0.07em] bg-current align-middle", phase !== "typing" && "opacity-0")} />
           </p>
           <button
             type="button"
@@ -96,13 +97,13 @@ export function Voice({ c, lang }: { c: MarketingCopy; lang: Lang }) {
         <div className="grid items-start gap-12 lg:grid-cols-[1fr_380px] lg:gap-20">
           <div className="grid gap-6">
             <h2 id="voice-title" className="headline">
-              {c.voiceTitle}
+              <Words text={c.voiceTitle} />
             </h2>
             <p className="prose-serif">{c.voiceBody}</p>
             <p className="flex flex-wrap gap-2.5">
               {others.map((p) => (
                 <span key={p} className="rounded-full border border-dashed border-ink-2/50 px-3.5 py-1.5 font-serif text-lg text-blue">
-                  «{p}»
+                  {p}
                 </span>
               ))}
             </p>
@@ -124,7 +125,7 @@ export function Voice({ c, lang }: { c: MarketingCopy; lang: Lang }) {
             </ol>
           </div>
 
-          <div role="figure" aria-label={c.exampleLabel} className="relative w-full rounded-2xl border border-rule bg-paper p-6 shadow-[var(--shadow-2)]">
+          <div role="figure" aria-label={c.exampleLabel} className="solid-on-hover relative w-full rounded-2xl border border-rule bg-paper p-6 shadow-[var(--shadow-2)]">
             {/* What you said lands on the card: a ballpoint arrow from the spoken line, drawn as it scrolls in. */}
             <svg aria-hidden viewBox="0 0 80 56" className="draw-on-scroll ballpoint pointer-events-none absolute bottom-[calc(100%-0.5rem)] -start-10 hidden h-16 w-24 overflow-visible text-blue lg:block rtl:-scale-x-100" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
               <path className="d" pathLength={1} d="M4 3 C6 28 26 42 60 47" style={{ "--from": "entry 40%", "--to": "cover 30%" } as CSSProperties} />

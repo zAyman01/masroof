@@ -28,7 +28,7 @@ export function CategoryBarsChart({ totals, t, lang }: { totals: CategoryTotal[]
     >
       <ul className="grid gap-3">
         {bars.map((b, i) => (
-          <li key={b.key} title={`${b.label}: ${money(b.total)}`} className="-mx-2 grid grid-cols-[minmax(5.5rem,8rem)_1fr] items-center gap-3 rounded-md px-2 py-1 text-sm transition-colors hover:bg-paper-2">
+          <li key={b.key} title={`${b.label}: ${money(b.total)}`} className="group solid-on-hover -mx-2 grid grid-cols-[minmax(5.5rem,8rem)_1fr] items-center gap-3 rounded-md px-2 py-1 text-sm transition-colors hover:bg-paper-2">
             <span className="truncate font-semibold" title={b.label}>
               {b.label}
             </span>
@@ -36,8 +36,8 @@ export function CategoryBarsChart({ totals, t, lang }: { totals: CategoryTotal[]
               <span
                 aria-hidden
                 className={cn(
-                  "bar-grow ballpoint h-4 shrink-0 rounded-[3px] border-[1.5px]",
-                  b.other ? "hatch border-pencil text-pencil" : i === 0 ? "border-chart-1 bg-chart-1" : "hatch border-chart-1 text-chart-1",
+                  "bar-grow ballpoint h-4 shrink-0 rounded-[3px] border-[1.5px] transition-[background-color,filter] duration-200 group-hover:[background-image:none]",
+                  b.other ? "hatch border-pencil text-pencil group-hover:bg-pencil" : i === 0 ? "border-chart-1 bg-chart-1" : "hatch border-chart-1 text-chart-1 group-hover:bg-chart-1",
                 )}
                 style={{ width: `max(4px, calc((100% - 4.5rem) * ${b.total / max}))`, "--i": i } as CSSProperties}
               />

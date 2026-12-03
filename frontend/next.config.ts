@@ -7,10 +7,27 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(self), geolocation=(), microphone=(self)" },
 ];
 
+const immutableHeaders = [
+  { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+];
+
 const nextConfig: NextConfig = {
   transpilePackages: ["@masroof/domain"],
+  images: {
+    formats: ["image/avif", "image/webp"],
+  },
+  experimental: {
+    optimizePackageImports: ["lucide-react", "recharts", "motion"],
+    proxyTimeout: 120_000,
+  },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/cursors/:path*", headers: immutableHeaders },
+      { source: "/textures/:path*", headers: immutableHeaders },
+      { source: "/icons/:path*", headers: immutableHeaders },
+      { source: "/fonts/:path*", headers: immutableHeaders },
+    ];
   },
   turbopack: {
     rules: {

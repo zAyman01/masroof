@@ -62,6 +62,7 @@ export default async function LedgerMonthPage({
         searchPlaceholder={fill(t.ledgerSearchMonth, { month: fullTitle })}
         showFilters
         total
+        userId={profile.id}
       />
     </div>
   );

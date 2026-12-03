@@ -1,3 +1,5 @@
+import { BOT_COMMANDS, TelegramApi } from "../src/telegram/api";
+
 const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
 const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL?.trim();
 const secretToken = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
@@ -18,10 +20,14 @@ const registration = await fetch(`${apiBase}/setWebhook`, {
     drop_pending_updates: true,
   }),
 });
-const registrationBody = (await registration.json()) as { ok?: boolean };
-if (!registration.ok || registrationBody.ok === false) throw new Error("Telegram rejected webhook registration");
+const registrationBody = (await registration.json()) as { ok?: boolean; description?: string };
+if (!registration.ok || registrationBody.ok === false) {
+  throw new Error(`Telegram rejected webhook registration${registrationBody.description ? `: ${registrationBody.description}` : ""}`);
+}
 
-const info = await fetch(`${apiBase}/getWebhookInfo`);
-const infoBody = (await info.json()) as { ok?: boolean; result?: { pending_update_count?: number } };
-if (!info.ok || infoBody.ok === false) throw new Error("Telegram webhook registration could not be verified");
-console.log(`Telegram webhook registered; pending updates: ${infoBody.result?.pending_update_count ?? 0}`);
+const telegram = new TelegramApi(botToken);
+await telegram.setMyCommands(BOT_COMMANDS);
+const info = await telegram.getWebhookInfo();
+console.log(
+  `Telegram webhook registered: ${info.url}; pending updates: ${info.pending_update_count}${info.last_error_message ? `; last error: ${info.last_error_message}` : ""}`,
+);

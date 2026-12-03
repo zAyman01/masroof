@@ -1,13 +1,14 @@
 import type { MarketingCopy } from "@/lib/marketing-copy";
+import { Words } from "./Words";
 
 /** Common questions, plain and short; each opens to its answer and its pen-drawn plus, just before the question, turns into a cross. */
 export function Questions({ c }: { c: MarketingCopy }) {
   const qa = c.faq.split(";").map((p) => p.split("|"));
   return (
-    <section id="faq" aria-labelledby="faq-title" className="screen page-ruled scroll-mt-16 border-t border-rule">
+    <section id="faq" aria-labelledby="faq-title" className="screen scroll-mt-16 border-t border-rule">
       <div className="wrap grid gap-12 lg:grid-cols-[.7fr_1.3fr] lg:gap-20">
         <h2 id="faq-title" className="headline lg:sticky lg:top-28 lg:self-start">
-          {c.faqTitle}
+          <Words text={c.faqTitle} />
         </h2>
         <div className="border-t border-ink">
           {qa.map(([q, a]) => (

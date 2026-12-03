@@ -2,13 +2,19 @@ import type { TargetKind } from "@/services/coach";
 import type { Finding } from "@masroof/domain/finding";
 import { formatMoney } from "@masroof/domain/money";
 import type { Piasters } from "@masroof/domain/types";
+import { isolate, textDir } from "./bidi";
 import { localDigits, type Dict, type Lang } from "./i18n";
 
 const DAYS_PER_WEEK = 7;
 
-/** Replaces `{name}` slots; unknown slots stay as they are. */
+/**
+ * Replaces `{name}` slots; unknown slots stay as they are. A value written in the other direction
+ * from the template (an English merchant in an Arabic sentence) is bidi-isolated so it reads in order.
+ */
 export function fill(template: string, vars: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (all, name: string) => (Object.hasOwn(vars, name) ? vars[name] : all));
+  // The slot names are Latin; the sentence's own letters decide its direction.
+  const dir = textDir(template.replace(/\{\w+\}/g, ""), "ltr");
+  return template.replace(/\{(\w+)\}/g, (all, name: string) => (Object.hasOwn(vars, name) ? isolate(vars[name], dir) : all));
 }
 
 /** The series key of a finding key `${type}:${seriesKey}:${cycleStart}` (a category key or merchant). */

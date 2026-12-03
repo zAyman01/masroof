@@ -32,11 +32,19 @@ const bodySchema = z.strictObject({
   receiptAttached: z.boolean().optional(),
 });
 
-type Message = z.infer<typeof bodySchema>["history"][number];
+function error(status: number, message: string, code?: string): Response {
+  return Response.json(code ? { error: message, code } : { error: message }, { status });
+}
 
-
-function error(status: number, message: string): Response {
-  return Response.json({ error: message }, { status });
+function classifyAgentError(e: unknown): { status: number; message: string; code: string } {
+  if (e instanceof MissingApiKeyError) return { status: 503, message: "OPENROUTER_API_KEY not set", code: "not_configured" };
+  if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
+    return { status: 504, message: "model timeout", code: "timeout" };
+  }
+  const upstreamStatus = typeof (e as { status?: unknown })?.status === "number" ? (e as { status: number }).status : null;
+  if (upstreamStatus === 429) return { status: 502, message: "model rate limited", code: "upstream_rate_limit" };
+  if (upstreamStatus === 402) return { status: 502, message: "model unavailable", code: "upstream_credits" };
+  return { status: 502, message: "model unavailable", code: "model_unavailable" };
 }
 
 /**
@@ -55,21 +63,23 @@ export async function handleAgent(req: Request, userId: number | null, deps: Age
     return error(400, "invalid JSON");
   }
   const parsed = bodySchema.safeParse(json);
-  if (!parsed.success) return error(400, "invalid agent body");
+  if (!parsed.success) return error(400, "invalid agent body", "invalid_input");
 
   if (userId === null) return error(409, "no profile");
   const db = await deps.getDb();
   const now = deps.now();
 
-  // Counted before the guard and the model call.
-  const ipDecision = await enforceRateLimit(db, `ip:${clientIp(req)}`, "ai_ip", now);
+  // Counted in parallel before the guard and the model call.
+  const [ipDecision, decision] = await Promise.all([
+    enforceRateLimit(db, `ip:${clientIp(req)}`, "ai_ip", now),
+    enforceRateLimit(db, `user:${userId}`, "agent", now),
+  ]);
   if (!ipDecision.allowed) return rateLimitResponse(ipDecision);
-  const decision = await enforceRateLimit(db, `user:${userId}`, "agent", now);
   if (!decision.allowed) return rateLimitResponse(decision);
 
   const incoming = mergeTurns(parsed.data.history);
   const currentMessage = incoming.at(-1);
-  if (!currentMessage) return error(400, "invalid agent body");
+  if (!currentMessage) return error(400, "invalid agent body", "invalid_input");
   const conversationStore = db.telegramStore;
   const nowSec = Math.floor(now.getTime() / 1000);
   await conversationStore.appendConversationMessage(userId, currentMessage.role, "web", currentMessage.text, nowSec);
@@ -92,8 +102,8 @@ export async function handleAgent(req: Request, userId: number | null, deps: Age
     }
     return Response.json(out);
   } catch (e) {
-    if (e instanceof MissingApiKeyError) return error(503, "OPENROUTER_API_KEY not set");
-    console.error("agent failed", e instanceof Error ? e.name : typeof e);
-    return error(502, "model unavailable");
+    const info = classifyAgentError(e);
+    if (info.status !== 503) console.error("agent failed", e instanceof Error ? e.name : typeof e, info.code);
+    return error(info.status, info.message, info.code);
   }
 }

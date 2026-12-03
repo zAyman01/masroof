@@ -3,6 +3,7 @@
 import { LazyMotion, MotionConfig } from "motion/react";
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 import type { Dir } from "@/lib/motion";
+import { SmoothScroll } from "./SmoothScroll";
 
 const DirContext = createContext<Dir>("rtl");
 const ReducedContext = createContext(false);
@@ -43,7 +44,10 @@ export function MotionRoot({ dir, children }: { dir: Dir; children: ReactNode })
     <DirContext.Provider value={dir}>
       <ReducedContext.Provider value={reduced}>
         <LazyMotion features={loadFeatures} strict>
-          <MotionConfig reducedMotion="user">{children}</MotionConfig>
+          <MotionConfig reducedMotion="user">
+            <SmoothScroll />
+            {children}
+          </MotionConfig>
         </LazyMotion>
       </ReducedContext.Provider>
     </DirContext.Provider>

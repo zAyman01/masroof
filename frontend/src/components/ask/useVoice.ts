@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Dict } from "@/lib/i18n";
+import type { Dict, Lang } from "@/lib/i18n";
 
 export const MAX_MS = 60_000;
+const MIN_MS = 400;
 const MAX_BYTES = 5 * 1024 * 1024;
 
 /** Minimal Web Speech API surface (not in TypeScript's DOM lib). */
@@ -43,7 +44,7 @@ export type VoiceState = "idle" | "starting" | "recording" | "listening";
  * Web Speech API and hands text to `onTranscript`. The live `stream` drives the waveform. Leaving
  * the page discards an unfinished recording.
  */
-export function useVoice({ t, onAudio, onTranscript }: { t: Dict; onAudio: (a: Blob) => void; onTranscript: (text: string) => void }) {
+export function useVoice({ t, lang, onAudio, onTranscript }: { t: Dict; lang: Lang; onAudio: (a: Blob) => void; onTranscript: (text: string) => void }) {
   const [mode, setMode] = useState<VoiceMode>("checking");
   const [state, setState] = useState<VoiceState>("idle");
   const [elapsed, setElapsed] = useState(0);
@@ -53,6 +54,7 @@ export function useVoice({ t, onAudio, onTranscript }: { t: Dict; onAudio: (a: B
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
+  const startedAtRef = useRef<number>(0);
   const discardRef = useRef(false);
   const startingRef = useRef(false);
   const goneRef = useRef(false);
@@ -118,7 +120,7 @@ export function useVoice({ t, onAudio, onTranscript }: { t: Dict; onAudio: (a: B
       return;
     }
     const r = new Ctor();
-    r.lang = "ar-EG";
+    r.lang = lang === "en" ? "en-US" : "ar-EG";
     r.interimResults = false;
     r.maxAlternatives = 1;
     discardRef.current = false;
@@ -148,7 +150,14 @@ export function useVoice({ t, onAudio, onTranscript }: { t: Dict; onAudio: (a: B
     setState("starting");
     let media: MediaStream;
     try {
-      media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      media = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
     } catch (e) {
       startingRef.current = false;
       if (goneRef.current) return;
@@ -190,12 +199,18 @@ export function useVoice({ t, onAudio, onTranscript }: { t: Dict; onAudio: (a: B
       setElapsed(0);
       if (discardRef.current) return;
       if (tooLarge) return setMessage(t.audioTooLarge);
+      const durationMs = Date.now() - startedAtRef.current;
+      if (durationMs < MIN_MS) {
+        setMessage(t.voiceTooShort);
+        return;
+      }
       const blob = new Blob(chunks, { type: rec.mimeType || mime || "audio/webm" });
       if (blob.size > 0) cb.current.onAudio(blob);
     };
     recorderRef.current = rec;
-    rec.start(1000);
     const startedAt = Date.now();
+    startedAtRef.current = startedAt;
+    rec.start(1000);
     setElapsed(0);
     setState("recording");
     timerRef.current = window.setInterval(() => {

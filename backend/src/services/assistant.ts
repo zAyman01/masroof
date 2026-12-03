@@ -38,16 +38,23 @@ export function mergeTurns(history: HistoryMessage[]): HistoryMessage[] {
 export async function askAssistant(request: AssistantRequest, deps: AssistantDeps): Promise<AssistantResult> {
   const history = mergeTurns(request.history);
   const userText = [...history].reverse().find((message) => message.role === "user")?.text ?? "";
+  // Fetch the user profile alongside the guard check to avoid an extra sequential DB roundtrip.
+  const userPromise = getUser(deps.db, request.userId);
 
   let reason: GuardReason | null = null;
   if (history.some((message) => message.role === "user" && detectInjection(message.text))) reason = "injection";
+  let user = reason !== null ? await userPromise : null;
   if (reason === null) {
-    const verdict = await checkInput(userText, { model: deps.guard ?? null });
+    const [loadedUser, verdict] = await Promise.all([
+      userPromise,
+      checkInput(userText, { model: deps.guard ?? null }),
+    ]);
+    user = loadedUser;
     if (!verdict.allow) reason = verdict.reason;
   }
 
+  const locale = user!.language;
   if (reason !== null) {
-    const locale = (await getUser(deps.db, request.userId)).language;
     return { text: guardRefusal(locale, reason), evidenceIds: [], blocked: true, reason };
   }
 
@@ -55,6 +62,7 @@ export async function askAssistant(request: AssistantRequest, deps: AssistantDep
     {
       db: deps.db,
       userId: request.userId,
+      locale,
       today: todayCairo(deps.now),
       nowMs: deps.now.getTime(),
       receiptAttached: request.receiptAttached,

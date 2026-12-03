@@ -30,6 +30,7 @@ import type {
   RecentTxnRow,
   TableName,
   Target,
+  TxnPatch,
   User,
 } from "./types";
 
@@ -247,6 +248,22 @@ export class PrismaDb implements Db {
     });
   }
 
+  async updateTxn(userId: number, id: number, patch: TxnPatch): Promise<boolean> {
+    const data: Prisma.TransactionUpdateManyMutationInput & { categoryId?: number } = {};
+    if (patch.date !== undefined) data.date = patch.date;
+    if (patch.amount !== undefined) data.amount = patch.amount;
+    if (patch.type !== undefined) data.type = patch.type as TxnType;
+    if (patch.categoryId !== undefined) data.categoryId = patch.categoryId;
+    if (patch.merchantNorm !== undefined) data.merchantNorm = patch.merchantNorm;
+    if (patch.note !== undefined) data.note = patch.note;
+    if (Object.keys(data).length === 0) return false;
+    const result = await this.client.transaction.updateMany({
+      where: { id, userId, deletedAt: null },
+      data,
+    });
+    return result.count > 0;
+  }
+
   async restoreTxn(userId: number, id: number): Promise<void> {
     await this.client.transaction.updateMany({ where: { id, userId }, data: { deletedAt: null } });
   }
@@ -316,12 +333,13 @@ export class PrismaDb implements Db {
   }
 
   async bumpCounter(key: string, expiresAt: number): Promise<number> {
+    const exp = Math.trunc(expiresAt);
     const rows = await this.client.$queryRaw<{ count: number }[]>`
       INSERT INTO "usage_counters" ("key", "count", "expires_at")
-      VALUES (${key}, 1, ${expiresAt})
+      VALUES (${key}, 1, ${exp}::integer)
       ON CONFLICT ("key") DO UPDATE SET
         "count" = "usage_counters"."count" + 1,
-        "expires_at" = GREATEST("usage_counters"."expires_at", ${expiresAt})
+        "expires_at" = GREATEST("usage_counters"."expires_at", ${exp}::integer)
       RETURNING "count"
     `;
     return Number(rows[0]?.count ?? 0);
@@ -346,6 +364,11 @@ export class PrismaDb implements Db {
     });
     if (result.count === 0) throw new Error(`Fixed item not found: ${item.id}`);
     return item.id;
+  }
+
+  async deleteFixedItem(userId: number, id: number): Promise<boolean> {
+    const result = await this.client.fixedItem.deleteMany({ where: { id, userId } });
+    return result.count > 0;
   }
 
   async listGoals(userId: number): Promise<Goal[]> {
@@ -375,6 +398,11 @@ export class PrismaDb implements Db {
     const result = await this.client.goal.updateMany({ where: { id: goal.id, userId }, data });
     if (result.count === 0) throw new Error(`Goal not found: ${goal.id}`);
     return goal.id;
+  }
+
+  async deleteGoal(userId: number, id: number): Promise<boolean> {
+    const result = await this.client.goal.deleteMany({ where: { id, userId } });
+    return result.count > 0;
   }
 
   async getMerchantMemory(userId: number, merchantNorm: string): Promise<number | null> {
@@ -462,6 +490,11 @@ export class PrismaDb implements Db {
       fromCycle: t.fromCycle,
       createdOn: t.createdOn,
     })) as Target[];
+  }
+
+  async deleteTarget(userId: number, id: number): Promise<boolean> {
+    const result = await this.client.target.deleteMany({ where: { id, userId } });
+    return result.count > 0;
   }
 
   async countRows(table: TableName): Promise<number> {

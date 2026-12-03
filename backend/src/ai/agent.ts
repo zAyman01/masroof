@@ -7,18 +7,20 @@ import { renderAnswer, validateAnswer, type Locale, type ToolResults } from "./g
 import { ParseError } from "./parser";
 import type { Draft } from "./postprocess";
 import { buildSystemPrompt } from "./system-prompt";
-import { TOOLS, type ToolContext, type ToolResult } from "./tools";
+import { TOOLS, type AgentAction, type ToolContext, type ToolResult } from "./tools";
 
 export type AgentContext = {
   db: Db;
   userId: number;
   today: string;
   nowMs?: number;
+  /** Profile language when already fetched by the route handler, avoiding a duplicate DB read. */
+  locale?: Locale;
   /** Server-controlled context for the latest turn: is a receipt photo attached? */
   receiptAttached?: boolean;
 };
 export type HistoryMessage = { role: "user" | "model"; text: string };
-export type AgentResult = { text: string; evidenceIds: number[]; drafts?: Draft[] };
+export type AgentResult = { text: string; evidenceIds: number[]; drafts?: Draft[]; actions?: AgentAction[] };
 
 /** Tool calls executed per user turn (SPEC §11). Further requests are answered with an error, not run. */
 export const MAX_TOOL_CALLS = 5;
@@ -31,9 +33,24 @@ const NOT_RUN_ERROR = "Tool calls are not allowed now. This call was not run. An
 
 /** Used when no tool ran and the answer failed grounding twice. Contains no digits. */
 export const NO_ANSWER: Readonly<Record<Locale, string>> = {
-  en: "I couldn't put together a clear answer. Please try asking again.",
-  ar: "مقدرتش أجهز إجابة واضحة. جرب تسأل تاني.",
+  en: "I couldn't catch enough clear details to give an accurate answer. Try rephrasing with the specific item, amount, category, or time period you mean.",
+  ar: "مقدرتش أفهم التفاصيل بشكل كافي عشان أرد بدقة. جرّب توضّح كلامك أكتر — زي اسم البند، المبلغ، التصنيف، أو الفترة اللي تقصدها.",
 };
+
+/** Used when a tool ran and returned an error and the model still failed grounding twice. Contains no digits. */
+function toolErrorFallback(toolName: string, locale: Locale): string {
+  if (toolName === "parse_entries") {
+    return locale === "en"
+      ? "I couldn't find a clear amount or item to log from what you said. Try saying the item and the amount in EGP clearly."
+      : "مقدرتش أطلع مبلغ أو بند واضح من كلامك. جرّب تقول اسم الحاجة والمبلغ بوضوح، زي: دفعت ميتين وخمسين بنزين.";
+  }
+  if (toolName === "propose_goal" || toolName === "goal_plan") {
+    return locale === "en"
+      ? "I couldn't complete the goal details because the name, target amount, or future target date wasn't clear. Tell me the goal name, amount in EGP, and target date."
+      : "مقدرتش أجهّز تفاصيل الهدف عشان الاسم أو المبلغ أو التاريخ المستقبلي ماكانوش واضحين. قولي اسم الهدف والمبلغ بالجنيه وعايزه إمتى.";
+  }
+  return NO_ANSWER[locale];
+}
 
 const DECLARATIONS: ToolDeclaration[] = TOOLS.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
 
@@ -61,7 +78,12 @@ async function execute(name: string, args: unknown, ctx: ToolContext): Promise<T
   try {
     return await tool.run(ctx, args);
   } catch (e) {
-    if (e instanceof ParseError) return { error: "Could not read entries from that text.", evidenceIds: [] };
+    if (e instanceof ParseError) {
+      return {
+        error: "Could not extract any transaction entries (missing a clear amount or item description). Tell the user what was unclear and ask for the missing amount or item.",
+        evidenceIds: [],
+      };
+    }
     // A model or network failure inside parse_entries is the caller's error (HTTP 502), not a tool result.
     if (name === "parse_entries") throw e;
     console.error("agent tool failed", name, e instanceof Error ? e.name : typeof e);
@@ -84,9 +106,10 @@ function check(text: string, results: ToolResults): { ok: true } | { ok: false; 
  */
 export async function runAgent(ctx: AgentContext, history: HistoryMessage[], model?: AgentModel): Promise<AgentResult> {
   const client = model ?? getModel();
-  const locale: Locale = (await getUser(ctx.db, ctx.userId)).language;
+  const locale: Locale = ctx.locale ?? (await getUser(ctx.db, ctx.userId)).language;
   const systemInstruction = buildSystemPrompt(ctx.today, locale);
   let drafts: Draft[] | undefined;
+  let actions: AgentAction[] | undefined;
   const toolCtx: ToolContext = {
     db: ctx.db,
     userId: ctx.userId,
@@ -97,6 +120,9 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
     // The UI gets drafts as parsed; only the model's copy is clipped.
     onDrafts: (d) => {
       drafts = [...(drafts ?? []), ...d];
+    },
+    onAction: (a) => {
+      actions = [...(actions ?? []), a];
     },
   };
   const contents: ChatContent[] = history.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
@@ -118,22 +144,64 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
     return reply;
   };
 
-  /** Answers every function call in `reply` (running it if allowed). Returns the response parts. */
+  /** Answers every function call in `reply` (running allowed calls concurrently in call order). */
   const handleCalls = async (reply: ChatContent, allowRun: boolean): Promise<ChatPart[]> => {
-    const parts: ChatPart[] = [];
-    for (const fc of functionCalls(reply)) {
-      if (calls.length >= MAX_TOOL_CALLS || !allowRun) {
-        parts.push(respond(fc, { error: calls.length >= MAX_TOOL_CALLS ? LIMIT_ERROR : NOT_RUN_ERROR }));
+    const fcs = functionCalls(reply);
+    type RefusedSlot = { kind: "refused"; fc: NonNullable<ChatPart["functionCall"]>; error: string };
+    type RunSlot = {
+      kind: "run";
+      fc: NonNullable<ChatPart["functionCall"]>;
+      id: string;
+      name: string;
+      drafts: Draft[];
+      actions: AgentAction[];
+    };
+    const slots: (RefusedSlot | RunSlot)[] = [];
+    const runnable: RunSlot[] = [];
+    let nextNum = calls.length;
+
+    for (const fc of fcs) {
+      if (nextNum >= MAX_TOOL_CALLS || !allowRun) {
+        slots.push({ kind: "refused", fc, error: nextNum >= MAX_TOOL_CALLS ? LIMIT_ERROR : NOT_RUN_ERROR });
         continue;
       }
-      const id = `t${calls.length + 1}`;
-      const name = fc.name ?? "";
-      const result = await execute(name, fc.args ?? {}, toolCtx);
-      calls.push({ id, name, result });
-      results[id] = result;
-      parts.push(respond(fc, { ref: id, output: result }));
+      const slot: RunSlot = {
+        kind: "run",
+        fc,
+        id: `t${++nextNum}`,
+        name: fc.name ?? "",
+        drafts: [],
+        actions: [],
+      };
+      slots.push(slot);
+      runnable.push(slot);
     }
-    return parts;
+
+    const executed = await Promise.all(
+      runnable.map((slot) =>
+        execute(slot.name, slot.fc.args ?? {}, {
+          ...toolCtx,
+          onDrafts: (d) => slot.drafts.push(...d),
+          onAction: (a) => slot.actions.push(a),
+        }),
+      ),
+    );
+
+    const bySlot = new Map<RunSlot, ToolResult>();
+    runnable.forEach((slot, i) => {
+      const result = executed[i]!;
+      bySlot.set(slot, result);
+      calls.push({ id: slot.id, name: slot.name, result });
+      results[slot.id] = result;
+      if (slot.drafts.length > 0) drafts = [...(drafts ?? []), ...slot.drafts];
+      if (slot.actions.length > 0) actions = [...(actions ?? []), ...slot.actions];
+    });
+
+    return slots.map((slot) =>
+      slot.kind === "refused"
+        ? respond(slot.fc, { error: slot.error })
+        : respond(slot.fc, { ref: slot.id, output: bySlot.get(slot)! }),
+    );
   };
 
   // Tool loop: runs until the model answers in text, or a forced text-only turn.
@@ -183,7 +251,17 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
     rendered = renderAnswer(text, results, locale);
   } else {
     const lastOk = calls.findLast((c) => !isError(c.result));
-    rendered = lastOk ? fallbackAnswer(lastOk.name, lastOk.result, locale) : NO_ANSWER[locale];
+    if (lastOk) {
+      rendered = fallbackAnswer(lastOk.name, lastOk.result, locale);
+    } else {
+      const lastCall = calls.at(-1);
+      rendered = lastCall ? toolErrorFallback(lastCall.name, locale) : NO_ANSWER[locale];
+    }
   }
-  return drafts ? { text: rendered, evidenceIds, drafts } : { text: rendered, evidenceIds };
+  return {
+    text: rendered,
+    evidenceIds,
+    ...(drafts ? { drafts } : {}),
+    ...(actions ? { actions } : {}),
+  };
 }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getDb, migrate, type Db } from "@/db/client";
 import { createUser, listGoals } from "@/db/repo";
 import { generateKarim, loadLedger } from "@/db/seed-data";
-import { handleGetGoals, handlePostGoals, type GoalsDeps } from "./handler";
+import { handleDeleteGoal, handleGetGoals, handlePatchGoal, handlePostGoals, type GoalsDeps } from "./handler";
 
 const TODAY = "2026-11-29";
 let db: Db;
@@ -118,5 +118,58 @@ describe("/api/goals on the Karim seed", () => {
   it("POST rejects invalid JSON with 400", async () => {
     const req = new Request("http://localhost/api/goals", { method: "POST", body: "{" });
     expect((await handlePostGoals(req, userId, deps())).status).toBe(400);
+  });
+
+  it("PATCH /:id updates an owned goal and returns refreshed plan", async () => {
+    const created = await (await handlePostGoals(post(valid), userId, deps())).json();
+    const res = await handlePatchGoal(
+      new Request(`http://localhost/api/goals/${created.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ saved: "5,000", target: "25,000" }),
+      }),
+      String(created.id),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(200);
+    const { goal } = await res.json();
+    expect(goal).toMatchObject({ id: created.id, name: "Laptop", target: 2_500_000, saved: 500_000 });
+  });
+
+  it("PATCH /:id rejects unknown id with 404 and saved > target with 400", async () => {
+    const created = await (await handlePostGoals(post(valid), userId, deps())).json();
+    const r404 = await handlePatchGoal(
+      new Request("http://localhost/api/goals/9999", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ saved: 100 }),
+      }),
+      "9999",
+      userId,
+      deps(),
+    );
+    expect(r404.status).toBe(404);
+
+    const r400 = await handlePatchGoal(
+      new Request(`http://localhost/api/goals/${created.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ saved: 999999 }),
+      }),
+      String(created.id),
+      userId,
+      deps(),
+    );
+    expect(r400.status).toBe(400);
+  });
+
+  it("DELETE /:id deletes an owned goal and returns 404 for unknown/other user", async () => {
+    const created = await (await handlePostGoals(post(valid), userId, deps())).json();
+    const omar = await createUser(db, { name: "Omar", language: "en", salary: 0, payDay: 1 });
+    expect((await handleDeleteGoal(String(created.id), omar, deps())).status).toBe(404);
+    expect((await handleDeleteGoal("9999", userId, deps())).status).toBe(404);
+    expect((await handleDeleteGoal(String(created.id), userId, deps())).status).toBe(200);
+    expect((await listGoals(db, userId!)).some((g) => g.id === created.id)).toBe(false);
   });
 });

@@ -8,9 +8,25 @@ import { todayCairo } from "@/lib/today";
 
 export const dynamic = "force-dynamic";
 
-export default async function AskPage() {
+export default async function AskPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ chat?: string }>;
+}) {
   const profile = await loadProfile();
   if (!profile) redirect("/setup");
-  const { categories } = await backendFetch<{ categories: CategoryOption[] }>("/api/categories");
-  return <AskView t={dict(profile.language)} lang={profile.language} categories={categories} today={todayCairo()} />;
+  const [{ categories }, { chat }] = await Promise.all([
+    backendFetch<{ categories: CategoryOption[] }>("/api/categories"),
+    searchParams,
+  ]);
+  return (
+    <AskView
+      t={dict(profile.language)}
+      lang={profile.language}
+      categories={categories}
+      today={todayCairo()}
+      userId={profile.id}
+      initialChatId={chat ?? null}
+    />
+  );
 }

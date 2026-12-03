@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { except } from "hono/combine";
+import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { CONFIG } from "@masroof/domain/config";
@@ -20,6 +21,7 @@ import { ledgerRoute } from "./routes/ledger/route";
 import { parseRoute } from "./routes/parse/route";
 import { profileRoute } from "./routes/profile/route";
 import { settingsRoute } from "./routes/settings/route";
+import { targetsRoute } from "./routes/targets/route";
 import { telegramApiRoute, telegramRoute } from "./routes/telegram/route";
 
 export type AppOptions = {
@@ -42,6 +44,7 @@ export function createApp(opts: AppOptions = {}) {
 
   const app = new Hono<AppEnv>();
   app.use("*", logger());
+  app.use("/api/*", compress());
   app.use("/api/*", cors({ origin: opts.origins ?? originsFromEnv() }));
   // Largest legitimate body is a receipt image (10 MB) or an audio upload (5 MB); each route
   // still enforces its own exact cap below this outer guard.
@@ -65,6 +68,7 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/api/telegram", telegramApiRoute);
   app.route("/api/parse", parseRoute);
   app.route("/api/goals", goalsRoute);
+  app.route("/api/targets", targetsRoute);
   app.route("/api/findings", findingsRoute);
   app.route("/api/entries", entriesRoute);
   app.route("/api/evidence", evidenceRoute);

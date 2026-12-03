@@ -105,9 +105,9 @@ export default async function InsightsPage() {
 
   return (
     <div className="space-y-8">
-      <header className="space-y-2 border-b-[3px] border-double border-ink pb-3">
-        <h1 className="font-display text-[clamp(1.875rem,4.8vw,2.75rem)] leading-tight font-bold">{t.insightsTitle}</h1>
-        <p className="max-w-prose text-ink-2">{t.insightsIntro}</p>
+      <header className="page-head">
+        <h1 className="page-title">{t.insightsTitle}</h1>
+        <p className="page-subtitle">{t.insightsIntro}</p>
       </header>
 
       <section aria-labelledby="findings-title" className="space-y-4">
@@ -142,7 +142,7 @@ export default async function InsightsPage() {
         {coach.targets.length === 0 ? (
           <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.targetsEmpty}</p>
         ) : (
-          <ul className="ruled divide-y divide-rule border-y border-rule">
+          <ul className="divide-y divide-rule overflow-hidden rounded-lg border border-rule bg-paper-2/35">
             {coach.targets.map(({ target, progress }) => {
               const cat = target.categoryId !== null ? categoriesById[target.categoryId] : undefined;
               return (
@@ -162,15 +162,17 @@ export default async function InsightsPage() {
         {subscriptions.length === 0 ? (
           <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.subsEmpty}</p>
         ) : (
-          <ul className="ruled divide-y divide-rule border-y border-rule">
+          <ul className="divide-y divide-rule overflow-hidden rounded-lg border border-rule bg-paper-2/35">
             {subscriptions.map((r) => {
               const pct = r.priceChangePct;
               const pctText = pct === null ? null : localDigits(Math.abs(pct), lang).replace(".", lang === "ar" ? "٫" : ".");
               return (
-                <li key={r.seriesKey} className="flex items-center gap-3 px-4 py-3">
-                  <RepeatIcon className="size-4 shrink-0 text-ink-2" aria-hidden />
+                <li key={r.seriesKey} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3.5 transition-colors hover:bg-paper-2/80 sm:flex-nowrap">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-green-soft/80 text-green">
+                    <RepeatIcon className="size-4" aria-hidden />
+                  </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">
+                    <p dir="auto" className="truncate font-semibold text-ink">
                       {displayMerchant(r.merchantNorm)}
                     </p>
                     <p className="num text-xs text-ink-2">{fill(t.subsCharges, { n: localDigits(r.amounts.length, lang) })}</p>
@@ -178,14 +180,14 @@ export default async function InsightsPage() {
                   {pct !== null && pct !== 0 && (
                     <span
                       className={cn(
-                        "num shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
+                        "num shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold",
                         pct > 0 ? "bg-note text-note-ink" : "bg-green-soft text-green",
                       )}
                     >
                       {fill(pct > 0 ? t.subsUp : t.subsDown, { pct: pctText ?? "" })}
                     </span>
                   )}
-                  <span className="num shrink-0 font-semibold">{formatMoney(r.lastAmount, lang)}</span>
+                  <span className="num shrink-0 text-base font-bold text-ink">{formatMoney(r.lastAmount, lang)}</span>
                 </li>
               );
             })}

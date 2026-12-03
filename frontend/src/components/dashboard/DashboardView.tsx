@@ -2,8 +2,9 @@ import Link from "next/link";
 import { PlusIcon } from "lucide-react";
 import { CategoryBarsChart } from "@/components/dashboard/CategoryBarsChart";
 import { CycleBarsChart } from "@/components/dashboard/CycleBarsChart";
-import { RecentLedger } from "@/components/dashboard/RecentLedger";
+import { DailySpendChart } from "@/components/dashboard/DailySpendChart";
 import { SpendVsIncomeChart } from "@/components/dashboard/SpendVsIncomeChart";
+import { RecentLedger } from "@/components/dashboard/RecentLedger";
 import { TopInsight } from "@/components/dashboard/TopInsight";
 import { Ink } from "@/components/motion/Ink";
 import { Settle } from "@/components/motion/Settle";
@@ -24,7 +25,7 @@ const cell = "min-w-0 border-b border-rule py-6 lg:px-6 lg:py-7";
 const startRule = "lg:border-s";
 
 /** The dashboard page body for one cycle's data: today's safe-to-spend, the top finding, KPIs, charts and recent records. */
-export function DashboardView({ data, insights, name, lang, today, hour }: { data: DashboardDto; insights: InsightsSlice; name: string; lang: Lang; today: string; hour: number }) {
+export function DashboardView({ data, insights, name, lang, today, hour, userId }: { data: DashboardDto; insights: InsightsSlice; name: string; lang: Lang; today: string; hour: number; userId?: number }) {
   const t = dict(lang);
   const sts = data.safeToSpend;
   const header = ledgerPageHeader(data.cycle, today, lang);
@@ -35,15 +36,15 @@ export function DashboardView({ data, insights, name, lang, today, hour }: { dat
 
   return (
     <div>
-      <header className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 border-b-[3px] border-double border-ink pb-3">
+      <header className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 border-b-[3px] border-double border-ink pb-3.5">
         <div className="space-y-0.5">
           <p className="num text-sm text-ink-2">
             {fill(t.pageOf, { d: localDigits(header.page, lang), n: localDigits(header.of, lang) })} · {t.cycle} {cycleText}
           </p>
-          <h1 className="font-display text-[clamp(1.875rem,4.8vw,3.125rem)] leading-tight font-bold">{header.title}</h1>
+          <h1 className="page-title">{header.title}</h1>
         </div>
-        <div className="flex items-center gap-4">
-          <Ink as="p" delay={0.3} className="font-hand text-xl whitespace-nowrap text-blue sm:text-2xl">
+        <div className="flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-end">
+          <Ink as="p" delay={0.3} className="min-w-0 truncate font-hand text-xl text-blue sm:text-2xl">
             {greeting}
           </Ink>
           <Link
@@ -88,11 +89,14 @@ export function DashboardView({ data, insights, name, lang, today, hour }: { dat
         <Settle i={1} inView className={cn(cell, startRule, "lg:col-span-5")}>
           <CycleBarsChart history={data.history} t={t} lang={lang} />
         </Settle>
+        <Settle i={0} inView className={cn(cell, "lg:col-span-12 lg:px-0")}>
+          <DailySpendChart daily={data.daily} sts={sts} t={t} lang={lang} />
+        </Settle>
         <Settle i={0} inView className={cn(cell, "lg:col-span-5 lg:ps-0")}>
           <CategoryBarsChart totals={data.categoryTotals} t={t} lang={lang} />
         </Settle>
         <Settle i={1} inView className={cn(cell, startRule, "lg:col-span-7")}>
-          <RecentLedger rows={data.ledgerRows} t={t} lang={lang} />
+          <RecentLedger rows={data.ledgerRows} t={t} lang={lang} userId={userId} />
         </Settle>
       </div>
     </div>

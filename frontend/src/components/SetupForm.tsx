@@ -143,9 +143,9 @@ export function SetupForm({
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-8">
-      <header className="space-y-2">
-        <h1 className="font-display text-[clamp(1.875rem,4.8vw,2.75rem)] leading-tight font-bold">{initial ? t.setupEditTitle : t.setupTitle}</h1>
-        <p className="max-w-prose text-ink-2">{t.setupIntro}</p>
+      <header className="page-head">
+        <h1 className="page-title">{initial ? t.setupEditTitle : t.setupTitle}</h1>
+        <p className="page-subtitle">{t.setupIntro}</p>
       </header>
 
       <section className="sheet ruled pad-margin grid gap-5 py-6 pe-5 sm:grid-cols-2">
@@ -154,6 +154,7 @@ export function SetupForm({
           <Input
             id={fieldId("name")}
             className="h-11"
+            placeholder={t.placeholderName}
             value={name}
             maxLength={60}
             autoComplete="given-name"
@@ -170,6 +171,7 @@ export function SetupForm({
             id={fieldId("salary")}
             className="num h-11"
             inputMode="decimal"
+            placeholder={t.placeholderSalary}
             value={salary}
             onChange={(e) => setSalary(e.target.value)}
             aria-invalid={!!errors.salary}
@@ -184,6 +186,7 @@ export function SetupForm({
             id={fieldId("payDay")}
             className="num h-11"
             inputMode="numeric"
+            placeholder={t.placeholderPayDay}
             value={payDay}
             onChange={(e) => setPayDay(e.target.value)}
             aria-invalid={!!errors.payDay}
@@ -240,6 +243,7 @@ export function SetupForm({
                 <Input
                   id={fieldId(`in-${item.rowId}`)}
                   className="h-11"
+                  placeholder={t.placeholderFixedName}
                   value={item.name}
                   maxLength={60}
                   readOnly={item.saved}
@@ -267,6 +271,7 @@ export function SetupForm({
                   id={fieldId(`ie-${item.rowId}`)}
                   className="num h-11"
                   inputMode="decimal"
+                  placeholder={t.placeholderFixedExpected}
                   value={item.expected}
                   onChange={(e) => update(item.rowId, { expected: e.target.value })}
                 />

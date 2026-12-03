@@ -43,6 +43,7 @@ export function LedgerView({
   showFilters = true,
   total = false,
   forwardHash = false,
+  userId,
 }: {
   rows: LedgerRow[];
   t: Dict;
@@ -53,6 +54,7 @@ export function LedgerView({
   showFilters?: boolean;
   total?: boolean;
   forwardHash?: boolean;
+  userId?: number;
 }) {
   const router = useRouter();
   const id = useId();
@@ -117,7 +119,7 @@ export function LedgerView({
       ) : shown.length === 0 && rows.length > 0 ? (
         <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.filterNone}</p>
       ) : (
-        <Ledger rows={shown} t={t} lang={lang} title={title} total={total} />
+        <Ledger rows={shown} t={t} lang={lang} title={title} total={total} userId={userId} />
       )}
     </div>
   );

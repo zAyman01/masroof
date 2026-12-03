@@ -2,6 +2,18 @@ export type TelegramInlineButton = { text: string; callback_data?: string; url?:
 export type TelegramInlineKeyboard = { inline_keyboard: TelegramInlineButton[][] };
 
 export type TelegramFile = { fileId: string; filePath: string; fileSize?: number };
+export type TelegramBotCommand = { command: string; description: string };
+export type TelegramBotUser = { id: number; username?: string; first_name: string };
+export type TelegramWebhookInfo = { url: string; pending_update_count: number; last_error_message?: string };
+export type TelegramChatAction = "typing" | "upload_photo" | "record_voice";
+
+export const BOT_COMMANDS: readonly TelegramBotCommand[] = [
+  { command: "start", description: "Link your Masroof account / ربط حساب مصروف" },
+  { command: "help", description: "Show commands & tips / عرض الأوامر" },
+  { command: "settings", description: "Open Masroof settings / فتح الإعدادات" },
+  { command: "cancel", description: "Cancel pending draft / إلغاء المسودة الحالية" },
+  { command: "unlink", description: "Unlink this Telegram chat / فصل ربط تيليجرام" },
+];
 
 const TELEGRAM_MESSAGE_LIMIT = 4096;
 
@@ -20,6 +32,43 @@ export class TelegramApi {
     private readonly botToken: string,
     private readonly baseUrl = "https://api.telegram.org",
   ) {}
+
+  async getMe(): Promise<TelegramBotUser> {
+    const payload = await this.request<{ ok?: boolean; result?: TelegramBotUser }>("getMe");
+    if (!payload.result) throw new Error("telegram getMe returned empty result");
+    return payload.result;
+  }
+
+  async getWebhookInfo(): Promise<TelegramWebhookInfo> {
+    const payload = await this.request<{ ok?: boolean; result?: TelegramWebhookInfo }>("getWebhookInfo");
+    return {
+      url: payload.result?.url ?? "",
+      pending_update_count: payload.result?.pending_update_count ?? 0,
+      last_error_message: payload.result?.last_error_message,
+    };
+  }
+
+  async deleteWebhook(dropPendingUpdates = false): Promise<void> {
+    await this.request("deleteWebhook", { drop_pending_updates: dropPendingUpdates });
+  }
+
+  async setMyCommands(commands: readonly TelegramBotCommand[] = BOT_COMMANDS): Promise<void> {
+    await this.request("setMyCommands", { commands });
+  }
+
+  async getUpdates(opts: { offset?: number; timeout?: number; allowedUpdates?: string[]; signal?: AbortSignal } = {}): Promise<unknown[]> {
+    const body: Record<string, unknown> = {
+      timeout: opts.timeout ?? 25,
+      allowed_updates: opts.allowedUpdates ?? ["message", "callback_query"],
+    };
+    if (opts.offset !== undefined) body.offset = opts.offset;
+    const payload = await this.request<{ ok?: boolean; result?: unknown[] }>("getUpdates", body, opts.signal);
+    return Array.isArray(payload.result) ? payload.result : [];
+  }
+
+  async sendChatAction(chatId: string, action: TelegramChatAction = "typing"): Promise<void> {
+    await this.request("sendChatAction", { chat_id: chatId, action });
+  }
 
   async sendMessage(chatId: string, text: string, replyMarkup?: TelegramInlineKeyboard): Promise<void> {
     const chunks = splitTelegramText(text);
@@ -50,15 +99,19 @@ export class TelegramApi {
     return Buffer.from(await response.arrayBuffer());
   }
 
-  private async request<T = unknown>(method: string, body: Record<string, unknown>): Promise<T> {
+  private async request<T = unknown>(method: string, body?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const response = await fetch(`${this.baseUrl}/bot${this.botToken}/${method}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(body ?? {}),
+      signal,
     });
-    if (!response.ok) throw new Error(`telegram ${method} failed`);
-    const payload = (await response.json()) as T & { ok?: boolean };
-    if (payload.ok === false) throw new Error(`telegram ${method} failed`);
+    const payload = (await response.json().catch(() => null)) as (T & { ok?: boolean; description?: string }) | null;
+    if (!response.ok || payload?.ok === false) {
+      const description = payload?.description ? `: ${payload.description}` : "";
+      throw new Error(`telegram ${method} failed (${response.status})${description}`);
+    }
+    if (!payload) throw new Error(`telegram ${method} returned invalid JSON`);
     return payload;
   }
 }

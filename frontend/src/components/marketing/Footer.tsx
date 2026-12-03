@@ -10,7 +10,7 @@ import type { MarketingCopy } from "@/lib/marketing-copy";
 export function Footer({ c, t }: { c: MarketingCopy; t: Dict }) {
   const link = "inline-flex min-h-11 items-center text-ink-2 underline decoration-transparent decoration-2 underline-offset-[7px] transition-colors hover:text-ink hover:decoration-margin";
   return (
-    <footer className="overflow-hidden border-t border-ink bg-paper">
+    <footer className="overflow-hidden border-t border-ink paper-stock">
       <div className="wrap grid gap-8 pt-12 md:grid-cols-[1fr_auto] md:items-start">
         <div className="grid gap-3">
           <Logo className="text-green" />

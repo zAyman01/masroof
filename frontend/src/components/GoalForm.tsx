@@ -121,16 +121,17 @@ export function GoalForm({ t, today }: { t: Dict; today: string }) {
   );
 
   return (
-    <section aria-labelledby={`${ids}-title`} className="space-y-4 rounded-2xl bg-paper p-5 ring-1 ring-border">
-      <h2 id={`${ids}-title`} className="text-base font-semibold">
+    <section aria-labelledby={`${ids}-title`} className="paper-stock-2 relative mt-10 space-y-5 px-5 pt-8 pb-6 shadow-[var(--shadow-1)] sm:-rotate-[0.4deg] sm:px-7">
+      <span aria-hidden className="tape -top-3 start-1/2 -translate-x-1/2 -rotate-2 rtl:translate-x-1/2" />
+      <h2 id={`${ids}-title`} className="kicker">
         {t.goalNew}
       </h2>
-      <form ref={formRef} noValidate onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+      <form ref={formRef} noValidate onSubmit={submit} className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
         <div className="sm:col-span-2">{field("name", t.goalName, { maxLength: 60, placeholder: t.goalNamePlaceholder })}</div>
-        {field("target", t.goalTarget, { inputMode: "decimal", className: "num h-11" })}
+        {field("target", t.goalTarget, { inputMode: "decimal", placeholder: t.placeholderGoalTarget, className: "num h-11" })}
         {field("deadline", t.goalDeadline, { type: "date", min: nextDay(today), className: "num h-11" })}
-        {field("saved", t.goalSaved, { inputMode: "decimal", className: "num h-11" })}
-        {field("monthly", t.goalMonthly, { inputMode: "decimal", className: "num h-11" }, t.goalMonthlyHint)}
+        {field("saved", t.goalSaved, { inputMode: "decimal", placeholder: t.placeholderZero, className: "num h-11" })}
+        {field("monthly", t.goalMonthly, { inputMode: "decimal", placeholder: t.placeholderGoalMonthly, className: "num h-11" }, t.goalMonthlyHint)}
         {error && (
           <p role="alert" className="text-sm font-medium text-destructive sm:col-span-2">
             {error}

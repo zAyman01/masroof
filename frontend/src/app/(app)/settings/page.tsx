@@ -18,7 +18,7 @@ export default async function SettingsPage() {
         <p className="text-ink-2">{lang === "ar" ? `مرحبًا، ${profile.name}` : `Welcome, ${profile.name}`}</p>
       </header>
       <ConnectTelegram lang={lang} />
-      <a className="inline-block text-sm underline" href="/setup">
+      <a className="inline-flex min-h-11 items-center text-sm underline" href="/setup">
         {lang === "ar" ? "تعديل الملف" : "Edit profile"}
       </a>
     </div>

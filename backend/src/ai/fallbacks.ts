@@ -91,6 +91,93 @@ const TEMPLATES: Record<string, (r: Result, l: Locale) => string> = {
     }
     return l === "en" ? "Found {{t1.count}} records totaling {{t1.total}}." : "عدد العمليات: {{t1.count}}. إجماليها: {{t1.total}}.";
   },
+
+  list_goals: (_r, l) =>
+    l === "en" ? "You have {{t1.count}} goals." : "عندك {{t1.count}} أهداف.",
+
+  get_settings_overview: (_r, l) =>
+    l === "en"
+      ? "Salary: {{t1.salary.amount}}. Pay day: {{t1.payDay}}. Fixed items: {{t1.fixedCount}}. Active targets: {{t1.targetCount}}."
+      : "المرتب: {{t1.salary.amount}}. يوم القبض: {{t1.payDay}}. البنود الثابتة: {{t1.fixedCount}}. الحدود المعتمدة: {{t1.targetCount}}.",
+
+  propose_goal: (r, l) => {
+    if (r.feasible === true) {
+      return l === "en"
+        ? "Goal prepared for {{t1.target.amount}} (required {{t1.required}} per month). Confirm it on the card below."
+        : "جهّزت الهدف بمبلغ {{t1.target.amount}} (المطلوب شهريا: {{t1.required}}). أكده من الكارت تحت.";
+    }
+    if (r.feasible === false) {
+      return l === "en"
+        ? "Goal prepared for {{t1.target.amount}} (required {{t1.required}} per month vs {{t1.meanSurplus}} surplus). Confirm or adjust it below."
+        : "جهّزت الهدف بمبلغ {{t1.target.amount}} (المطلوب شهريا {{t1.required}} مقابل فائض {{t1.meanSurplus}}). تقدر تعدله وتأكده من الكارت تحت.";
+    }
+    return l === "en"
+      ? "Goal prepared for {{t1.target.amount}}. Confirm it on the card below."
+      : "جهّزت الهدف بمبلغ {{t1.target.amount}}. أكده من الكارت تحت.";
+  },
+
+  propose_fixed_item: (_r, l) =>
+    l === "en"
+      ? "Fixed cost prepared for {{t1.expected.amount}}. Confirm it on the card below."
+      : "جهّزت المصروف الثابت بمبلغ {{t1.expected.amount}}. أكده من الكارت تحت.",
+
+  propose_target: (r, l) => {
+    if (r.targetAmount && typeof (r.targetAmount as { amount?: unknown }).amount === "number") {
+      return l === "en"
+        ? "Budget target prepared for {{t1.targetAmount.amount}}. Confirm it on the card below."
+        : "جهّزت الحد بمبلغ {{t1.targetAmount.amount}}. أكده من الكارت تحت.";
+    }
+    return l === "en"
+      ? "Bill review target prepared. Confirm it on the card below."
+      : "جهّزت مراجعة الفاتورة. أكدها من الكارت تحت.";
+  },
+
+  propose_profile: (_r, l) =>
+    l === "en"
+      ? "Settings update prepared. Confirm it on the card below."
+      : "جهّزت تعديل الإعدادات. أكده من الكارت تحت.",
+
+  propose_entry_undo: (_r, l) =>
+    l === "en"
+      ? "Prepared deletion for the {{t1.amount}} entry. Confirm it on the card below."
+      : "جهّزت حذف البند بمبلغ {{t1.amount}}. أكده من الكارت تحت.",
+
+  propose_entry_edit: (_r, l) =>
+    l === "en"
+      ? "Prepared update for the entry to {{t1.amount}}. Confirm it on the card below."
+      : "جهّزت تعديل البند إلى {{t1.amount}}. أكده من الكارت تحت.",
+
+  propose_goal_drop: (_r, l) =>
+    l === "en"
+      ? "Prepared removal for the goal of {{t1.target.amount}}. Confirm it on the card below."
+      : "جهّزت حذف الهدف بمبلغ {{t1.target.amount}}. أكده من الكارت تحت.",
+
+  propose_fixed_item_drop: (_r, l) =>
+    l === "en"
+      ? "Prepared removal for the fixed bill of {{t1.expected.amount}}. Confirm it on the card below."
+      : "جهّزت حذف المصروف الثابت بمبلغ {{t1.expected.amount}}. أكده من الكارت تحت.",
+
+  propose_target_drop: (r, l) => {
+    if (r.targetAmount && typeof (r.targetAmount as { amount?: unknown }).amount === "number") {
+      return l === "en"
+        ? "Prepared removal for the {{t1.targetAmount.amount}} target. Confirm it on the card below."
+        : "جهّزت حذف الحد بمبلغ {{t1.targetAmount.amount}}. أكده من الكارت تحت.";
+    }
+    return l === "en"
+      ? "Prepared removal for the budget target. Confirm it on the card below."
+      : "جهّزت حذف الحد من الميزانية. أكده من الكارت تحت.";
+  },
+
+  propose_finding_action: (r, l) => {
+    if (r.targetAmount && typeof (r.targetAmount as { amount?: unknown }).amount === "number") {
+      return l === "en"
+        ? "Prepared finding action with target {{t1.targetAmount.amount}}. Confirm it on the card below."
+        : "جهّزت تنفيذ التوصية بحد {{t1.targetAmount.amount}}. أكدها من الكارت تحت.";
+    }
+    return l === "en"
+      ? "Prepared finding action. Confirm it on the card below."
+      : "جهّزت إجراء التوصية. أكده من الكارت تحت.";
+  },
 };
 
 export const FALLBACK_TOOLS: readonly string[] = Object.keys(TEMPLATES);

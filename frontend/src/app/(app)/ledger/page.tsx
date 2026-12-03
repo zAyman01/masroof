@@ -27,7 +27,7 @@ export default async function LedgerPage() {
   }));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <LedgerHeader title={t.recordsTitle} subtitle={t.recordsIntro} t={t} />
       {summary.count > 0 && (
         <LedgerSummaryStrip
@@ -47,6 +47,7 @@ export default async function LedgerPage() {
         searchPlaceholder={t.ledgerSearchAll}
         showFilters={false}
         forwardHash
+        userId={profile.id}
         idleContent={
           <LedgerPeriods
             title={t.ledgerYearsList}

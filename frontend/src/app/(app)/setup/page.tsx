@@ -37,7 +37,7 @@ export default async function SetupPage() {
 
   const t = dict(lang);
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {profile && <InstallPrompt t={t} />}
       <SetupForm t={t} lang={lang} initial={initial} fixedCategories={fixedCategories} />
     </div>

@@ -1,3 +1,4 @@
+import type { AgentAction } from "@/lib/actions";
 import type { Draft } from "@/lib/drafts";
 
 /** Mirrors /api/agent limits. */
@@ -10,6 +11,13 @@ export type ChatMessage = {
   text: string;
   evidenceIds: number[];
   drafts?: Draft[];
+  actions?: AgentAction[];
+  /** Transaction ids saved by this turn's SaveCard (persisted in local chat history). */
+  savedIds?: number[];
+  /** Whether a saved batch on this turn was undone. */
+  savedUndone?: boolean;
+  /** Persisted confirmation status per action card index. */
+  actionStates?: Record<number, "done" | "cancelled" | "undone">;
   /** An assistant bubble that shows an error, not a model answer: never sent back. */
   failed?: boolean;
   /** A guard refusal: shown to the user, but never sent back into model history. */
@@ -42,3 +50,5 @@ export function isHandwritten(text: string): boolean {
   const s = text.trim();
   return s.length <= HAND_MAX && !s.includes("\n");
 }
+
+export { textDir } from "./bidi";

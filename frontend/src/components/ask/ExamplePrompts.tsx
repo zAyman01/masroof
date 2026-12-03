@@ -3,7 +3,7 @@ import type { Dict, DictKey } from "@/lib/i18n";
 
 const GROUPS = [
   { title: "askLogTitle", icon: NotebookPenIcon, keys: ["askExample1", "askExample2"] },
-  { title: "askAskTitle", icon: MessageCircleQuestionIcon, keys: ["askExample3", "askExample4"] },
+  { title: "askAskTitle", icon: MessageCircleQuestionIcon, keys: ["askExample3", "askExample4", "askExampleGoal"] },
 ] as const satisfies { title: DictKey; icon: unknown; keys: readonly DictKey[] }[];
 
 /** Starters while the thread is empty: two to log, two to ask. A tap sends it as typed text. */

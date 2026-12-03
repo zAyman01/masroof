@@ -1,4 +1,4 @@
-import type { Cycle, Txn } from "@masroof/domain/types";
+import type { Category, Cycle, Txn } from "@masroof/domain/types";
 import type { Db } from "./client";
 
 export type {
@@ -18,6 +18,7 @@ export type {
   RecentTxnRow,
   Target,
   TargetKind,
+  TxnPatch,
   TxnSource,
   User,
 } from "./types";
@@ -35,6 +36,7 @@ import type {
   NewUser,
   RecentTxnRow,
   Target,
+  TxnPatch,
   User,
 } from "./types";
 import { getCategories } from "./categories";
@@ -110,6 +112,19 @@ export async function insertTxns(db: Db, userId: number, batchId: string, rows: 
   return db.insertTxns(userId, batchId, rows);
 }
 
+export async function updateTxn(db: Db, userId: number, id: number, patch: TxnPatch): Promise<boolean> {
+  if (patch.amount !== undefined && (!Number.isSafeInteger(patch.amount) || patch.amount <= 0)) {
+    throw new Error(`Invalid amount (positive integer piasters required): ${patch.amount}`);
+  }
+  if (patch.date !== undefined && !DATE_RE.test(patch.date)) {
+    throw new Error(`Invalid date: ${patch.date}`);
+  }
+  if (patch.note !== undefined && patch.note.length > MAX_NOTE) {
+    throw new Error(`Note exceeds ${MAX_NOTE} characters`);
+  }
+  return db.updateTxn(userId, id, patch);
+}
+
 /** Soft delete (Undo). A no-op for another user's id or an already-deleted row. */
 export function softDeleteTxn(db: Db, userId: number, id: number): Promise<void> {
   return db.softDeleteTxn(userId, id);
@@ -145,10 +160,16 @@ export function attachEvidence(db: Db, userId: number, txnIds: number[], evidenc
  * One salary income per user and cycle, dated cycle.start, using the user's current salary.
  * Idempotent through insertTxns with batchId `salary:<cycle.start>`.
  */
-export async function ensureSalary(db: Db, userId: number, cycle: Cycle): Promise<void> {
-  const user = await getUser(db, userId);
+export async function ensureSalary(
+  db: Db,
+  userId: number,
+  cycle: Cycle,
+  prefetched?: { user?: User; categories?: Category[] },
+): Promise<void> {
+  const user = prefetched?.user ?? (await getUser(db, userId));
   if (user.salary <= 0) return;
-  const salary = (await getCategories(db)).find((c) => c.key === "salary");
+  const cats = prefetched?.categories ?? (await getCategories(db));
+  const salary = cats.find((c) => c.key === "salary");
   if (!salary) throw new Error("Salary category missing: run db:migrate:deploy and db:seed first");
   await insertTxns(db, userId, `salary:${cycle.start}`, [
     {
@@ -174,6 +195,10 @@ export function upsertFixedItem(db: Db, userId: number, item: FixedItemInput): P
   return db.upsertFixedItem(userId, item);
 }
 
+export function deleteFixedItem(db: Db, userId: number, id: number): Promise<boolean> {
+  return db.deleteFixedItem(userId, id);
+}
+
 // ---------------------------------------------------------------- goals
 
 export function listGoals(db: Db, userId: number): Promise<Goal[]> {
@@ -183,6 +208,10 @@ export function listGoals(db: Db, userId: number): Promise<Goal[]> {
 /** Inserts (no id) or updates (id) a goal; returns its id. Throws if the id is not this user's. */
 export function upsertGoal(db: Db, userId: number, goal: GoalInput): Promise<number> {
   return db.upsertGoal(userId, goal);
+}
+
+export function deleteGoal(db: Db, userId: number, id: number): Promise<boolean> {
+  return db.deleteGoal(userId, id);
 }
 
 // ------------------------------------------------------ merchant memory
@@ -229,6 +258,10 @@ export function insertTarget(db: Db, userId: number, t: NewTarget): Promise<numb
 
 export function listTargets(db: Db, userId: number): Promise<Target[]> {
   return db.listTargets(userId);
+}
+
+export function deleteTarget(db: Db, userId: number, id: number): Promise<boolean> {
+  return db.deleteTarget(userId, id);
 }
 
 export function countRows(db: Db, table: Parameters<Db["countRows"]>[0]): Promise<number> {

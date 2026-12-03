@@ -29,13 +29,13 @@ export function LedgerHeader({
   t: Dict;
 }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b-[3px] border-double border-ink pb-3">
-      <div className="space-y-1">
+    <header className="flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b-[3px] border-double border-ink pb-3.5">
+      <div className="space-y-1.5">
         {kicker && <p className="num text-sm font-medium text-ink-2">{kicker}</p>}
-        <h1 className="font-display text-[clamp(1.875rem,4.8vw,2.75rem)] leading-tight font-bold">
+        <h1 className="page-title">
           {title}
         </h1>
-        {subtitle && <p className="max-w-prose text-ink-2">{subtitle}</p>}
+        {subtitle && <p className="page-subtitle">{subtitle}</p>}
       </div>
       <Link
         href="/ask"
@@ -156,21 +156,23 @@ export function LedgerPeriods({
                     />
                   </div>
 
-                  <dl className="num grid grid-cols-3 gap-2 border-t border-rule/80 pt-2.5 text-xs">
-                    <div>
+                  <dl className="num grid grid-cols-1 gap-2 border-t border-rule/80 pt-2.5 text-xs min-[380px]:grid-cols-3">
+                    <div className="min-w-0">
                       <dt className="text-ink-2">{t.ledgerSpent}</dt>
-                      <dd className="font-semibold text-ink">{money(item.spent)}</dd>
+                      <dd className="truncate font-semibold text-ink" title={money(item.spent)}>
+                        {money(item.spent)}
+                      </dd>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <dt className="text-ink-2">{t.ledgerIncome}</dt>
-                      <dd className={cn("font-semibold", item.income > 0 ? "text-green" : "text-ink")}>
+                      <dd className={cn("truncate font-semibold", item.income > 0 ? "text-green" : "text-ink")} title={money(item.income)}>
                         {item.income > 0 ? "+" : ""}
                         {money(item.income)}
                       </dd>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <dt className="text-ink-2">{t.ledgerNet}</dt>
-                      <dd className={cn("font-semibold", net > 0 && "text-green", net < 0 && "text-margin")}>
+                      <dd className={cn("truncate font-semibold", net > 0 && "text-green", net < 0 && "text-margin")} title={money(Math.abs(net))}>
                         {net > 0 ? "+" : net < 0 ? "−" : ""}
                         {money(Math.abs(net))}
                       </dd>

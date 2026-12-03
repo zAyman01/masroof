@@ -1,5 +1,5 @@
 import type { Db } from "../db/client";
-import { listGoals, upsertGoal, type Goal } from "../db/repo";
+import { deleteGoal, listGoals, upsertGoal, type Goal } from "../db/repo";
 import { goalPlan, type GoalPlan } from "@masroof/domain/formulas";
 import type { Piasters } from "@masroof/domain/types";
 import { buildSnapshot } from "./ledger";
@@ -11,6 +11,7 @@ export type GoalPlanView = Omit<GoalPlan, "cutFrom"> & { cutFrom: GoalCut[] };
 export type GoalView = Goal & { plan: GoalPlanView | null };
 
 export type NewGoal = { name: string; target: Piasters; saved: Piasters; deadline: string; monthlyContribution: Piasters };
+export type UpdateGoal = Partial<{ name: string; target: Piasters; saved: Piasters; deadline: string | null; monthlyContribution: Piasters }>;
 
 /** Every goal of the user, oldest first, each with `goalPlan` at `today` using its own saved amount. */
 export async function listGoalViews(db: Db, userId: number, today: string): Promise<GoalView[]> {
@@ -34,4 +35,39 @@ export async function createGoal(db: Db, userId: number, today: string, input: N
   const view = (await listGoalViews(db, userId, today)).find((g) => g.id === id);
   if (!view) throw new Error("created goal not found");
   return view;
+}
+
+export class GoalValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GoalValidationError";
+  }
+}
+
+/** Updates an existing goal owned by `userId` and returns its refreshed view, or null if not found. */
+export async function updateGoal(db: Db, userId: number, today: string, id: number, patch: UpdateGoal): Promise<GoalView | null> {
+  const existing = (await listGoals(db, userId)).find((g) => g.id === id);
+  if (!existing) return null;
+  const merged = {
+    id,
+    name: patch.name ?? existing.name,
+    target: patch.target ?? existing.target,
+    saved: patch.saved ?? existing.saved,
+    deadline: patch.deadline !== undefined ? patch.deadline : existing.deadline,
+    monthlyContribution: patch.monthlyContribution ?? existing.monthlyContribution,
+  };
+  if (merged.target <= 0) throw new GoalValidationError("target must be positive");
+  if (merged.saved > merged.target) throw new GoalValidationError("saved cannot exceed target");
+  if (merged.deadline !== null && merged.deadline !== existing.deadline && merged.deadline <= today) {
+    throw new GoalValidationError("deadline must be after today");
+  }
+  await upsertGoal(db, userId, merged);
+  const view = (await listGoalViews(db, userId, today)).find((g) => g.id === id);
+  if (!view) throw new Error("updated goal not found");
+  return view;
+}
+
+/** Deletes a goal owned by `userId`. Returns true if deleted, false if not found. */
+export function deleteGoalById(db: Db, userId: number, id: number): Promise<boolean> {
+  return deleteGoal(db, userId, id);
 }

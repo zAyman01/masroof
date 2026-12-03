@@ -1,17 +1,32 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { closeDb, getDb } from "./db/client";
+import { startTelegramPolling } from "./telegram/polling";
 
 const port = Number(process.env.PORT ?? 3001);
 
 async function main() {
-  await getDb();
+  const db = await getDb();
   const app = createApp();
   const server = serve({ fetch: app.fetch, port }, (info) => {
     console.log(`Masroof backend listening on http://localhost:${info.port}`);
   });
+  if ("keepAliveTimeout" in server) server.keepAliveTimeout = 65_000;
+  if ("headersTimeout" in server) server.headersTimeout = 70_000;
+  if ("requestTimeout" in server) server.requestTimeout = 130_000;
+
+  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL?.trim();
+  const pollingFlag = process.env.TELEGRAM_POLLING?.trim().toLowerCase();
+  let telegramPoller: { stop: () => void } | null = null;
+  if (botToken && !webhookUrl && pollingFlag !== "0" && pollingFlag !== "false") {
+    telegramPoller = startTelegramPolling({ db, botToken });
+  } else if (botToken && webhookUrl) {
+    console.log(`Telegram webhook mode active (${webhookUrl}); long-polling disabled`);
+  }
 
   const shutdown = async () => {
+    telegramPoller?.stop();
     server.close();
     await closeDb();
     process.exit(0);

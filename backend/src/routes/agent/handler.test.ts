@@ -166,4 +166,33 @@ describe("POST /api/agent", () => {
     expect(res.status).toBe(502);
     expect(JSON.stringify(await res.json())).not.toContain("secret");
   });
+
+  it("504 with code=timeout on TimeoutError and 502 with upstream_rate_limit on upstream 429", async () => {
+    uid = await loadLedger(db, generateKarim("2026-11-29"));
+    const timedOut: AgentModel = {
+      async chat() {
+        const e = new Error("timed out");
+        e.name = "TimeoutError";
+        throw e;
+      },
+      async generateJson() {
+        return "{}";
+      },
+    };
+    const r504 = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), uid, deps({ getClient: () => timedOut }));
+    expect(r504.status).toBe(504);
+    expect(await r504.json()).toMatchObject({ code: "timeout" });
+
+    const rateLimited: AgentModel = {
+      async chat() {
+        throw Object.assign(new Error("429"), { status: 429 });
+      },
+      async generateJson() {
+        return "{}";
+      },
+    };
+    const r429 = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), uid, deps({ getClient: () => rateLimited }));
+    expect(r429.status).toBe(502);
+    expect(await r429.json()).toMatchObject({ code: "upstream_rate_limit" });
+  });
 });

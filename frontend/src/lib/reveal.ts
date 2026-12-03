@@ -7,7 +7,11 @@ export function circleReveal(btn: Rect, vw: number, vh: number): { cx: number; c
   return { cx, cy, r: Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) };
 }
 
-/** Animate the theme switch only with View Transitions, without reduced motion, and one at a time. */
-export function canAnimateTheme(doc: { startViewTransition?: unknown }, reduced: boolean, running: boolean): boolean {
-  return typeof doc.startViewTransition === "function" && !reduced && !running;
+/** Animate the theme switch only with View Transitions, visible tab, without reduced motion, and one at a time. */
+export function canAnimateTheme(
+  doc: { startViewTransition?: unknown; visibilityState?: string },
+  reduced: boolean,
+  running: boolean,
+): boolean {
+  return typeof doc.startViewTransition === "function" && doc.visibilityState !== "hidden" && !reduced && !running;
 }

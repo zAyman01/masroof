@@ -59,6 +59,7 @@ export default async function LedgerYearPage({ params }: { params: Promise<{ yea
         title={yearLabel}
         searchPlaceholder={fill(t.ledgerSearchYear, { year: yearLabel })}
         showFilters={false}
+        userId={profile.id}
         idleContent={
           <LedgerPeriods
             title={t.ledgerMonthsList}

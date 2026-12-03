@@ -12,21 +12,44 @@ import type { Category, Cycle, Txn } from "@masroof/domain/types";
  * completed cycle back to the oldest one with at least one txn.
  */
 export async function buildSnapshot(db: Db, userId: number, today: string): Promise<LedgerSnapshot> {
-  const user = await getUser(db, userId);
+  const [user, categoryList] = await Promise.all([getUser(db, userId), getCategories(db)]);
   const cycle = cycleFor(today, user.payDay);
-  await ensureSalary(db, userId, cycle);
-  const load = async (c: Cycle): Promise<CycleData> => ({ cycle: c, txns: await listTxns(db, userId, c.start, c.end) });
+  await ensureSalary(db, userId, cycle, { user, categories: categoryList });
   const cycles = completedCycles(today, user.payDay, CONFIG.lookbackCycles);
-  const past = await Promise.all(cycles.map(load));
+  const rangeStart = cycles.length > 0 ? cycles[cycles.length - 1]!.start : cycle.start;
+
+  const [allTxns, fixedItems, goals] = await Promise.all([
+    listTxns(db, userId, rangeStart, cycle.end),
+    listFixedItems(db, userId),
+    listGoals(db, userId),
+  ]);
+
+  const currentTxns: Txn[] = [];
+  const pastBuckets: Txn[][] = cycles.map(() => []);
+  for (const t of allTxns) {
+    if (t.date >= cycle.start && t.date <= cycle.end) {
+      currentTxns.push(t);
+      continue;
+    }
+    for (let i = 0; i < cycles.length; i++) {
+      const c = cycles[i]!;
+      if (t.date >= c.start && t.date <= c.end) {
+        pastBuckets[i]!.push(t);
+        break;
+      }
+    }
+  }
+
+  const past: CycleData[] = cycles.map((c, i) => ({ cycle: c, txns: pastBuckets[i]! }));
   const oldest = past.findLastIndex((c) => c.txns.length > 0);
   return {
     today,
     salary: user.salary,
-    current: await load(cycle),
+    current: { cycle, txns: currentTxns },
     past: past.slice(0, oldest + 1),
-    categories: Object.fromEntries((await getCategories(db)).map((c) => [c.id, c])),
-    fixedItems: (await listFixedItems(db, userId)).map((f) => ({ categoryId: f.categoryId, expected: f.expectedAmount })),
-    goals: await listGoals(db, userId),
+    categories: Object.fromEntries(categoryList.map((c) => [c.id, c])),
+    fixedItems: fixedItems.map((f) => ({ categoryId: f.categoryId, expected: f.expectedAmount })),
+    goals,
   };
 }
 

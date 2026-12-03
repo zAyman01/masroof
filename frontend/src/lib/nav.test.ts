@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { isActive, navDirection, SIDEBAR_ITEMS, TAB_ITEMS } from "./nav";
 
 describe("nav", () => {
-  it("has exactly four tabs: home, ask (the only primary), insights, goals", () => {
-    expect(TAB_ITEMS.map((i) => i.href)).toEqual(["/dashboard", "/ask", "/insights", "/goals"]);
+  it("has five tabs with ask (the only primary) in the centre", () => {
+    expect(TAB_ITEMS.map((i) => i.href)).toEqual(["/dashboard", "/ledger", "/ask", "/insights", "/goals"]);
+    expect(TAB_ITEMS[2].primary).toBe(true);
     expect(TAB_ITEMS.filter((i) => i.primary).map((i) => i.href)).toEqual(["/ask"]);
   });
   it("sidebar has every tab plus ledger and settings", () => {

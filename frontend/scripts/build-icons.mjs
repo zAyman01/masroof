@@ -1,4 +1,4 @@
-// Renders Masroof Daftar Folio & Note vector, favicon, PWA, HD emblem, and OG assets.
+// Renders the simplified Folio & Note Masroof vector, favicon, PWA, HD emblem, and OG assets.
 // Run from frontend/: node scripts/build-icons.mjs
 import sharp from "sharp";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -11,46 +11,41 @@ const appDir = join(frontendDir, "src", "app");
 mkdirSync(join(pub, "icons"), { recursive: true });
 mkdirSync(join(pub, "brand"), { recursive: true });
 
+// Folio & Note mark (ADR 0007 concept, simplified by ADR 0008): green folio cover with a gold clasp,
+// crimson stitch seam, a ruled paper body and a gold currency slip. Same geometry as LogoMark in
+// src/components/Logo.tsx, flat shapes only, no inner stitch frame.
 const PALETTES = {
-  paperDay: { fg: "#0f5f51", ink: "#2a241a", acc: "#a83a2a", gld: "#8a4a08", sft: "#ecdfb8", rl: "#c9c3a2", slp: "#f4e9c8", bg: "#f4e9c8", stamp: "#a3324a" },
-  paperNight: { fg: "#86c6a4", ink: "#eee9dc", acc: "#d98b7e", gld: "#e0b872", sft: "#1c221f", rl: "#29312d", slp: "#151a18", bg: "#151a18", stamp: "#e39aa6" },
-  badgeDay: { t: "#0f4f44", tb: "#c8b77e", fg: "#f4e9c8", ink: "#dbe9e1", acc: "#e88b7a", gld: "#d8c68a", sft: "#186355", rl: "#3a7d6f", slp: "#0f4f44" },
-  badgeNight: { t: "#151a18", tb: "#c9b77c", fg: "#86c6a4", ink: "#eee9dc", acc: "#d98b7e", gld: "#c9b77c", sft: "#212925", rl: "#333d38", slp: "#151a18" },
+  paperDay: { fg: "#0f5f51", ink: "#2a241a", acc: "#a83a2a", gld: "#8a4a08", sft: "#ecdfb8", rl: "#c9c3a2", bg: "#f4e9c8", stamp: "#a3324a" },
+  paperNight: { fg: "#86c6a4", ink: "#eee9dc", acc: "#d98b7e", gld: "#e0b872", sft: "#1c221f", rl: "#29312d", bg: "#151a18", stamp: "#e39aa6" },
 };
 
-const fullShapes = (p) => `
-  <rect x="14" y="10" width="34" height="17" rx="3" fill="${p.fg}" stroke="${p.ink}" stroke-width="2.1"/>
-  <rect x="17" y="13" width="28" height="11" rx="1.5" fill="none" stroke="${p.slp}" stroke-width="1.2" opacity="0.65"/>
-  <circle cx="31" cy="18.5" r="4" fill="${p.gld}"/>
-  <rect x="10" y="21" width="42" height="31" rx="4" fill="${p.sft}" stroke="${p.ink}" stroke-width="2.2"/>
-  <line x1="14" y1="26" x2="48" y2="26" stroke="${p.acc}" stroke-width="1.8" stroke-dasharray="4 2.5" stroke-linecap="round"/>
-  <line x1="15" y1="34" x2="34" y2="34" stroke="${p.rl}" stroke-width="1.8" stroke-linecap="round"/>
-  <line x1="15" y1="41" x2="34" y2="41" stroke="${p.rl}" stroke-width="1.8" stroke-linecap="round"/>
-  <rect x="39" y="31" width="16" height="11" rx="3" fill="${p.gld}" stroke="${p.ink}" stroke-width="2"/>
-  <circle cx="45.5" cy="36.5" r="2.2" fill="${p.ink}"/>`;
+// `micro` drops the rule line and the seam dashes so 16-32px sizes stay readable.
+const folioShapes = (p, { micro = false } = {}) => `
+  <rect x="10" y="24" width="44" height="30" rx="5" fill="${p.sft}" stroke="${p.ink}" stroke-width="2.4"/>
+  <line x1="15" y1="36" x2="49" y2="36" stroke="${p.acc}" stroke-width="2.2" stroke-linecap="round"${micro ? "" : ' stroke-dasharray="4 3"'}/>
+  ${micro ? "" : `<line x1="15" y1="45" x2="28" y2="45" stroke="${p.rl}" stroke-width="2" stroke-linecap="round"/>`}
+  <rect x="34" y="41" width="15" height="9" rx="2.5" fill="${p.gld}" stroke="${p.ink}" stroke-width="2"/>
+  <rect x="14" y="10" width="36" height="20" rx="4" fill="${p.fg}" stroke="${p.ink}" stroke-width="2.4"/>
+  <circle cx="32" cy="20" r="4.5" fill="${p.gld}"/>`;
 
-const microShapes = (p) => `
-  <rect x="7" y="5" width="17" height="10" rx="1.8" fill="${p.fg}" stroke="${p.ink}" stroke-width="1.4"/>
-  <rect x="5" y="11.5" width="21" height="15" rx="2.5" fill="${p.sft}" stroke="${p.ink}" stroke-width="1.7"/>
-  <line x1="7.5" y1="14.8" x2="21.5" y2="14.8" stroke="${p.acc}" stroke-width="1.8" stroke-linecap="round"/>
-  <rect x="19" y="16.5" width="8.5" height="6" rx="2" fill="${p.gld}" stroke="${p.ink}" stroke-width="1.2"/>`;
-
-const badgeSvg = (p, { micro = false, scale = 1, rx = 14, border = true } = {}) => {
-  if (micro) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-      <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="7" fill="${p.t}" stroke="${p.tb}" stroke-width="1.5"/>
-      ${microShapes(p)}
-    </svg>`;
-  }
-  const inner = `<g transform="translate(32 32) scale(${scale}) translate(-32 -32)">${fullShapes(p)}</g>`;
-  const bg = border
-    ? `<rect x="1.5" y="1.5" width="61" height="61" rx="${rx}" fill="${p.t}" stroke="${p.tb}" stroke-width="2.2"/>`
-    : `<rect width="64" height="64" rx="${rx}" fill="${p.t}"/>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${bg}${inner}</svg>`;
+// App tiles (favicon, PWA, Apple touch) sit the folio on the Day paper colour. rx 0 + scale 0.8 is the maskable safe zone.
+const tileSvg = ({ micro = false, rx = 14, scale = 1 } = {}) => {
+  const p = PALETTES.paperDay;
+  const body = scale === 1 ? folioShapes(p, { micro }) : `<g transform="translate(32 32) scale(${scale}) translate(-32 -32)">${folioShapes(p, { micro })}</g>`;
+  const bg = rx > 0 ? `<rect x="2" y="2" width="60" height="60" rx="${rx}" fill="${p.bg}"/>` : `<rect width="64" height="64" fill="${p.bg}"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${bg}${body}</svg>`;
 };
 
-const transparentSvg = (p) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${fullShapes(p)}</svg>`;
+// Standalone transparent mark: Day palette, Night palette under prefers-color-scheme: dark.
+const markSvg = () => {
+  const d = PALETTES.paperDay, n = PALETTES.paperNight;
+  const vars = (p) => `--fg:${p.fg};--ink:${p.ink};--acc:${p.acc};--gld:${p.gld};--sft:${p.sft};--rl:${p.rl}`;
+  const shapes = folioShapes({ fg: "var(--fg)", ink: "var(--ink)", acc: "var(--acc)", gld: "var(--gld)", sft: "var(--sft)", rl: "var(--rl)" });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><style>:root{${vars(d)}}@media (prefers-color-scheme:dark){:root{${vars(n)}}}</style>${shapes}</svg>`;
+};
+
+// HD marks are fixed-theme rasters.
+const hdMarkSvg = (p) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${folioShapes(p)}</svg>`;
 
 function wrapPngAsIco(pngBuf, size) {
   const header = Buffer.alloc(6);
@@ -94,12 +89,11 @@ async function loadFontsCss() {
     console.warn("Google Fonts fetch failed, falling back to system fonts:", err.message);
     return "";
   }
-};
+}
 
 const ogSvg = (theme, fontCss) => {
   const isDark = theme === "dark";
   const p = isDark ? PALETTES.paperNight : PALETTES.paperDay;
-  const badge = isDark ? PALETTES.badgeNight : PALETTES.badgeDay;
   const ink2 = isDark ? "#aab0a5" : "#594f3b";
 
   const rules = Array.from({ length: 18 }, (_, i) => {
@@ -118,10 +112,7 @@ const ogSvg = (theme, fontCss) => {
     ${waves}
     <line x1="1125" y1="0" x2="1125" y2="630" stroke="${p.acc}" stroke-width="2"/>
     <line x1="1117" y1="0" x2="1117" y2="630" stroke="${p.acc}" stroke-width="2"/>
-    <g transform="translate(105 185) scale(4.0625)">
-      <rect x="1.5" y="1.5" width="61" height="61" rx="14" fill="${badge.t}" stroke="${badge.tb}" stroke-width="2.2"/>
-      ${fullShapes(badge)}
-    </g>
+    <g transform="translate(105 185) scale(4.0625)">${folioShapes(p)}</g>
     <text x="745" y="210" text-anchor="middle" direction="rtl" font-family="PlaypenOG, Amiri, Segoe UI, sans-serif" font-size="26" font-weight="700" fill="${p.acc}">دفتر مصاريف البيت</text>
     <text x="745" y="302" text-anchor="middle" direction="rtl" font-family="PlaypenOG, Amiri, Segoe UI, sans-serif" font-size="68" font-weight="800" fill="${p.ink}">مصروف · Masroof</text>
     <text x="745" y="372" text-anchor="middle" direction="rtl" font-family="AlexandriaOG, Segoe UI, sans-serif" font-size="25" font-weight="600" fill="${ink2}">قول صرفت إيه، واعرف تقدر تصرف كام النهارده.</text>
@@ -136,61 +127,27 @@ const ogSvg = (theme, fontCss) => {
 const png = (svg, size, outPath, density = 384) =>
   sharp(Buffer.from(svg), { density }).resize(size, size).png().toFile(outPath);
 
-// 1. Dynamic Light/Dark SVGs (Single Source of Truth)
-writeFileSync(
-  join(appDir, "icon.svg"),
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <style>
-    :root {
-      --t: ${PALETTES.badgeDay.t}; --tb: ${PALETTES.badgeDay.tb}; --fg: ${PALETTES.badgeDay.fg};
-      --ink: ${PALETTES.badgeDay.ink}; --acc: ${PALETTES.badgeDay.acc}; --gld: ${PALETTES.badgeDay.gld}; --sft: ${PALETTES.badgeDay.sft};
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --t: ${PALETTES.badgeNight.t}; --tb: ${PALETTES.badgeNight.tb}; --fg: ${PALETTES.badgeNight.fg};
-        --ink: ${PALETTES.badgeNight.ink}; --acc: ${PALETTES.badgeNight.acc}; --gld: ${PALETTES.badgeNight.gld}; --sft: ${PALETTES.badgeNight.sft};
-      }
-    }
-  </style>
-  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="7" fill="var(--t)" stroke="var(--tb)" stroke-width="1.5"/>
-  ${microShapes({ fg: "var(--fg)", ink: "var(--ink)", acc: "var(--acc)", gld: "var(--gld)", sft: "var(--sft)" }).trim()}
-</svg>\n`,
-);
-
-writeFileSync(
-  join(pub, "brand", "mark.svg"),
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <style>
-    :root {
-      --fg: ${PALETTES.paperDay.fg}; --ink: ${PALETTES.paperDay.ink}; --acc: ${PALETTES.paperDay.acc};
-      --gld: ${PALETTES.paperDay.gld}; --sft: ${PALETTES.paperDay.sft}; --rl: ${PALETTES.paperDay.rl}; --slp: ${PALETTES.paperDay.slp};
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --fg: ${PALETTES.paperNight.fg}; --ink: ${PALETTES.paperNight.ink}; --acc: ${PALETTES.paperNight.acc};
-        --gld: ${PALETTES.paperNight.gld}; --sft: ${PALETTES.paperNight.sft}; --rl: ${PALETTES.paperNight.rl}; --slp: ${PALETTES.paperNight.slp};
-      }
-    }
-  </style>
-  ${fullShapes({ fg: "var(--fg)", ink: "var(--ink)", acc: "var(--acc)", gld: "var(--gld)", sft: "var(--sft)", rl: "var(--rl)", slp: "var(--slp)" }).trim()}
-</svg>\n`,
-);
+// 1. Vector marks (micro omits rule line and seam dashes for 16-32px legibility)
+writeFileSync(join(appDir, "icon.svg"), `${tileSvg({ micro: true })}
+`);
+writeFileSync(join(pub, "brand", "mark.svg"), `${markSvg()}
+`);
 
 // 2. PWA & Apple Touch Icons + 32px Favicon Fallback
-await png(badgeSvg(PALETTES.badgeDay, { scale: 0.9, rx: 14, border: true }), 192, join(pub, "icons/icon-192.png"));
-await png(badgeSvg(PALETTES.badgeDay, { scale: 0.9, rx: 14, border: true }), 512, join(pub, "icons/icon-512.png"));
-await png(badgeSvg(PALETTES.badgeDay, { scale: 0.72, rx: 0, border: false }), 512, join(pub, "icons/maskable-512.png"));
-await png(badgeSvg(PALETTES.badgeDay, { scale: 0.84, rx: 0, border: false }), 180, join(pub, "icons/apple-touch-icon.png"));
+await png(tileSvg(), 192, join(pub, "icons/icon-192.png"));
+await png(tileSvg(), 512, join(pub, "icons/icon-512.png"));
+await png(tileSvg({ rx: 0, scale: 0.8 }), 512, join(pub, "icons/maskable-512.png"));
+await png(tileSvg({ rx: 0 }), 180, join(pub, "icons/apple-touch-icon.png"));
 
-const fav32Buf = await sharp(Buffer.from(badgeSvg(PALETTES.badgeDay, { micro: true })), { density: 288 })
+const fav32Buf = await sharp(Buffer.from(tileSvg({ micro: true })), { density: 288 })
   .resize(32, 32)
   .png()
   .toBuffer();
 writeFileSync(join(appDir, "favicon.ico"), wrapPngAsIco(fav32Buf, 32));
 
-// 3. HD Transparent Emblems (2048x2048 Day & Night)
-await png(transparentSvg(PALETTES.paperDay), 2048, join(pub, "brand/mark-day-2048.png"), 2304);
-await png(transparentSvg(PALETTES.paperNight), 2048, join(pub, "brand/mark-night-2048.png"), 2304);
+// 3. HD transparent marks (2048x2048), Day and Night
+await png(hdMarkSvg(PALETTES.paperDay), 2048, join(pub, "brand/mark-day-2048.png"), 2304);
+await png(hdMarkSvg(PALETTES.paperNight), 2048, join(pub, "brand/mark-night-2048.png"), 2304);
 
 // 4. Open Graph Cards (1200x630 standard + 2400x1260 Retina Day & Night)
 const fontCss = await loadFontsCss();
@@ -198,4 +155,4 @@ await sharp(Buffer.from(ogSvg("light", fontCss)), { density: 72 }).png().toFile(
 await sharp(Buffer.from(ogSvg("light", fontCss)), { density: 144 }).resize(2400, 1260).png().toFile(join(pub, "brand/og-day-2400.png"));
 await sharp(Buffer.from(ogSvg("dark", fontCss)), { density: 144 }).resize(2400, 1260).png().toFile(join(pub, "brand/og-night-2400.png"));
 
-console.log("All Daftar Folio & Note icons, favicon.ico, HD marks, and OG images written");
+console.log("Simplified Masroof icons, favicon.ico, HD marks, and OG images written");

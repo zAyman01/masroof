@@ -5,15 +5,15 @@ import { MissingApiKeyError, type ModelClient } from "@/ai/model";
 import { getGuardModel, getModel } from "@/ai/openrouter-agent";
 import { parseEntries, ParseError } from "@/ai/parser";
 import { postProcess } from "@/ai/postprocess";
-import { listMerchantMemoryKeys, listRecentTxns } from "@/db/repo";
+import { listMerchantMemoryKeys, listRecentTxns, getUser } from "@/db/repo";
 import { getDb, type Db } from "@/db/client";
 import { clientIp, enforceRateLimit, rateLimitResponse } from "@/rate-limit";
 import { CONFIG } from "@masroof/domain/config";
 import { todayCairo } from "@/lib/today";
 import { isConfirmation } from "@/ai/confirm";
-import { MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured } from "@/ai/whisper";
+import { InaudibleAudioError, MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured, whisperPromptFor } from "@/ai/whisper";
 
-type Audio = { data: Buffer; mimeType: string };
+type Audio = { data: Buffer; mimeType: string; language?: "ar" | "en"; prompt?: string };
 
 export type ParseDeps = {
   getClient: () => ModelClient;
@@ -118,12 +118,17 @@ export async function handleParse(req: Request, userId: number | null, deps: Par
   let text = read.text ?? "";
   try {
     if (read.audio) {
-      text = await (deps.transcribe ?? transcribe)(read.audio);
+      let language: "ar" | "en" = "ar";
+      try {
+        language = (await getUser(db, userId)).language;
+      } catch {}
+      text = await (deps.transcribe ?? transcribe)({ ...read.audio, language, prompt: whisperPromptFor(language) });
       // A short "yes" while a confirm card is open confirms it; it is not a new purchase.
       if (read.pendingConfirm && isConfirmation(text)) return Response.json({ drafts: [], confirmIntent: true });
     }
   } catch (e) {
     if (e instanceof MissingWhisperKeyError) return error(503, "WHISPER_API_KEY not set");
+    if (e instanceof InaudibleAudioError) return Response.json({ error: "inaudible audio", code: "inaudible" }, { status: 422 });
     console.error("whisper transcription failed", e instanceof Error ? e.name : typeof e);
     return error(502, "transcription unavailable");
   }

@@ -1,9 +1,10 @@
-import { MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured } from "@/ai/whisper";
+import { InaudibleAudioError, MissingWhisperKeyError, transcribeWithWhisper, whisperConfigured, whisperPromptFor } from "@/ai/whisper";
 import { clientIp, enforceRateLimit, rateLimitResponse } from "@/rate-limit";
 import { getDb, type Db } from "@/db/client";
+import { getUser } from "@/db/repo";
 import { CONFIG } from "@masroof/domain/config";
 
-export type AudioInput = { data: Buffer; mimeType: string };
+export type AudioInput = { data: Buffer; mimeType: string; language?: "ar" | "en"; prompt?: string };
 
 export type TranscribeDeps = {
   getDb: () => Db | Promise<Db>;
@@ -62,11 +63,18 @@ export async function handleTranscribe(req: Request, userId: number | null, deps
 
   const audio = await readAudio(req);
   if (audio instanceof Response) return audio;
+  let language: "ar" | "en" = "ar";
   try {
-    const text = await deps.transcribe(audio);
+    language = (await getUser(db, userId)).language;
+  } catch {
+    // Fallback to Arabic if user lookup fails unexpectedly.
+  }
+  try {
+    const text = await deps.transcribe({ ...audio, language, prompt: whisperPromptFor(language) });
     return Response.json({ text });
   } catch (e) {
     if (e instanceof MissingWhisperKeyError) return error(503, "WHISPER_API_KEY not set");
+    if (e instanceof InaudibleAudioError) return Response.json({ error: "inaudible audio", code: "inaudible" }, { status: 422 });
     console.error("whisper transcription failed", e instanceof Error ? e.name : typeof e);
     return error(502, "transcription unavailable");
   }

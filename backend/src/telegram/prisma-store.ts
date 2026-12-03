@@ -44,6 +44,14 @@ export class PrismaTelegramStore implements TelegramStore {
     return link?.userId ?? null;
   }
 
+  async getTelegramLinkByUserId(userId: number): Promise<{ chatId: string; createdAt: number } | null> {
+    const link = await this.client.channelLink.findFirst({
+      where: { userId, channel: "telegram" },
+      select: { address: true, createdAt: true },
+    });
+    return link ? { chatId: link.address, createdAt: link.createdAt } : null;
+  }
+
   async createTelegramLinkToken(userId: number, tokenHash: string, expiresAt: number, nowSec: number): Promise<void> {
     await this.client.telegramLinkToken.create({ data: { userId, tokenHash, expiresAt, createdAt: nowSec } });
   }
@@ -78,6 +86,12 @@ export class PrismaTelegramStore implements TelegramStore {
 
   async unlinkTelegram(chatId: string): Promise<boolean> {
     const removed = await this.client.channelLink.deleteMany({ where: { channel: "telegram", address: chatId } });
+    return removed.count > 0;
+  }
+
+  async unlinkTelegramByUserId(userId: number): Promise<boolean> {
+    const removed = await this.client.channelLink.deleteMany({ where: { userId, channel: "telegram" } });
+    await this.client.pendingDraft.deleteMany({ where: { userId, channel: "telegram" } });
     return removed.count > 0;
   }
 

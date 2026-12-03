@@ -18,6 +18,6 @@ export default async function DashboardPage() {
     backendFetch<InsightsSlice>(`/api/insights?today=${today}`).catch((): InsightsSlice => ({ findings: [], categories: [] })),
   ]);
   return (
-    <DashboardView data={data} insights={insights} name={profile.name} lang={profile.language} today={today} hour={Number(CAIRO_HOUR.format(new Date()))} />
+    <DashboardView data={data} insights={insights} name={profile.name} lang={profile.language} today={today} hour={Number(CAIRO_HOUR.format(new Date()))} userId={profile.id} />
   );
 }

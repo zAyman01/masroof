@@ -180,7 +180,7 @@ export function ConfirmCard({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-9 text-ink-2"
+                  className="size-11 text-ink-2"
                   disabled={submitting}
                   onClick={() => setRows((rs) => rs.filter((r) => r.draft.draftId !== d.draftId))}
                 >
@@ -202,13 +202,14 @@ export function ConfirmCard({
                 </ul>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor={fid("amount")}>{t.amount}</Label>
                   <Input
                     id={fid("amount")}
                     className={cn("num h-11 text-lg font-semibold", amountFlagged && AMBER)}
                     inputMode="decimal"
+                    placeholder={t.placeholderAmount}
                     value={row.amountText}
                     disabled={submitting}
                     aria-invalid={showErrors && !amountOk}
@@ -259,11 +260,12 @@ export function ConfirmCard({
                     onChange={(e) => patch(d.draftId, { date: e.target.value })}
                   />
                 </div>
-                <div className="col-span-2 space-y-2">
+                <div className="space-y-2 sm:col-span-2">
                   <Label htmlFor={fid("note")}>{t.note}</Label>
                   <Input
                     id={fid("note")}
                     className="h-11"
+                    placeholder={t.placeholderNote}
                     value={d.note}
                     maxLength={200}
                     disabled={submitting}

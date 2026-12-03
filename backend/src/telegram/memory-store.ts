@@ -21,6 +21,11 @@ export class MemoryTelegramStore implements TelegramStore {
     return this.links.find((link) => link.chatId === chatId)?.userId ?? null;
   }
 
+  async getTelegramLinkByUserId(userId: number): Promise<{ chatId: string; createdAt: number } | null> {
+    const link = this.links.find((candidate) => candidate.userId === userId);
+    return link ? { chatId: link.chatId, createdAt: link.createdAt } : null;
+  }
+
   async createTelegramLinkToken(userId: number, tokenHash: string, expiresAt: number, nowSec: number): Promise<void> {
     this.tokens.push({ userId, tokenHash, expiresAt, usedAt: null, createdAt: nowSec });
   }
@@ -42,6 +47,13 @@ export class MemoryTelegramStore implements TelegramStore {
   async unlinkTelegram(chatId: string): Promise<boolean> {
     const before = this.links.length;
     this.links = this.links.filter((link) => link.chatId !== chatId);
+    return this.links.length !== before;
+  }
+
+  async unlinkTelegramByUserId(userId: number): Promise<boolean> {
+    const before = this.links.length;
+    this.links = this.links.filter((link) => link.userId !== userId);
+    this.pendingDrafts = this.pendingDrafts.filter((draft) => draft.userId !== userId);
     return this.links.length !== before;
   }
 

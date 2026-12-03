@@ -119,10 +119,35 @@ describe("fallbackAnswer", () => {
       { count: 5, total: 75000 },
       { count: 6, expense: { total: 75000 }, income: { total: 1800000 } },
     ],
+    list_goals: [{ count: 2 }],
+    get_settings_overview: [{ salary: { amount: 1800000 }, payDay: 25, fixedCount: 3, targetCount: 1 }],
+    propose_goal: [
+      { target: { amount: 2000000 }, required: 300000, meanSurplus: 400000, feasible: true },
+      { target: { amount: 2000000 }, required: 300000, meanSurplus: 100000, feasible: false },
+      { target: { amount: 2000000 }, required: null, meanSurplus: null, feasible: "unknown" },
+    ],
+    propose_fixed_item: [{ expected: { amount: 400000 } }],
+    propose_target: [
+      { targetAmount: { amount: 150000 } },
+      { targetAmount: null },
+    ],
+    propose_profile: [{ payDay: 28 }],
+    propose_entry_undo: [{ amount: 25000 }],
+    propose_entry_edit: [{ amount: 35000 }],
+    propose_goal_drop: [{ target: { amount: 2000000 } }],
+    propose_fixed_item_drop: [{ expected: { amount: 400000 } }],
+    propose_target_drop: [
+      { targetAmount: { amount: 150000 } },
+      { targetAmount: null },
+    ],
+    propose_finding_action: [
+      { targetAmount: { amount: 120000 } },
+      { targetAmount: null },
+    ],
   };
   const FORBIDDEN = /\b(buy|don'?t buy|because|should)\b|بسبب|اشتري|متشتريش/i;
 
-  it("covers all 10 tools", async () => {
+  it("covers all 22 tools", async () => {
     expect([...FALLBACK_TOOLS].sort()).toEqual(Object.keys(samples).sort());
   });
 

@@ -18,8 +18,9 @@ describe("circleReveal", () => {
 });
 
 describe("canAnimateTheme", () => {
-  const vt = { startViewTransition() {} };
+  const vt = { startViewTransition() {}, visibilityState: "visible" };
   it("needs the View Transitions API", () => expect(canAnimateTheme({}, false, false)).toBe(false));
+  it("skips when the document is hidden", () => expect(canAnimateTheme({ ...vt, visibilityState: "hidden" }, false, false)).toBe(false));
   it("is off under reduced motion", () => expect(canAnimateTheme(vt, true, false)).toBe(false));
   it("skips while a reveal is already running", () => expect(canAnimateTheme(vt, false, true)).toBe(false));
   it("animates otherwise", () => expect(canAnimateTheme(vt, false, false)).toBe(true));

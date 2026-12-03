@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_GUARD_MODELS,
   DEFAULT_MODELS,
+  createOpenRouterModel,
   fromOpenAIMessage,
+  getGuardModel,
   guardModelChain,
   modelChain,
   parseModelList,
@@ -50,5 +52,36 @@ describe("OpenAI message mapping", () => {
     expect(
       fromOpenAIMessage({ content: "hi", tool_calls: [{ id: "x", type: "function", function: { name: "f", arguments: '{"k":2}' } }] }),
     ).toEqual({ role: "model", parts: [{ text: "hi" }, { functionCall: { id: "x", name: "f", args: { k: 2 } } }] });
+  });
+});
+
+describe("OpenRouter reasoning options", () => {
+  it("omits reasoning when reasoningEffort is none (including guard model)", async () => {
+    const payloads: Record<string, unknown>[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url, init) => {
+      payloads.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    try {
+      const guard = getGuardModel({ OPENROUTER_API_KEY: "test-key" });
+      expect(guard).not.toBeNull();
+      await guard!.generateJson({ systemInstruction: "s", text: "hi", responseJsonSchema: {} });
+
+      const explicitNone = createOpenRouterModel({ OPENROUTER_API_KEY: "test-key" }, ["m"], { reasoningEffort: "none" })!;
+      await explicitNone.generateJson({ systemInstruction: "s", text: "hi", responseJsonSchema: {} });
+
+      const defaultClient = createOpenRouterModel({ OPENROUTER_API_KEY: "test-key" }, ["m"])!;
+      await defaultClient.generateJson({ systemInstruction: "s", text: "hi", responseJsonSchema: {} });
+
+      expect(payloads[0]).not.toHaveProperty("reasoning");
+      expect(payloads[1]).not.toHaveProperty("reasoning");
+      expect(payloads[2]).toHaveProperty("reasoning", { effort: "low" });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { LogOutIcon } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { isActive, navDirection, SIDEBAR_ITEMS } from "@/lib/nav";
+import { isActive, SIDEBAR_ITEMS } from "@/lib/nav";
 import type { Dict } from "@/lib/i18n";
 import { signOut } from "@/lib/sign-out";
 import { cn } from "@/lib/utils";
@@ -27,12 +27,10 @@ export function Sidebar({ t }: { t: Dict }) {
         <ul className="space-y-1.5">
           {SIDEBAR_ITEMS.map(({ href, labelKey, icon: Icon }) => {
             const active = isActive(pathname, href);
-            const turn = navDirection(pathname, href);
             return (
               <li key={href}>
                 <Link
                   href={href}
-                  transitionTypes={turn ? [turn] : undefined}
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "-me-px flex h-11 items-center gap-3 rounded-s-md border-y border-s border-transparent px-3 text-sm font-medium text-ink-2 transition-colors hover:bg-paper/60 hover:text-ink",

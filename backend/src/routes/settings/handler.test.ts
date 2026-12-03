@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb, migrate, type Db } from "@/db/client";
 import { countRows, getUser, listFixedItems } from "@/db/repo";
-import { handleGetSettings, handlePatchLanguage, handlePostSettings, type SettingsDeps } from "./handler";
+import {
+  handleDeleteFixedItem,
+  handleGetSettings,
+  handlePatchLanguage,
+  handlePatchProfile,
+  handlePostFixedItem,
+  handlePostSettings,
+  type SettingsDeps,
+} from "./handler";
 
 let db: Db;
 const deps = (): SettingsDeps => ({ getDb: () => db });
@@ -147,5 +155,70 @@ describe("/api/settings", async () => {
       deps(),
     );
     expect(r400.status).toBe(400);
+  });
+
+  it("POST /fixed-items upserts a single fixed item and rejects variable categories", async () => {
+    const { userId } = await (await handlePostSettings(post(profile), newLogin, deps())).json();
+    const ok = await handlePostFixedItem(
+      new Request("http://localhost/api/settings/fixed-items", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Rent", categoryKey: "rent", expected: 4800 }),
+      }),
+      { authId: "auth-a", userId },
+      deps(),
+    );
+    expect(ok.status).toBe(200);
+    expect((await listFixedItems(db, userId)).find((x) => x.name === "Rent")?.expectedAmount).toBe(480_000);
+
+    const bad = await handlePostFixedItem(
+      new Request("http://localhost/api/settings/fixed-items", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Food", categoryKey: "groceries", expected: 500 }),
+      }),
+      { authId: "auth-a", userId },
+      deps(),
+    );
+    expect(bad.status).toBe(400);
+  });
+
+  it("PATCH /profile updates salary, payDay, name, or language", async () => {
+    const { userId } = await (await handlePostSettings(post(profile), newLogin, deps())).json();
+    const res = await handlePatchProfile(
+      new Request("http://localhost/api/settings/profile", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ salary: "15,000", payDay: 1, language: "en" }),
+      }),
+      { authId: "auth-a", userId },
+      deps(),
+    );
+    expect(res.status).toBe(200);
+    expect(await getUser(db, userId)).toMatchObject({ name: "Mona", salary: 1_500_000, payDay: 1, language: "en" });
+  });
+
+  it("POST /fixed-items updates by id and DELETE /fixed-items/:id removes owned item", async () => {
+    const { userId } = await (await handlePostSettings(post(profile), newLogin, deps())).json();
+    const rent = (await listFixedItems(db, userId)).find((x) => x.name === "Rent")!;
+    const renamed = await handlePostFixedItem(
+      new Request("http://localhost/api/settings/fixed-items", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: rent.id, name: "Home Rent", categoryKey: "rent", expected: 4500 }),
+      }),
+      { authId: "auth-a", userId },
+      deps(),
+    );
+    expect(renamed.status).toBe(200);
+    expect((await listFixedItems(db, userId)).find((x) => x.id === rent.id)).toMatchObject({
+      name: "Home Rent",
+      expectedAmount: 450_000,
+    });
+
+    const del = await handleDeleteFixedItem(String(rent.id), { authId: "auth-a", userId }, deps());
+    expect(del.status).toBe(200);
+    expect((await listFixedItems(db, userId)).some((x) => x.id === rent.id)).toBe(false);
+    expect((await handleDeleteFixedItem(String(rent.id), { authId: "auth-a", userId }, deps())).status).toBe(404);
   });
 });

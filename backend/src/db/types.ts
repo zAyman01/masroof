@@ -26,6 +26,15 @@ export type NewTxn = {
   source: TxnSource;
 };
 
+export type TxnPatch = Partial<{
+  date: string;
+  amount: Piasters;
+  type: "income" | "expense";
+  categoryId: number;
+  merchantNorm: string;
+  note: string;
+}>;
+
 export type FixedItem = { id: number; name: string; categoryId: number; expectedAmount: Piasters };
 export type FixedItemInput = Omit<FixedItem, "id"> & { id?: number };
 
@@ -114,6 +123,7 @@ export interface Db {
   listTxns(userId: number, from: string, to: string): Promise<Txn[]>;
   listRecentTxns(userId: number, sinceMs: number): Promise<RecentTxnRow[]>;
   insertTxns(userId: number, batchId: string, rows: NewTxn[]): Promise<number[]>;
+  updateTxn(userId: number, id: number, patch: TxnPatch): Promise<boolean>;
   softDeleteTxn(userId: number, id: number): Promise<void>;
   restoreTxn(userId: number, id: number): Promise<void>;
 
@@ -129,8 +139,10 @@ export interface Db {
 
   listFixedItems(userId: number): Promise<FixedItem[]>;
   upsertFixedItem(userId: number, item: FixedItemInput): Promise<number>;
+  deleteFixedItem(userId: number, id: number): Promise<boolean>;
   listGoals(userId: number): Promise<Goal[]>;
   upsertGoal(userId: number, goal: GoalInput): Promise<number>;
+  deleteGoal(userId: number, id: number): Promise<boolean>;
 
   getMerchantMemory(userId: number, merchantNorm: string): Promise<number | null>;
   listMerchantMemoryKeys(userId: number): Promise<Record<string, string>>;
@@ -142,6 +154,7 @@ export interface Db {
   incrementFeedback(userId: number, findingType: string): Promise<void>;
   insertTarget(userId: number, t: NewTarget): Promise<number>;
   listTargets(userId: number): Promise<Target[]>;
+  deleteTarget(userId: number, id: number): Promise<boolean>;
 
   countRows(table: TableName): Promise<number>;
 }

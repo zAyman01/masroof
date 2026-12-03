@@ -3,8 +3,7 @@ import type { AppEnv } from "../../auth/middleware";
 import { detectRecurring } from "@masroof/domain/recurring";
 import { safeToSpend } from "@masroof/domain/formulas";
 import { resolveToday } from "../../lib/today";
-import { getFindings } from "../../services/coach";
-import { buildSnapshot } from "../../services/ledger";
+import { getFindingsWithSnapshot } from "../../services/coach";
 
 export const insightsRoute = new Hono<AppEnv>();
 
@@ -15,8 +14,7 @@ insightsRoute.get("/", async (c) => {
     const db = c.var.db;
     const today = resolveToday(c.req.query("today"));
     if (today === null) return c.json({ error: "today must be YYYY-MM-DD" }, 400);
-    const coach = await getFindings(db, userId, today);
-    const snapshot = await buildSnapshot(db, userId, today);
+    const { payload: coach, snapshot } = await getFindingsWithSnapshot(db, userId, today);
     return c.json({
       today,
       suppressed: coach.suppressed,

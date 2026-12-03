@@ -23,12 +23,28 @@ export const SEED_CATEGORIES: readonly SeedCategory[] = [
   { key: "other_income", nameAr: "دخل آخر", nameEn: "Other Income", kind: "income", nature: "variable", essential: false },
 ];
 
+const categoryCache = new WeakMap<Db, Promise<Category[]>>();
+
 /** Insert any missing seed categories. Safe to call repeatedly. */
 export async function seedCategories(db: Db): Promise<void> {
   await db.seedCategories();
+  categoryCache.delete(db);
 }
 
-/** All categories ordered by id. Callers build key -> id maps from this. */
+/** All categories ordered by id. Cached per Db instance so hot endpoints avoid repeated static reads. */
 export async function getCategories(db: Db): Promise<Category[]> {
-  return db.listCategories();
+  const cached = categoryCache.get(db);
+  if (cached) return cached;
+  const load = db.listCategories().then(
+    (rows) => {
+      if (rows.length === 0) categoryCache.delete(db);
+      return rows;
+    },
+    (err) => {
+      categoryCache.delete(db);
+      throw err;
+    },
+  );
+  categoryCache.set(db, load);
+  return load;
 }

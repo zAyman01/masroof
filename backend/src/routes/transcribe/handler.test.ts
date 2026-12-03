@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { MissingWhisperKeyError } from "@/ai/whisper";
+import { InaudibleAudioError, MissingWhisperKeyError } from "@/ai/whisper";
 import { getDb, migrate, type Db } from "@/db/client";
 import { createUser } from "@/db/repo";
 import { handleTranscribe, type TranscribeDeps } from "./handler";
@@ -57,5 +57,38 @@ describe("POST /api/transcribe", () => {
 
   it("409 with no profile", async () => {
     expect((await handleTranscribe(audioReq(), null, deps())).status).toBe(409);
+  });
+
+  it("422 with code=inaudible when Whisper detects silence/inaudible audio", async () => {
+    const res = await handleTranscribe(
+      audioReq(),
+      userId,
+      deps({
+        transcribe: async () => {
+          throw new InaudibleAudioError();
+        },
+      }),
+    );
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "inaudible" });
+  });
+
+  it("passes the user's language and finance prompt to transcribe", async () => {
+    let seenLang: string | undefined;
+    let seenPrompt: string | undefined;
+    const res = await handleTranscribe(
+      audioReq(),
+      userId,
+      deps({
+        transcribe: async (input) => {
+          seenLang = input.language;
+          seenPrompt = input.prompt;
+          return "دفعت ٢٠٠";
+        },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(seenLang).toBe("ar");
+    expect(seenPrompt).toContain("مصروف");
   });
 });

@@ -28,6 +28,28 @@ telegramRoute.post("/webhook", async (c) => {
 
 export const telegramApiRoute = new Hono<AppEnv>();
 
+telegramApiRoute.get("/status", async (c) => {
+  const userId = c.var.userId;
+  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, "") || null;
+  const configured = Boolean(botToken && botUsername);
+  const link = userId === null ? null : await c.var.db.telegramStore.getTelegramLinkByUserId(userId);
+  return c.json({
+    configured,
+    botUsername,
+    botUrl: botUsername ? `https://t.me/${botUsername}` : null,
+    linked: Boolean(link),
+    linkedAt: link?.createdAt ?? null,
+  });
+});
+
+telegramApiRoute.delete("/link", async (c) => {
+  const userId = c.var.userId;
+  if (userId === null) return c.json({ error: "no profile" }, 409);
+  const unlinked = await c.var.db.telegramStore.unlinkTelegramByUserId(userId);
+  return c.json({ ok: true, unlinked });
+});
+
 telegramApiRoute.post("/link-token", async (c) => {
   const userId = c.var.userId;
   if (userId === null) return c.json({ error: "no profile" }, 409);
@@ -44,5 +66,5 @@ telegramApiRoute.post("/link-token", async (c) => {
   const expiresAt = nowSec + 600;
   await c.var.db.telegramStore.createTelegramLinkToken(userId, tokenHash, expiresAt, nowSec);
 
-  return c.json({ url: `https://t.me/${botUsername}?start=${code}`, expiresAt });
+  return c.json({ url: `https://t.me/${botUsername}?start=${code}`, expiresAt, botUsername });
 });

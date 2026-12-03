@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { LogOutIcon, SettingsIcon } from "lucide-react";
+import { useRef } from "react";
+import { EllipsisVerticalIcon, LogOutIcon, SettingsIcon } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Dict } from "@/lib/i18n";
@@ -10,30 +11,51 @@ import { cn } from "@/lib/utils";
 
 const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 const iconBtn = "inline-flex size-11 items-center justify-center rounded-md text-ink-2 hover:bg-paper hover:text-ink";
+const menuItem = "flex h-12 w-full items-center gap-3 rounded-sm px-3 text-start text-ink hover:bg-paper-2";
 
-/** Brand, theme, settings and sign out. Below `lg` only; the sidebar carries them on desktop. */
+/**
+ * Below `lg`: the brand, the theme, and a menu with settings and sign out (kept off the bar so sign
+ * out is never one stray tap away). The menu is a native popover: light dismiss, Escape and focus
+ * return come from the browser. It clears the status bar (safe area) in an installed app.
+ */
 export function TopBar({ t, hasProfile }: { t: Dict; hasProfile: boolean }) {
+  const menu = useRef<HTMLDivElement>(null);
+  const close = () => menu.current?.hidePopover();
   return (
-    <header className="sticky top-0 z-20 border-b border-rule bg-paper-2/95 backdrop-blur lg:hidden">
-      <div className="mx-auto flex h-14 w-full max-w-3xl items-center gap-1 px-4 sm:px-6">
+    <header className="paper-stock-2 sticky top-0 z-20 border-b border-rule pt-[env(safe-area-inset-top)] lg:hidden">
+      <div className="mx-auto flex h-14 w-full max-w-3xl items-center gap-1 ps-4 pe-2 sm:px-6">
         <Link href={hasProfile ? "/dashboard" : "/setup"} className={cn("me-auto rounded-lg", focusRing)}>
           <Logo />
         </Link>
         <ThemeToggle t={t} />
-        {hasProfile && (
-          <Link href="/setup" className={cn(iconBtn, focusRing)}>
-            <SettingsIcon className="size-5" aria-hidden />
-            <span className="sr-only">{t.navSetup}</span>
-          </Link>
-        )}
-        <button
-          type="button"
-          onClick={signOut}
-          className={cn(iconBtn, focusRing)}
-        >
-          <LogOutIcon className="size-5 rtl:rotate-180" aria-hidden />
-          <span className="sr-only">{t.signOut}</span>
+        <button type="button" popoverTarget="app-menu" className={cn(iconBtn, focusRing)}>
+          <EllipsisVerticalIcon className="size-5" aria-hidden />
+          <span className="sr-only">{t.navMenu}</span>
         </button>
+        <div
+          ref={menu}
+          id="app-menu"
+          popover="auto"
+          className="paper-stock m-0 w-56 rounded-sm p-1.5 shadow-(--shadow-2) inset-auto end-3 top-[calc(env(safe-area-inset-top)+3.5rem)] ring-1 ring-rule"
+        >
+          {hasProfile && (
+            <Link href="/setup" onClick={close} className={cn(menuItem, focusRing)}>
+              <SettingsIcon className="size-5 text-ink-2" aria-hidden />
+              {t.navSetup}
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              void signOut();
+            }}
+            className={cn(menuItem, "text-margin", focusRing)}
+          >
+            <LogOutIcon className="size-5 rtl:rotate-180" aria-hidden />
+            {t.signOut}
+          </button>
+        </div>
       </div>
     </header>
   );

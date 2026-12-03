@@ -7,6 +7,7 @@ import { Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { LedgerTable, type EvidenceThumb } from "@/components/LedgerTable";
+import { loadTxnChatMap } from "@/lib/chat-history";
 import type { LedgerRow } from "@/lib/dashboard";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 
@@ -16,13 +17,19 @@ function subscribeHash(onChange: () => void): () => void {
 }
 
 /** Records as a ledger page, newest first, each anchored as `#txn-<id>` (the linked one is highlighted). Delete soft-deletes and offers Undo (restore). */
-export function Ledger({ rows, t, lang, title, total = false }: { rows: LedgerRow[]; t: Dict; lang: Lang; title?: string; total?: boolean }) {
+export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: LedgerRow[]; t: Dict; lang: Lang; title?: string; total?: boolean; userId?: number }) {
   const router = useRouter();
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [evidenceByTxn, setEvidenceByTxn] = useState<Record<number, EvidenceThumb[]>>({});
+  const [chatByTxn, setChatByTxn] = useState<Record<number, string>>({});
   // Synchronous guard against a double tap before `pending` re-renders.
   const busyRef = useRef(new Set<number>());
+
+  useEffect(() => {
+    if (userId === undefined) return;
+    queueMicrotask(() => setChatByTxn(loadTxnChatMap(userId)));
+  }, [userId, rows]);
 
   useEffect(() => {
     const ids = rows.map((r) => r.id);
@@ -107,6 +114,7 @@ export function Ledger({ rows, t, lang, title, total = false }: { rows: LedgerRo
           highlight={hash}
           total={total}
           evidenceByTxn={evidenceByTxn}
+          chatByTxn={chatByTxn}
           action={(r) => (
             <Button
               type="button"

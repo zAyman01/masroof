@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { localDigits, type Lang } from "@/lib/i18n";
 import type { MarketingCopy } from "@/lib/marketing-copy";
+import { Words } from "./Words";
 
 /** Six example cycles in hundreds of pounds: fixed then variable. */
 /** A stroke's place in the drawing order, as a range of the chart's scroll timeline. */
@@ -23,21 +24,21 @@ const CYCLES: [number, number][] = [
 export function Coach({ c, lang }: { c: MarketingCopy; lang: Lang }) {
   const max = 130;
   return (
-    <section aria-labelledby="coach-title" className="screen border-t border-rule bg-paper-2">
+    <section aria-labelledby="coach-title" className="screen border-t border-rule paper-stock-2">
       <div className="wrap grid items-center gap-14 lg:grid-cols-2 lg:gap-20">
         <div className="grid gap-6">
           <h2 id="coach-title" className="headline">
-            {c.coachTitle}
+            <Words text={c.coachTitle} />
           </h2>
           <p className="prose-serif">{c.coachBody}</p>
-          <aside aria-label={c.exampleLabel} className="relative mt-2 max-w-md border-s-[3px] border-margin bg-paper py-4 ps-5 pe-4 shadow-[var(--shadow-1)]">
+          <aside aria-label={c.exampleLabel} className="relative mt-2 max-w-md border-s-[3px] border-margin paper-stock py-4 ps-5 pe-4 shadow-[var(--shadow-1)]">
             <p className="font-display font-bold">{c.coachNoteTitle}</p>
             <p className="mt-1 text-ink-2">{c.coachNoteBody}</p>
             <p className="mt-3 text-sm font-bold text-green underline decoration-green/40 underline-offset-[6px]">{c.coachNoteRecords}</p>
           </aside>
         </div>
 
-        <figure aria-labelledby="cycles-title" className="grid gap-5">
+        <figure aria-labelledby="cycles-title" className="solid-on-hover grid gap-5">
           <figcaption>
             <b id="cycles-title" className="block font-display text-2xl">
               {c.cyclesTitle}

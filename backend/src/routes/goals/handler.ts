@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getDb, type Db } from "@/db/client";
 import { toPiasters } from "@masroof/domain/money";
 import { todayCairo } from "@/lib/today";
-import { createGoal, listGoalViews } from "@/services/goals";
+import { createGoal, deleteGoalById, GoalValidationError, listGoalViews, updateGoal } from "@/services/goals";
 
 export type GoalsDeps = { getDb: () => Db | Promise<Db>; today: () => string };
 
@@ -80,6 +80,72 @@ export async function handlePostGoals(req: Request, userId: number | null, deps:
     const db = await deps.getDb();
     const goal = await createGoal(db, userId, today, parsed.data);
     return Response.json({ id: goal.id, goal }, { status: 201 });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+const patchSchema = z
+  .strictObject({
+    name: z.string().trim().min(1).max(MAX_NAME).optional(),
+    target: egp.refine((p) => p > 0, "target must be positive").optional(),
+    saved: egp.optional(),
+    deadline: z.union([z.string().refine(isRealDate, "deadline must be a real YYYY-MM-DD date"), z.null()]).optional(),
+    monthlyContribution: egp.optional(),
+  })
+  .refine((b) => Object.values(b).some((v) => v !== undefined), "at least one field required");
+
+/**
+ * PATCH /api/goals/:id `{ name?, target?, saved?, deadline?, monthlyContribution? }`
+ * -> 200 `{ id, goal: GoalView }`.
+ * Errors: 400 invalid body, 404 goal not found / not owned, 409 no profile.
+ */
+export async function handlePatchGoal(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: GoalsDeps = defaultDeps,
+): Promise<Response> {
+  if (!/^\d{1,15}$/.test(rawId)) return error(404, "not found");
+  const id = Number(rawId);
+  if (userId === null) return error(409, "no profile");
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return error(400, "invalid JSON");
+  }
+  const parsed = patchSchema.safeParse(json);
+  if (!parsed.success) return error(400, "invalid goal patch");
+  const today = deps.today();
+  try {
+    const db = await deps.getDb();
+    const goal = await updateGoal(db, userId, today, id, parsed.data);
+    if (!goal) return error(404, "not found");
+    return Response.json({ id: goal.id, goal });
+  } catch (e) {
+    if (e instanceof GoalValidationError) return error(400, e.message);
+    return failure(e, "save");
+  }
+}
+
+/**
+ * DELETE /api/goals/:id -> 200 `{ id }`.
+ * Errors: 404 goal not found / not owned, 409 no profile.
+ */
+export async function handleDeleteGoal(
+  rawId: string,
+  userId: number | null,
+  deps: GoalsDeps = defaultDeps,
+): Promise<Response> {
+  if (!/^\d{1,15}$/.test(rawId)) return error(404, "not found");
+  const id = Number(rawId);
+  if (userId === null) return error(409, "no profile");
+  try {
+    const db = await deps.getDb();
+    const ok = await deleteGoalById(db, userId, id);
+    if (!ok) return error(404, "not found");
+    return Response.json({ id });
   } catch (e) {
     return failure(e, "save");
   }

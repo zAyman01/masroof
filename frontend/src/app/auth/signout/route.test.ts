@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const signOut = vi.fn(async (_?: { scope?: string }) => ({ error: null as Error | null }));
+const signOut = vi.fn<(opts?: { scope?: string }) => Promise<{ error: Error | null }>>(async () => ({ error: null }));
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: async () => ({ auth: { signOut } }) }));
 
 import { GET } from "./route";

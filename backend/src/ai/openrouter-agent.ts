@@ -94,7 +94,7 @@ export type OpenRouterOptions = {
   maxTokens?: number;
   temperature?: number;
   timeoutMs?: number;
-  reasoningEffort?: "low" | "medium" | "high";
+  reasoningEffort?: "none" | "low" | "medium" | "high";
 };
 
 /**
@@ -124,7 +124,13 @@ export function createOpenRouterModel(
         "HTTP-Referer": env.OPENROUTER_APP_URL?.trim() || "https://masroof.local",
         "X-Title": env.OPENROUTER_APP_NAME?.trim() || "Masroof",
       },
-      body: JSON.stringify({ models, temperature, max_tokens: maxTokens, reasoning: { effort: reasoningEffort }, ...body }),
+      body: JSON.stringify({
+        models,
+        temperature,
+        max_tokens: maxTokens,
+        ...(reasoningEffort !== "none" ? { reasoning: { effort: reasoningEffort } } : {}),
+        ...body,
+      }),
     });
     if (!res.ok) throw Object.assign(new Error(`openrouter ${res.status}: ${(await res.text()).slice(0, 200)}`), { status: res.status });
     const json = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: OpenAIToolCall[] } }[] };
@@ -165,7 +171,7 @@ export function getGuardModel(env: NodeJS.ProcessEnv = process.env): AgentModel 
     maxTokens: GUARD_MAX_TOKENS,
     temperature: 0,
     timeoutMs: 3_000,
-    reasoningEffort: "low",
+    reasoningEffort: "none",
   });
 }
 

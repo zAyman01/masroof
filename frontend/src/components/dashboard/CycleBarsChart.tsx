@@ -1,29 +1,47 @@
 "use client";
 
-import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
-import { useId } from "react";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, XAxis, YAxis } from "recharts";
+import { useId, useMemo } from "react";
 import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 import { ChartFrame, ChartTable } from "@/components/charts/ChartFrame";
 import { TipBox } from "@/components/charts/TipBox";
 import { formatMoney } from "@masroof/domain/money";
 import type { CyclePoint } from "@masroof/domain/series";
 import { cycleBars, type CycleBar } from "@/lib/chart-data";
+import { compactMoney } from "@/lib/chart-format";
 import type { Dict, Lang } from "@/lib/i18n";
 import { fill } from "@/lib/insights";
 
+const MONTH_FMT = {
+  ar: new Intl.DateTimeFormat("ar-EG", { month: "short" }),
+  en: new Intl.DateTimeFormat("en-GB", { month: "short" }),
+} as const;
+
 /**
  * Fixed and variable spending per cycle, stacked, newest on the end: fixed is hatched blue, variable
- * solid green, so they differ without colour. The current cycle is full strength.
+ * solid green, so they differ without colour. The current cycle is full strength. Each column carries
+ * its total above it and is named by its month; the amounts axis sits outside the plot.
  */
 export function CycleBarsChart({ history, t, lang }: { history: CyclePoint[]; t: Dict; lang: Lang }) {
   const rtl = lang === "ar";
   const hatch = `hatch-${useId().replace(/:/g, "")}`;
-  const bars = cycleBars(history, lang);
+  const bars = useMemo(() => {
+    const month = MONTH_FMT[lang];
+    return cycleBars(history, lang).map((b, i) => ({
+      ...b,
+      month: month.format(new Date(`${history[i].start}T00:00:00`)),
+      total: b.fixed + b.variable,
+    }));
+  }, [history, lang]);
   const latest = history.at(-1);
-  const config = {
-    fixed: { label: t.fixed, color: "var(--chart-2)" },
-    variable: { label: t.variable, color: "var(--chart-1)" },
-  } satisfies ChartConfig;
+  const config = useMemo(
+    () =>
+      ({
+        fixed: { label: t.fixed, color: "var(--chart-2)" },
+        variable: { label: t.variable, color: "var(--chart-1)" },
+      }) satisfies ChartConfig,
+    [t.fixed, t.variable],
+  );
   const money = (v: number) => formatMoney(v, lang);
   const empty = history.every((h) => h.fixed === 0 && h.variable === 0);
   return (
@@ -40,17 +58,16 @@ export function CycleBarsChart({ history, t, lang }: { history: CyclePoint[]; t:
         />
       }
     >
-      <ChartContainer config={config} className="h-56 w-full">
-        <BarChart data={bars} margin={{ top: 8, right: 8, left: 8, bottom: 0 }} accessibilityLayer>
+      <ChartContainer config={config} className="h-60 w-full">
+        <BarChart data={bars} margin={{ top: 24, right: 4, left: 4, bottom: 0 }} accessibilityLayer>
           <defs>
             <pattern id={hatch} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="6" stroke="var(--color-fixed)" strokeWidth="2" />
             </pattern>
           </defs>
           <CartesianGrid vertical={false} stroke="var(--rule)" strokeDasharray="2 4" />
-          <XAxis dataKey="label" reversed={rtl} tickLine={false} axisLine={{ stroke: "var(--ink-2)", strokeOpacity: 0.4 }} tickMargin={8} />
-          {/* No value axis: the cell is narrow, and the tooltip and the table carry the amounts. */}
-          <YAxis hide />
+          <XAxis dataKey="month" reversed={rtl} tickLine={false} axisLine={{ stroke: "var(--ink-2)", strokeOpacity: 0.45 }} tickMargin={8} />
+          <YAxis orientation={rtl ? "right" : "left"} width="auto" tickLine={false} axisLine={false} tickCount={4} tickFormatter={(v: number) => compactMoney(v, lang)} />
           <ChartTooltip
             cursor={{ fill: "var(--paper-2)", radius: 4 } as object}
             content={
@@ -74,6 +91,17 @@ export function CycleBarsChart({ history, t, lang }: { history: CyclePoint[]; t:
             {bars.map((b) => (
               <Cell key={b.label} fillOpacity={b.current ? 1 : 0.6} />
             ))}
+            <LabelList
+              dataKey="total"
+              content={({ x, y, width, value, index }) =>
+                // A total needs about 40px; on narrower bars only the current cycle keeps its label.
+                Number(width) >= 40 || bars[Number(index)]?.current ? (
+                  <text x={Number(x) + Number(width) / 2} y={Number(y) - 8} textAnchor="middle" className="fill-ink text-[11px] font-bold">
+                    {compactMoney(Number(value), lang)}
+                  </text>
+                ) : null
+              }
+            />
           </Bar>
         </BarChart>
       </ChartContainer>

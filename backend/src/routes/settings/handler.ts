@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
-import { createUserForAuth, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
+import { createUserForAuth, deleteFixedItem, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
 import { toPiasters } from "@masroof/domain/money";
 import { foldText } from "@masroof/domain/text";
 
@@ -180,5 +180,133 @@ export async function handlePostSettings(
   } catch (e) {
     console.error("settings save failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not save settings");
+  }
+}
+
+const fixedItemSchema = z.strictObject({
+  id: z.number().int().positive().optional(),
+  name: z.string().trim().min(1).max(60),
+  categoryKey: z.string().min(1).max(60),
+  expected: egp.refine((p) => p > 0, "expected must be positive"),
+});
+
+/**
+ * POST /api/settings/fixed-items `{ id?, name, categoryKey, expected (EGP) }` -> `{ id, fixedItem }`.
+ * Upserts a single monthly fixed cost item for the current user.
+ */
+export async function handlePostFixedItem(
+  req: Request,
+  viewer: { authId: string; userId: number | null },
+  deps: SettingsDeps = defaultDeps,
+): Promise<Response> {
+  if (viewer.userId === null) return error(409, "no profile");
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return error(400, "invalid JSON");
+  }
+  const parsed = fixedItemSchema.safeParse(json);
+  if (!parsed.success) return error(400, "invalid fixed item body");
+  const item = parsed.data;
+  const userId = viewer.userId;
+
+  try {
+    const db = await deps.getDb();
+    const category = (await getCategories(db)).find((c) => c.key === item.categoryKey);
+    if (!category || category.kind !== "expense" || category.nature !== "fixed") {
+      return error(400, "fixed items need a fixed expense category");
+    }
+    const id = await oneAtATime(viewer.authId, async () => {
+      const existing = await listFixedItems(db, userId);
+      if (item.id !== undefined) {
+        if (!existing.some((x) => x.id === item.id)) return null;
+        return upsertFixedItem(db, userId, { id: item.id, name: item.name, categoryId: category.id, expectedAmount: item.expected });
+      }
+      const match = existing.find((x) => x.categoryId === category.id && foldText(x.name) === foldText(item.name));
+      return upsertFixedItem(
+        db,
+        userId,
+        match
+          ? { id: match.id, name: item.name, categoryId: category.id, expectedAmount: item.expected }
+          : { name: item.name, categoryId: category.id, expectedAmount: item.expected },
+      );
+    });
+    if (id === null) return error(404, "not found");
+    return Response.json({ id, fixedItem: { id, name: item.name, categoryKey: category.key, expected: item.expected } });
+  } catch (e) {
+    console.error("fixed item save failed", e instanceof Error ? e.name : typeof e);
+    return error(500, "could not save fixed item");
+  }
+}
+
+/** DELETE /api/settings/fixed-items/:id -> `{ id }`. */
+export async function handleDeleteFixedItem(
+  rawId: string,
+  viewer: { authId: string; userId: number | null },
+  deps: SettingsDeps = defaultDeps,
+): Promise<Response> {
+  if (!/^\d{1,15}$/.test(rawId)) return error(404, "not found");
+  const id = Number(rawId);
+  if (viewer.userId === null) return error(409, "no profile");
+  const userId = viewer.userId;
+
+  try {
+    const db = await deps.getDb();
+    const ok = await oneAtATime(viewer.authId, () => deleteFixedItem(db, userId, id));
+    if (!ok) return error(404, "not found");
+    return Response.json({ id });
+  } catch (e) {
+    console.error("fixed item delete failed", e instanceof Error ? e.name : typeof e);
+    return error(500, "could not delete fixed item");
+  }
+}
+
+const profilePatchSchema = z
+  .strictObject({
+    name: z.string().trim().min(1).max(60).optional(),
+    salary: egp.optional(),
+    payDay: z.number().int().min(1).max(31).optional(),
+    language: z.enum(["ar", "en"]).optional(),
+  })
+  .refine((b) => Object.values(b).some((v) => v !== undefined), "at least one field required");
+
+/**
+ * PATCH /api/settings/profile `{ name?, salary?, payDay?, language? }` -> `{ name, language, salary, payDay }`.
+ */
+export async function handlePatchProfile(
+  req: Request,
+  viewer: { authId: string; userId: number | null },
+  deps: SettingsDeps = defaultDeps,
+): Promise<Response> {
+  if (viewer.userId === null) return error(409, "no profile");
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return error(400, "invalid JSON");
+  }
+  const parsed = profilePatchSchema.safeParse(json);
+  if (!parsed.success) return error(400, "invalid profile patch");
+  const patch = parsed.data;
+  const userId = viewer.userId;
+
+  try {
+    const db = await deps.getDb();
+    const updated = await oneAtATime(viewer.authId, async () => {
+      const user = await getUser(db, userId);
+      const next = {
+        name: patch.name ?? user.name,
+        language: patch.language ?? user.language,
+        salary: patch.salary ?? user.salary,
+        payDay: patch.payDay ?? user.payDay,
+      };
+      await updateUser(db, userId, next);
+      return next;
+    });
+    return Response.json(updated);
+  } catch (e) {
+    console.error("profile update failed", e instanceof Error ? e.name : typeof e);
+    return error(500, "could not update profile");
   }
 }

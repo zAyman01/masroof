@@ -1,0 +1,93 @@
+import type { Piasters } from "@masroof/domain/types";
+
+export type TargetKind = "weekly_allowance" | "category_cap" | "goal_boost" | "bill_review";
+
+export type AgentAction =
+  | {
+      kind: "create_goal";
+      name: string;
+      target: Piasters;
+      saved: Piasters;
+      deadline: string;
+      monthlyContribution: Piasters;
+    }
+  | {
+      kind: "update_goal";
+      goalId: number;
+      name: string;
+      target: Piasters;
+      saved: Piasters;
+      deadline: string | null;
+      monthlyContribution: Piasters;
+    }
+  | {
+      kind: "upsert_fixed_item";
+      fixedItemId?: number;
+      name: string;
+      categoryKey: string;
+      expected: Piasters;
+    }
+  | {
+      kind: "create_target";
+      targetKind: TargetKind;
+      categoryKey: string | null;
+      amount: Piasters | null;
+    }
+  | {
+      kind: "update_profile";
+      salary?: Piasters;
+      payDay?: number;
+      name?: string;
+      language?: "ar" | "en";
+    }
+  | {
+      kind: "delete_entry";
+      entryId: number;
+      date: string;
+      amount: Piasters;
+      merchantNorm: string;
+      note: string;
+      categoryKey: string | null;
+    }
+  | {
+      kind: "edit_entry";
+      entryId: number;
+      date: string;
+      amount: Piasters;
+      type: "expense" | "income";
+      categoryKey: string;
+      merchantNorm: string;
+      note: string;
+    }
+  | {
+      kind: "delete_goal";
+      goalId: number;
+      name: string;
+      target: Piasters;
+      saved: Piasters;
+    }
+  | {
+      kind: "delete_fixed_item";
+      fixedItemId: number;
+      name: string;
+      categoryKey: string | null;
+      expected: Piasters;
+    }
+  | {
+      kind: "delete_target";
+      targetId: number;
+      targetKind: TargetKind;
+      categoryKey: string | null;
+      amount: Piasters | null;
+    }
+  | {
+      kind: "finding_action";
+      findingKey: string;
+      action: "accept" | "dismiss" | "snooze" | "not_helpful";
+      findingType: string;
+      subject: string;
+      targetKind?: TargetKind;
+      categoryId?: number;
+      categoryKey?: string | null;
+      amount?: Piasters | null;
+    };

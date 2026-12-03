@@ -37,10 +37,12 @@ export type TelegramLinkResult = "linked" | "conflict";
 
 export interface TelegramStore {
   findTelegramUserId(chatId: string): Promise<number | null>;
+  getTelegramLinkByUserId(userId: number): Promise<{ chatId: string; createdAt: number } | null>;
   createTelegramLinkToken(userId: number, tokenHash: string, expiresAt: number, nowSec: number): Promise<void>;
   consumeTelegramLinkToken(tokenHash: string, nowSec: number): Promise<number | null>;
   linkTelegram(userId: number, chatId: string, nowSec: number): Promise<TelegramLinkResult>;
   unlinkTelegram(chatId: string): Promise<boolean>;
+  unlinkTelegramByUserId(userId: number): Promise<boolean>;
 
   appendConversationMessage(userId: number, role: HistoryMessage["role"], channel: string, text: string, nowSec: number): Promise<void>;
   listConversationMessages(userId: number, limit: number): Promise<HistoryMessage[]>;

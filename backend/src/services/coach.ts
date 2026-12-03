@@ -105,17 +105,34 @@ function progressFor(s: LedgerSnapshot, t: Target): TargetProgress | null {
 }
 
 async function compute(db: Db, userId: number, today: string): Promise<{ payload: CoachPayload; snapshot: LedgerSnapshot }> {
-  const snapshot = await buildSnapshot(db, userId, today);
-  const hidden = hiddenSeries(await getFindingStates(db, userId), snapshot.current.cycle.start);
+  const [snapshot, findingStates, feedback, rawTargets] = await Promise.all([
+    buildSnapshot(db, userId, today),
+    getFindingStates(db, userId),
+    getFeedback(db, userId),
+    listTargets(db, userId),
+  ]);
+  const hidden = hiddenSeries(findingStates, snapshot.current.cycle.start);
   const findings = rank(
     runDetectors(snapshot).filter((f) => !hidden.has(seriesOf(f.key))),
-    await getFeedback(db, userId),
+    feedback,
   );
-  const targets = (await listTargets(db, userId)).map((target) => ({ target, progress: progressFor(snapshot, target) }));
+  const targets = rawTargets.map((target) => ({ target, progress: progressFor(snapshot, target) }));
   return {
     payload: { suppressed: confidenceFor(snapshot) === "suppressed", findings, targets },
     snapshot,
   };
+}
+
+/**
+ * The Pattern Coach payload at `today` along with its underlying LedgerSnapshot so route handlers
+ * such as GET /api/insights do not recompute buildSnapshot a second time.
+ */
+export async function getFindingsWithSnapshot(
+  db: Db,
+  userId: number,
+  today: string,
+): Promise<{ payload: CoachPayload; snapshot: LedgerSnapshot }> {
+  return compute(db, userId, today);
 }
 
 /**

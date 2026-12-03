@@ -129,7 +129,7 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
         review ? "bg-note text-note-ink" : "border-t-[3px] border-green bg-paper",
       )}
     >
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
             <span className={cn("kicker", review ? "text-note-ink" : "text-green")}>
@@ -155,22 +155,22 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
       <EvidenceChips ids={f.evidenceIds} t={t} lang={lang} />
 
       <div className={cn("flex flex-wrap gap-2 border-t border-dashed pt-4", review ? "border-note-ink/30" : "border-rule")}>
-        <Button type="button" className="h-10" disabled={busy} onClick={openAccept}>
+        <Button type="button" className="min-h-11" disabled={busy} onClick={openAccept}>
           <CheckIcon aria-hidden />
           {t.actAccept}
         </Button>
-        <Button type="button" variant="outline" className="h-10" disabled={busy} onClick={() => void act("snooze")}>
+        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void act("snooze")}>
           <BellOffIcon aria-hidden />
           {t.actSnooze}
         </Button>
-        <Button type="button" variant="ghost" className="h-10" disabled={busy} onClick={() => void act("dismiss")}>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void act("dismiss")}>
           <XIcon aria-hidden />
           {t.actDismiss}
         </Button>
         <Button
           type="button"
           variant="ghost"
-          className="h-10 opacity-80 ms-auto"
+          className="min-h-11 opacity-80 sm:ms-auto"
           disabled={busy}
           onClick={() => void act("not_helpful")}
         >
@@ -182,7 +182,7 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
       <dialog
         ref={dialogRef}
         aria-labelledby={`${ids}-dlg`}
-        className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-sm bg-paper p-0 text-ink shadow-xl ring-1 ring-rule backdrop:bg-black/40"
+        className="m-auto max-h-[90dvh] w-[min(26rem,calc(100dvw-2rem))] overflow-y-auto rounded-sm bg-paper p-0 text-ink shadow-xl ring-1 ring-rule backdrop:bg-black/40"
       >
         <form onSubmit={confirmAccept} className="space-y-4 p-5">
           <div className="flex items-start justify-between gap-3">
@@ -196,7 +196,7 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
               type="button"
               variant="ghost"
               size="icon"
-              className="-me-2 -mt-1 size-9 shrink-0 text-muted-foreground"
+              className="-me-2 -mt-1 size-11 shrink-0 text-muted-foreground"
               onClick={() => dialogRef.current?.close()}
             >
               <XIcon aria-hidden />
@@ -210,6 +210,7 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
               <Input
                 id={`${ids}-amt`}
                 inputMode="decimal"
+                placeholder={t.placeholderTargetAmount}
                 className="num h-11 text-lg font-semibold"
                 value={amount}
                 autoFocus

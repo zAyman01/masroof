@@ -1,6 +1,6 @@
 // Masroof service worker: app shell only. Mirrors src/lib/sw-policy.ts (keep in sync).
 // Never caches /api/* or app pages, so nothing private is readable after sign-out.
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v4";
 const CACHE = `masroof-shell-${CACHE_VERSION}`;
 const PRECACHE = ["/offline", "/icons/icon-192.png", "/icons/icon-512.png"];
 

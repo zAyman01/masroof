@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CategoryTotal } from "@masroof/domain/aggregates";
 import type { CyclePoint, DailySeries } from "@masroof/domain/series";
-import { categoryBars, cycleBars, spendVsIncome } from "./chart-data";
+import { categoryBars, cycleBars, dailyBudget, dailySpend, spendVsIncome } from "./chart-data";
 
 const day = (d: number, spendTotal: number, spendVariable = spendTotal) => ({
   date: `2026-11-0${d}`,
@@ -80,5 +80,29 @@ describe("categoryBars", () => {
   });
   it("returns an empty list for no expenses", () => {
     expect(categoryBars([], "en")).toEqual([]);
+  });
+});
+
+describe("dailySpend", () => {
+  const point = (day: number, spendVariable: number) => ({ date: "", day, income: 0, spendTotal: spendVariable, spendVariable });
+  it("turns the cumulative series into each day's spending and flags days over the budget", () => {
+    const daily: DailySeries = { lengthDays: 30, points: [point(1, 5000), point(2, 5000), point(3, 21000)], projectedRunOutDay: null };
+    expect(dailySpend(daily, 10000)).toEqual([
+      { day: 1, spend: 5000, over: false },
+      { day: 2, spend: 0, over: false },
+      { day: 3, spend: 16000, over: true },
+    ]);
+  });
+  it("never flags a day when there is no budget", () => {
+    const daily: DailySeries = { lengthDays: 30, points: [point(1, 5000)], projectedRunOutDay: null };
+    expect(dailySpend(daily, 0)[0].over).toBe(false);
+  });
+});
+
+describe("dailyBudget", () => {
+  it("splits what is left after fixed costs and the goal evenly over the cycle", () => {
+    expect(dailyBudget(1_212_000, 612_000, 0, 30)).toBe(20_000);
+    expect(dailyBudget(100_000, 150_000, 0, 30)).toBe(0);
+    expect(dailyBudget(100_000, 0, 0, 0)).toBe(0);
   });
 });

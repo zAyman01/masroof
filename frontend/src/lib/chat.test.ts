@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildHistory, HAND_MAX, isHandwritten, MAX_HISTORY } from "./chat";
+import { buildHistory, HAND_MAX, isHandwritten, MAX_HISTORY, textDir } from "./chat";
 
 describe("isHandwritten", () => {
   it("writes short one-line messages by hand", () => {
@@ -47,5 +47,18 @@ describe("buildHistory", () => {
     const out = buildHistory(messages);
     expect(out.length).toBeLessThanOrEqual(MAX_HISTORY);
     expect(out[0].role).toBe("user");
+  });
+});
+
+describe("textDir", () => {
+  it("follows the first strong letter, not the interface", () => {
+    expect(textDir("How much did I spend on food?", "rtl")).toBe("ltr");
+    expect(textDir("صرفت كام على الأكل؟", "ltr")).toBe("rtl");
+    expect(textDir("**٣٠٠** ج.م فاضلين", "ltr")).toBe("rtl");
+    expect(textDir("250 EGP on fuel", "rtl")).toBe("ltr");
+  });
+  it("falls back when there are no letters", () => {
+    expect(textDir("١٢٣ - 45", "rtl")).toBe("rtl");
+    expect(textDir("", "ltr")).toBe("ltr");
   });
 });

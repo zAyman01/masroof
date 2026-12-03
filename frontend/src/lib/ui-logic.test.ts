@@ -153,7 +153,8 @@ describe("findingCopy", () => {
   it("uses Arabic digits and the Arabic decimal mark in ar", () => {
     const f = finding({ type: "PriceIncrease", key: "PriceIncrease:shahid:2026-10-18", metrics: { previousAmount: 9_900, lastAmount: 12_400, stepPct: 25.3 } });
     const { title, body } = findingCopy(f, cats, DICTS.ar, "ar");
-    expect(title).toBe("سعر Shahid زاد");
+    // The English merchant is bidi-isolated (FSI … PDI) inside the Arabic title.
+    expect(title).toBe("سعر ⁨Shahid⁩ زاد");
     expect(body).toContain("٢٥٫٣");
     expect(body).toContain("٩٩ ج.م");
     expect(body).not.toMatch(/[0-9]/);

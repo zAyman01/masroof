@@ -235,10 +235,28 @@ describe("DELETE / PATCH /api/entries/[id]", () => {
     expect((await rows())).toHaveLength(1);
   });
 
-  it("PATCH rejects a body that is not { restore: true }", async () => {
+  it("PATCH rejects invalid patch bodies", async () => {
     const id = await saveOne();
     expect((await handlePatchEntry(patch({ restore: false }), String(id), userId, deps())).status).toBe(400);
-    expect((await handlePatchEntry(patch({ amount: 1 }), String(id), userId, deps())).status).toBe(400);
+    expect((await handlePatchEntry(patch({}), String(id), userId, deps())).status).toBe(400);
+    expect((await handlePatchEntry(patch({ amount: -1 }), String(id), userId, deps())).status).toBe(400);
+    expect((await handlePatchEntry(patch({ unknownField: 1 }), String(id), userId, deps())).status).toBe(400);
+  });
+
+  it("PATCH updates amount, category, date, and note on an owned entry", async () => {
+    const id = await saveOne();
+    const res = await handlePatchEntry(
+      patch({ amount: 315, categoryKey: "eating_out", note: "Lunch with friends", date: "2026-11-28" }),
+      String(id),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(200);
+    const updated = (await rows()).find((t) => t.id === id);
+    expect(updated).toMatchObject({ amount: 31_500, note: "Lunch with friends", date: "2026-11-28" });
+
+    const omar = await createUser(db, { name: "Omar", language: "en", salary: 0, payDay: 1 });
+    expect((await handlePatchEntry(patch({ amount: 100 }), String(id), omar, deps())).status).toBe(404);
   });
 
   it("409 when there is no profile", async () => {

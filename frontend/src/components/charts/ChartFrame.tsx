@@ -7,7 +7,7 @@ import type { Dict } from "@/lib/i18n";
 /** A real table for the "view as table" alternative: every chart ships one. */
 export function ChartTable({ caption, headers, rows }: { caption: string; headers: string[]; rows: string[][] }) {
   return (
-    <div className="max-h-72 overflow-auto">
+    <div data-lenis-prevent tabIndex={0} role="region" aria-label={caption} className="max-h-72 overflow-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
       <table className="w-full text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -74,9 +74,10 @@ export function ChartFrame({
   const [ref, seen] = useSeen<HTMLElement>();
   return (
     <section ref={ref} aria-labelledby={`${id}-t`} className="min-w-0">
-      <div className="mb-3.5 flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h2 id={`${id}-t`} className="font-display text-2xl leading-snug font-bold">
+      <div className="mb-3.5 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        {/* The title keeps at least 15rem; when the column is narrower the toggle drops under it. */}
+        <div className="min-w-[min(100%,15rem)] flex-1 space-y-1">
+          <h2 id={`${id}-t`} className="font-display text-2xl leading-snug font-bold text-balance">
             {title}
           </h2>
           <p id={`${id}-s`} className="text-sm text-ink-2">

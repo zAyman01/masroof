@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
+import Link from "next/link";
+import { MessageSquareTextIcon } from "lucide-react";
 import { formatMoney } from "@masroof/domain/money";
 import { catName } from "@/lib/category-options";
 import type { LedgerRow } from "@/lib/dashboard";
@@ -13,7 +15,7 @@ export type EvidenceThumb = { id: number; url: string; mimeType: string };
  * handwritten, the amount in tabular Plex, and an optional double-ruled page total of the expenses.
  * Each row is anchored as `#txn-<id>`; the `highlight` one is marked.
  */
-export function LedgerTable({
+export const LedgerTable = memo(function LedgerTable({
   rows,
   t,
   lang,
@@ -22,6 +24,7 @@ export function LedgerTable({
   total = false,
   action,
   evidenceByTxn,
+  chatByTxn,
 }: {
   rows: LedgerRow[];
   t: Dict;
@@ -31,21 +34,22 @@ export function LedgerTable({
   total?: boolean;
   action?: (row: LedgerRow) => ReactNode;
   evidenceByTxn?: Record<number, EvidenceThumb[]>;
+  chatByTxn?: Record<number, string>;
 }) {
   const rule = "border-margin/55";
   return (
-    <div className="overflow-x-auto">
+    <div data-lenis-prevent tabIndex={0} role="region" aria-label={caption} className="overflow-x-auto rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
       <table className="w-full border-collapse text-[15px]">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b-2 border-margin text-xs font-bold text-margin">
-            <th scope="col" className={cn("border-e px-2 py-1.5 text-start", rule)}>
+            <th scope="col" className={cn("border-e px-1.5 py-1.5 text-start sm:px-2", rule)}>
               {t.tblDate}
             </th>
-            <th scope="col" className="px-2 py-1.5 text-start">
+            <th scope="col" className="px-1.5 py-1.5 text-start sm:px-2">
               {t.tblItem}
             </th>
-            <th scope="col" className={cn("border-s px-2 py-1.5 text-end", rule)}>
+            <th scope="col" className={cn("border-s px-1.5 py-1.5 text-end sm:px-2", rule)}>
               {t.tblAmount}
             </th>
             {action && (
@@ -70,17 +74,22 @@ export function LedgerTable({
                   highlight === `#txn-${r.id}` && "bg-paper-2 shadow-[inset_3px_0_0_var(--amber)] rtl:shadow-[inset_-3px_0_0_var(--amber)]",
                 )}
               >
-                <td className={cn("num border-e px-2 py-1.5 text-sm whitespace-nowrap text-ink-2", rule)}>
+                <td className={cn("num border-e px-1.5 py-1.5 text-xs whitespace-nowrap text-ink-2 sm:px-2 sm:text-sm", rule)}>
                   {shortDate(r.date, lang)}
                   <span dir="ltr" className="block text-[11px]">
                     {localDigits(`#${r.id}`, lang)}
                   </span>
                 </td>
-                <td className="min-w-0 px-2 py-1.5">
-                  <span className="font-hand text-lg leading-tight">{catName(r, lang)}</span>
-                  <span className="block truncate text-xs text-ink-2">
+                <td className="min-w-0 px-1.5 py-1.5 sm:px-2">
+                  <span className="font-hand text-base leading-tight sm:text-lg">{catName(r, lang)}</span>
+                  <span className="block line-clamp-2 text-xs whitespace-normal break-words text-ink-2">
                     {tag}
-                    {extra ? ` · ${extra}` : ""}
+                    {extra ? (
+                      <>
+                        {" · "}
+                        <bdi>{extra}</bdi>
+                      </>
+                    ) : null}
                   </span>
                   {(evidenceByTxn?.[r.id]?.length ?? 0) > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1">
@@ -90,12 +99,24 @@ export function LedgerTable({
                           href={e.url}
                           target="_blank"
                           rel="noreferrer"
+                          data-cursor="zoom"
                           className="block size-8 overflow-hidden rounded-sm border border-rule bg-paper-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={e.url} alt={t.receiptPhoto} className="size-full object-cover" loading="lazy" />
                         </a>
                       ))}
+                    </div>
+                  )}
+                  {chatByTxn?.[r.id] && (
+                    <div className="mt-1.5">
+                      <Link
+                        href={`/ask?chat=${encodeURIComponent(chatByTxn[r.id])}`}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-full border border-green/35 bg-green-soft/60 px-2.5 py-1 text-[11px] font-bold text-green outline-none transition-colors hover:border-green hover:bg-green-soft focus-visible:ring-2 focus-visible:ring-ring/50"
+                      >
+                        <MessageSquareTextIcon className="size-3" aria-hidden />
+                        {t.ledgerOpenChat}
+                      </Link>
                     </div>
                   )}
                 </td>
@@ -121,4 +142,4 @@ export function LedgerTable({
       </table>
     </div>
   );
-}
+});

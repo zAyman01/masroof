@@ -56,6 +56,7 @@ export function ThemeToggle({ t }: { t: Dict }) {
     const { cx, cy, r } = circleReveal(e.currentTarget.getBoundingClientRect(), window.innerWidth, window.innerHeight);
     const vt = document.startViewTransition(apply);
     running.current = vt;
+    vt.updateCallbackDone.catch(() => {});
     vt.ready
       .then(() =>
         document.documentElement.animate(
@@ -64,9 +65,11 @@ export function ThemeToggle({ t }: { t: Dict }) {
         ),
       )
       .catch(() => {});
-    vt.finished.finally(() => {
-      if (running.current === vt) running.current = null;
-    });
+    vt.finished
+      .catch(() => {})
+      .finally(() => {
+        if (running.current === vt) running.current = null;
+      });
   };
   const Icon = theme === "light" ? SunIcon : theme === "dark" ? MoonIcon : MonitorIcon;
   const label = theme === "light" ? t.themeLight : theme === "dark" ? t.themeDark : t.themeSystem;

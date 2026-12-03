@@ -120,12 +120,15 @@ async function linkTelegramAccount(code: string, chatId: string, deps: TelegramD
 }
 
 async function sendLinkInstructions(chatId: string, deps: TelegramDeps): Promise<void> {
-  return deps.telegram.sendMessage(chatId, `Link this private chat from Masroof first. You need a one-time /start code. ${helpText}`);
+  const origin = process.env.APP_ORIGIN?.trim().replace(/\/$/, "") ?? "";
+  const settingsHint = origin ? `Open ${origin}/settings and tap Connect Telegram to get a one-time /start code.` : "Link this private chat from Masroof Settings first using a one-time /start code.";
+  return deps.telegram.sendMessage(chatId, `${settingsHint} ${helpText}`);
 }
 
 async function processVoice(message: TelegramMessage, userId: number, chatId: string, deps: TelegramDeps): Promise<void> {
   const audio = extractAudio(message);
   if (!audio) return;
+  void deps.telegram.sendChatAction?.(chatId, "typing").catch(() => undefined);
   try {
     const transcript = await transcribeTelegramAudio(audio, deps, userId);
     const caption = message.caption?.trim() ?? "";
@@ -134,7 +137,7 @@ async function processVoice(message: TelegramMessage, userId: number, chatId: st
     const pendingDraft = await deps.telegramStore.getPendingDraft(userId, chatId);
     return sendChatText(userId, chatId, text, pendingDraft, "voice", deps);
   } catch (error) {
-    console.error("telegram voice failed", error instanceof Error ? error.name : typeof error);
+    console.error("telegram voice failed", error instanceof Error ? `${error.name}: ${error.message}` : typeof error);
     return deps.telegram.sendMessage(chatId, "Voice transcription is unavailable. Nothing was saved.");
   }
 }
@@ -174,7 +177,7 @@ async function processImage(message: TelegramMessage, userId: number, chatId: st
     const text = `${message.caption?.trim() || "Receipt photo attached."}`.trim().slice(0, MAX_TEXT_CHARS);
     return sendChatText(userId, chatId, text, updatedPending, "text", deps);
   } catch (error) {
-    console.error("telegram receipt failed", error instanceof Error ? error.name : typeof error);
+    console.error("telegram receipt failed", error instanceof Error ? `${error.name}: ${error.message}` : typeof error);
     return deps.telegram.sendMessage(chatId, "Receipt upload is unavailable. Nothing was saved.");
   }
 }
@@ -205,6 +208,7 @@ async function sendChatText(
   const allowed = await enforceRateLimit(deps.db, `user:${userId}`, "agent", now);
   if (!allowed.allowed) return deps.telegram.sendMessage(chatId, `Rate limit reached. Try again in ${allowed.retryAfterSec} seconds.`);
 
+  void deps.telegram.sendChatAction?.(chatId, "typing").catch(() => undefined);
   await deps.telegramStore.appendConversationMessage(userId, "user", TELEGRAM_CHANNEL, text, Math.floor(now.getTime() / 1000));
   const storedHistory = await deps.telegramStore.listConversationMessages(userId, MAX_HISTORY_MESSAGES);
   const history = mergeTurns(normalizeTelegramHistory(storedHistory));
@@ -238,7 +242,7 @@ async function sendChatText(
     }
     return deps.telegram.sendMessage(chatId, out.text);
   } catch (error) {
-    console.error("telegram agent failed", error instanceof Error ? error.name : typeof error);
+    console.error("telegram agent failed", error instanceof Error ? `${error.name}: ${error.message}` : typeof error);
     return deps.telegram.sendMessage(chatId, "The agent is unavailable. Your message was not saved.");
   }
 }
@@ -251,7 +255,7 @@ async function confirmDraft(userId: number, chatId: string, pendingDraft: Pendin
       inline_keyboard: [[{ text: "Undo", callback_data: "undo" }]],
     });
   } catch (error) {
-    console.error("telegram confirmation failed", error instanceof Error ? error.name : typeof error);
+    console.error("telegram confirmation failed", error instanceof Error ? `${error.name}: ${error.message}` : typeof error);
     return deps.telegram.sendMessage(chatId, "Could not save. The pending draft is still available.");
   }
 }

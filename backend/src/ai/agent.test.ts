@@ -68,7 +68,7 @@ const ask = (text: string) => [{ role: "user" as const, text }];
 describe("TOOLS", () => {
   beforeEach(async () => { await setup(); });
 
-  it("holds exactly the 10 SPEC §11 tools, none of them a write", async () => {
+  it("holds the 22 read and proposal tools, none of them a direct DB write", async () => {
     const names = TOOLS.map((t) => t.name);
     expect(names.sort()).toEqual(
       [
@@ -77,9 +77,21 @@ describe("TOOLS", () => {
         "compare_periods",
         "detect_recurring",
         "get_findings",
+        "get_settings_overview",
         "goal_plan",
+        "list_goals",
         "month_summary",
         "parse_entries",
+        "propose_entry_edit",
+        "propose_entry_undo",
+        "propose_finding_action",
+        "propose_fixed_item",
+        "propose_fixed_item_drop",
+        "propose_goal",
+        "propose_goal_drop",
+        "propose_profile",
+        "propose_target",
+        "propose_target_drop",
         "safe_to_spend",
         "search_records",
       ].sort(),
@@ -88,6 +100,8 @@ describe("TOOLS", () => {
   });
 
   it("every tool result includes evidenceIds", async () => {
+    const firstTxnId = (await listTxns(db, userId, "1900-01-01", "2999-12-31"))[0]!.id;
+    const fKey = (await getFindings(db, userId, TODAY)).findings[0]!.key;
     const args: Record<string, unknown> = {
       afford_check: { price: 3000 },
       goal_plan: { target: 20000, deadline: "2027-06-30" },
@@ -95,7 +109,21 @@ describe("TOOLS", () => {
       category_total: { category: "eating_out", period: "last3" },
       compare_periods: { category: "groceries", a: "current", b: "last" },
       search_records: { filters: { category: "groceries" } },
+      propose_goal: { mode: "create", name: "Laptop", target: 20000, deadline: "2027-06-30" },
+      propose_goal_drop: { name: "Emergency fund" },
+      propose_fixed_item: { name: "Rent", categoryKey: "rent", expected: 4000 },
+      propose_fixed_item_drop: { name: "Rent" },
+      propose_target: { kind: "weekly_allowance", amount: 1500 },
+      propose_target_drop: { targetId: 1 },
+      propose_profile: { payDay: 28 },
+      propose_entry_undo: { entryId: firstTxnId },
+      propose_entry_edit: { entryId: firstTxnId, amount: 350 },
+      propose_finding_action: { findingKey: fKey, decision: "dismiss" },
     };
+    // Ensure a target exists for propose_target_drop
+    const { insertTarget } = await import("../db/repo");
+    const targetId = await insertTarget(db, userId, { findingKey: "test:weekly", kind: "weekly_allowance", amount: 150_000, fromCycle: "2026-11-25" });
+    args.propose_target_drop = { targetId };
     for (const t of TOOLS) {
       if (t.name === "parse_entries") continue;
       const r = await t.run(toolCtx(), args[t.name] ?? {});
@@ -413,6 +441,79 @@ describe("runAgent", () => {
     expect(m.reqs[0].tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name));
     expect(m.reqs[0].toolMode).toBe("auto");
   });
+
+  it("propose_goal emits create_goal action without writing to DB", async () => {
+    const m = fake([
+      [call("propose_goal", { mode: "create", name: "Laptop", target: 20000, deadline: "2027-06-30" })],
+      [say("Prepared {{t1.target.amount}} goal requiring {{t1.required}} per month.")],
+    ]);
+    const out = await runAgent(ctx(), ask("Add a laptop goal of 20000 by 2027-06-30"), m);
+    expect(out.actions).toEqual([
+      {
+        kind: "create_goal",
+        name: "Laptop",
+        target: 2_000_000,
+        saved: 0,
+        deadline: "2027-06-30",
+        monthlyContribution: 0,
+      },
+    ]);
+    expect((await buildSnapshot(db, userId, TODAY)).goals).toHaveLength(1);
+  });
+
+  it("propose_goal update matches existing goal by name", async () => {
+    const m = fake([
+      [call("propose_goal", { mode: "update", name: "Emergency fund", saved: 5000 })],
+      [say("Updated Emergency fund to {{t1.saved.amount}} saved.")],
+    ]);
+    const out = await runAgent(ctx(), ask("Update Emergency fund saved to 5000"), m);
+    expect(out.actions?.[0]).toMatchObject({ kind: "update_goal", name: "Emergency fund", saved: 500_000 });
+  });
+
+  it("propose_fixed_item, propose_target, propose_profile, and propose_entry_undo emit actions", async () => {
+    const txnId = (await listTxns(db, userId, "1900-01-01", "2999-12-31"))[0]!.id;
+    const m = fake([
+      [
+        call("propose_fixed_item", { name: "Fiber", categoryKey: "internet_mobile", expected: 400 }),
+        call("propose_target", { kind: "category_cap", categoryKey: "eating_out", amount: 1500 }),
+        call("propose_profile", { payDay: 28 }),
+        call("propose_entry_undo", { entryId: txnId }),
+      ],
+      [say("Prepared all changes: {{t1.expected.amount}}, {{t2.targetAmount.amount}}, day {{t3.payDay}}, entry {{t4.amount}}.")],
+    ]);
+    const out = await runAgent(ctx(), ask("Apply these updates"), m);
+    expect(out.actions?.map((a) => a.kind)).toEqual(["upsert_fixed_item", "create_target", "update_profile", "delete_entry"]);
+  });
+
+  it("dynamic edit/drop/finding tools emit confirmation actions without mutating the DB", async () => {
+    const txn = (await listTxns(db, userId, "1900-01-01", "2999-12-31"))[0]!;
+    const fKey = (await getFindings(db, userId, TODAY)).findings[0]!.key;
+    const { insertTarget, listTargets } = await import("../db/repo");
+    const targetId = await insertTarget(db, userId, { findingKey: "test:weekly", kind: "weekly_allowance", amount: 150_000, fromCycle: "2026-11-25" });
+
+    const m = fake([
+      [
+        call("propose_entry_edit", { entryId: txn.id, amount: 420, note: "Edited note" }),
+        call("propose_goal_drop", { name: "Emergency fund" }),
+        call("propose_fixed_item_drop", { name: "Rent" }),
+        call("propose_target_drop", { targetId }),
+        call("propose_finding_action", { findingKey: fKey, decision: "snooze" }),
+      ],
+      [say("Prepared updates: {{t1.amount}}, {{t2.target.amount}}, {{t3.expected.amount}}, {{t4.targetAmount.amount}}.")],
+    ]);
+    const out = await runAgent(ctx(), ask("Edit that entry and remove the others"), m);
+    expect(out.actions?.map((a) => a.kind)).toEqual([
+      "edit_entry",
+      "delete_goal",
+      "delete_fixed_item",
+      "delete_target",
+      "finding_action",
+    ]);
+    // Verify DB was NOT mutated without user confirmation
+    expect((await listTxns(db, userId, "1900-01-01", "2999-12-31")).find((t) => t.id === txn.id)?.amount).toBe(txn.amount);
+    expect((await buildSnapshot(db, userId, TODAY)).goals).toHaveLength(1);
+    expect(await listTargets(db, userId)).toHaveLength(1);
+  });
 });
 
 describe("fallbacks on seed data", () => {
@@ -434,6 +535,14 @@ describe("fallbacks on seed data", () => {
     ["compare_periods", { category: "groceries", a: "current", b: "last" }],
     ["search_records", {}],
     ["search_records", { filters: { type: "all" } }, /Income/],
+    ["list_goals", {}],
+    ["get_settings_overview", {}],
+    ["propose_goal", { mode: "create", name: "Laptop", target: 20000, deadline: "2027-04-29" }],
+    ["propose_goal_drop", { name: "Emergency fund" }],
+    ["propose_fixed_item", { name: "Internet", categoryKey: "internet_mobile", expected: 300 }],
+    ["propose_fixed_item_drop", { name: "Rent" }],
+    ["propose_target", { kind: "weekly_allowance", amount: 1200 }],
+    ["propose_profile", { salary: 20000 }],
   ];
 
   beforeEach(async () => { await setup(); });
