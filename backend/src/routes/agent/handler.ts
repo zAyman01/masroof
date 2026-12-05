@@ -36,6 +36,12 @@ function error(status: number, message: string, code?: string): Response {
   return Response.json(code ? { error: message, code } : { error: message }, { status });
 }
 
+function dropTrailingUserTurns<T extends { role: "user" | "model" }>(messages: T[]): T[] {
+  const copy = [...messages];
+  while (copy.at(-1)?.role === "user") copy.pop();
+  return copy;
+}
+
 function classifyAgentError(e: unknown): { status: number; message: string; code: string } {
   if (e instanceof MissingApiKeyError) return { status: 503, message: "OPENROUTER_API_KEY not set", code: "not_configured" };
   if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
@@ -82,9 +88,9 @@ export async function handleAgent(req: Request, userId: number | null, deps: Age
   if (!currentMessage) return error(400, "invalid agent body", "invalid_input");
   const conversationStore = db.telegramStore;
   const nowSec = Math.floor(now.getTime() / 1000);
-  await conversationStore.appendConversationMessage(userId, currentMessage.role, "web", currentMessage.text, nowSec);
-  const storedHistory = await conversationStore.listConversationMessages(userId, MAX_MESSAGES);
-  let history = storedHistory.length >= incoming.length ? storedHistory : incoming;
+  const storedHistory = dropTrailingUserTurns(await conversationStore.listConversationMessages(userId, MAX_MESSAGES));
+  const combined = [...storedHistory, currentMessage];
+  let history = combined.length >= incoming.length ? combined : incoming;
   history = mergeTurns(history)
     .filter((message) => message.text.trim() !== "")
     .map((message) => ({ ...message, text: message.text.trim().slice(0, MAX_TEXT) }))
@@ -98,6 +104,7 @@ export async function handleAgent(req: Request, userId: number | null, deps: Age
     );
     if (out.blocked) console.warn(`agent blocked: ${out.reason}`);
     if (!out.blocked) {
+      await conversationStore.appendConversationMessage(userId, currentMessage.role, "web", currentMessage.text, nowSec);
       await conversationStore.appendConversationMessage(userId, "model", "web", out.text, Math.floor(deps.now().getTime() / 1000));
     }
     return Response.json(out);

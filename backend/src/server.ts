@@ -2,6 +2,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { closeDb, getDb } from "./db/client";
 import { startTelegramPolling } from "./telegram/polling";
+import { ensureTelegramWebhook } from "./telegram/webhook";
 
 const port = Number(process.env.PORT ?? 3001);
 
@@ -20,9 +21,16 @@ async function main() {
   const pollingFlag = process.env.TELEGRAM_POLLING?.trim().toLowerCase();
   let telegramPoller: { stop: () => void } | null = null;
   if (botToken && !webhookUrl && pollingFlag !== "0" && pollingFlag !== "false") {
-    telegramPoller = startTelegramPolling({ db, botToken });
+    telegramPoller = startTelegramPolling({ db, botToken, forceDeleteWebhook: pollingFlag === "force" });
   } else if (botToken && webhookUrl) {
     console.log(`Telegram webhook mode active (${webhookUrl}); long-polling disabled`);
+    void ensureTelegramWebhook({
+      botToken,
+      webhookUrl,
+      secretToken: process.env.TELEGRAM_WEBHOOK_SECRET?.trim(),
+    }).catch((error: unknown) => {
+      console.error("Telegram webhook registration failed:", error instanceof Error ? error.message : error);
+    });
   }
 
   const shutdown = async () => {

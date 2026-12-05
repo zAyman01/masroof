@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  DEFAULT_FREE_FALLBACK_MODELS,
   DEFAULT_GUARD_MODELS,
   DEFAULT_MODELS,
   createOpenRouterModel,
@@ -8,6 +9,7 @@ import {
   guardModelChain,
   modelChain,
   parseModelList,
+  resetPaidModelCooldown,
   toOpenAIMessages,
 } from "./openrouter-agent";
 
@@ -80,6 +82,64 @@ describe("OpenRouter reasoning options", () => {
       expect(payloads[0]).not.toHaveProperty("reasoning");
       expect(payloads[1]).not.toHaveProperty("reasoning");
       expect(payloads[2]).toHaveProperty("reasoning", { effort: "low" });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+describe("OpenRouter 402 free-model failover", () => {
+  beforeEach(() => resetPaidModelCooldown());
+  afterEach(() => resetPaidModelCooldown());
+
+  it("retries with free-only fallback chain on 402 and remembers cooldown for subsequent calls", async () => {
+    const requestedModels: string[][] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { models: string[] };
+      requestedModels.push(body.models);
+      if (body.models.some((m) => !m.endsWith(":free"))) {
+        return new Response(JSON.stringify({ error: { code: 402, message: "no credits" } }), { status: 402 });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: "free reply" } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    try {
+      const client = createOpenRouterModel({ OPENROUTER_API_KEY: "test-402-key" }, [...DEFAULT_MODELS])!;
+      const first = await client.chat({ systemInstruction: "s", contents: [{ role: "user", parts: [{ text: "hi" }] }], tools: [], toolMode: "none" });
+      expect(first.parts[0]?.text).toBe("free reply");
+
+      const second = await client.chat({ systemInstruction: "s", contents: [{ role: "user", parts: [{ text: "hi again" }] }], tools: [], toolMode: "none" });
+      expect(second.parts[0]?.text).toBe("free reply");
+
+      expect(requestedModels).toEqual([
+        [...DEFAULT_MODELS],
+        [...DEFAULT_FREE_FALLBACK_MODELS].slice(0, 3),
+        [...DEFAULT_FREE_FALLBACK_MODELS].slice(0, 3),
+      ]);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("propagates 402 when caller specifies only paid models", async () => {
+    const requestedModels: string[][] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { models: string[] };
+      requestedModels.push(body.models);
+      return new Response("no credits", { status: 402 });
+    }) as typeof fetch;
+
+    try {
+      const client = createOpenRouterModel({ OPENROUTER_API_KEY: "test-paid-only-key" }, ["anthropic/claude-haiku-5.5"])!;
+      await expect(
+        client.chat({ systemInstruction: "s", contents: [{ role: "user", parts: [{ text: "hi" }] }], tools: [], toolMode: "none" }),
+      ).rejects.toMatchObject({ status: 402 });
+      expect(requestedModels).toEqual([["anthropic/claude-haiku-5.5"]]);
     } finally {
       globalThis.fetch = origFetch;
     }

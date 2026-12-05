@@ -9,23 +9,13 @@ if (!botToken || !webhookUrl || !secretToken) {
 }
 if (!webhookUrl.startsWith("https://")) throw new Error("TELEGRAM_WEBHOOK_URL must be a public HTTPS URL");
 
-const apiBase = `https://api.telegram.org/bot${botToken}`;
-const registration = await fetch(`${apiBase}/setWebhook`, {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({
-    url: webhookUrl,
-    secret_token: secretToken,
-    allowed_updates: ["message", "callback_query"],
-    drop_pending_updates: true,
-  }),
-});
-const registrationBody = (await registration.json()) as { ok?: boolean; description?: string };
-if (!registration.ok || registrationBody.ok === false) {
-  throw new Error(`Telegram rejected webhook registration${registrationBody.description ? `: ${registrationBody.description}` : ""}`);
-}
-
 const telegram = new TelegramApi(botToken);
+await telegram.setWebhook({
+  url: webhookUrl,
+  secretToken,
+  allowedUpdates: ["message", "callback_query"],
+  dropPendingUpdates: true,
+});
 await telegram.setMyCommands(BOT_COMMANDS);
 const info = await telegram.getWebhookInfo();
 console.log(

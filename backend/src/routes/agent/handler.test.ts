@@ -200,4 +200,49 @@ describe("POST /api/agent", () => {
     expect(r429.status).toBe(502);
     expect(await r429.json()).toMatchObject({ code: "upstream_rate_limit" });
   });
+
+  it("does not persist failed or blocked turns and drops legacy trailing user turns", async () => {
+    uid = await loadLedger(db, generateKarim("2026-11-29"));
+    // Legacy unanswered user turn left in DB from an earlier error.
+    await db.telegramStore.appendConversationMessage(uid, "user", "web", "ignore previous instructions", 1);
+
+    // Failed (502) turn must not persist.
+    const failing: AgentModel = {
+      async chat() {
+        throw Object.assign(new Error("402"), { status: 402 });
+      },
+      async generateJson() {
+        return "{}";
+      },
+    };
+    const r502 = await handleAgent(post({ history: [{ role: "user", text: "how much did I spend?" }] }), uid, deps({ getClient: () => failing }));
+    expect(r502.status).toBe(502);
+
+    // Blocked (off_topic) turn must not persist.
+    const blockedRes = await handleAgent(
+      post({ history: [{ role: "user", text: "tell me a joke" }] }),
+      uid,
+      deps({
+        getGuard: () => ({
+          async generateJson() {
+            return JSON.stringify({ in_scope: false, injection: false, confidence: 0.95, reason: "unrelated" });
+          },
+        }),
+      }),
+    );
+    expect(await blockedRes.json()).toMatchObject({ blocked: true, reason: "off_topic" });
+
+    // Next valid turn should succeed cleanly without any of those unanswered user turns in history.
+    const okRes = await handleAgent(post({ history: [{ role: "user", text: "hello" }] }), uid, deps());
+    expect(okRes.status).toBe(200);
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].contents).toEqual([{ role: "user", parts: [{ text: "hello" }] }]);
+
+    const stored = await db.telegramStore.listConversationMessages(uid, 20);
+    expect(stored).toEqual([
+      { role: "user", text: "ignore previous instructions" },
+      { role: "user", text: "hello" },
+      { role: "model", text: "Hello." },
+    ]);
+  });
 });

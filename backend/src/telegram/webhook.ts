@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { BOT_COMMANDS, TelegramApi } from "./api";
 import { processTelegramUpdate, type TelegramDeps } from "./handler";
 import { telegramUpdateSchema } from "./update";
 
@@ -28,7 +29,36 @@ export async function handleTelegramWebhook(req: Request, deps: TelegramDeps, se
   if (!claimed) return Response.json({ ok: true });
 
   void processTelegramUpdate(parsed.data, deps).catch((error: unknown) => {
-    console.error("telegram update failed", error instanceof Error ? error.name : typeof error);
+    console.error("telegram update failed", error instanceof Error ? `${error.name}: ${error.message}` : typeof error);
   });
   return Response.json({ ok: true });
+}
+
+export async function ensureTelegramWebhook(opts: {
+  botToken: string;
+  webhookUrl: string;
+  secretToken?: string;
+  telegram?: TelegramApi;
+}): Promise<void> {
+  if (!opts.webhookUrl.startsWith("https://")) {
+    console.warn("Telegram webhook not registered: TELEGRAM_WEBHOOK_URL must start with https://");
+    return;
+  }
+  if (!opts.secretToken) {
+    console.warn("TELEGRAM_WEBHOOK_SECRET is not set; /telegram/webhook requests will return 401");
+  }
+  const telegram = opts.telegram ?? new TelegramApi(opts.botToken);
+  await telegram.setWebhook({
+    url: opts.webhookUrl,
+    secretToken: opts.secretToken,
+    allowedUpdates: ["message", "callback_query"],
+    dropPendingUpdates: false,
+  });
+  await telegram.setMyCommands(BOT_COMMANDS).catch((error: unknown) => {
+    console.warn("Telegram setMyCommands skipped:", error instanceof Error ? error.message : typeof error);
+  });
+  const info = await telegram.getWebhookInfo().catch(() => null);
+  console.log(
+    `Telegram webhook active (${info?.url || opts.webhookUrl}); pending updates: ${info?.pending_update_count ?? 0}`,
+  );
 }

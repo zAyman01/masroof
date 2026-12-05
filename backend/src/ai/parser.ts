@@ -90,9 +90,10 @@ export function buildSystemInstruction(today: string): string {
 }
 
 function decode(reply: string): RawEntry[] {
+  const cleaned = reply.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   let json: unknown;
   try {
-    json = JSON.parse(reply);
+    json = JSON.parse(cleaned);
   } catch (cause) {
     throw new ParseError("Model reply is not valid JSON", { cause });
   }

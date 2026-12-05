@@ -31,10 +31,12 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 export function startTelegramPolling(opts: {
   db: Db;
   botToken: string;
+  forceDeleteWebhook?: boolean;
+  telegram?: TelegramApi;
   deps?: Partial<Pick<TelegramDeps, "getClient" | "getGuard" | "now">>;
 }): { stop: () => void } {
   const controller = new AbortController();
-  const telegram = new TelegramApi(opts.botToken);
+  const telegram = opts.telegram ?? new TelegramApi(opts.botToken);
   const deps: TelegramDeps = {
     db: opts.db,
     telegramStore: opts.db.telegramStore,
@@ -46,16 +48,23 @@ export function startTelegramPolling(opts: {
 
   void (async () => {
     try {
+      const info = await telegram.getWebhookInfo().catch(() => null);
+      if (info?.url) {
+        if (opts.forceDeleteWebhook) {
+          await telegram.deleteWebhook(false);
+          console.log(`Cleared previous Telegram webhook (${info.url}) for local polling`);
+        } else {
+          console.warn(
+            `Telegram webhook is currently set to ${info.url}; skipping local polling to avoid disconnecting production. Set TELEGRAM_POLLING=force to override.`,
+          );
+          return;
+        }
+      }
       const me = await telegram.getMe();
       console.log(`Telegram bot connected: @${me.username ?? me.first_name} (long-polling mode)`);
       await telegram.setMyCommands(BOT_COMMANDS).catch((error: unknown) => {
         console.warn("Telegram setMyCommands skipped:", error instanceof Error ? error.message : typeof error);
       });
-      const info = await telegram.getWebhookInfo().catch(() => null);
-      if (info?.url) {
-        await telegram.deleteWebhook(false);
-        console.log(`Cleared previous Telegram webhook (${info.url}) for local polling`);
-      }
     } catch (error) {
       if (!controller.signal.aborted) {
         console.warn("Telegram startup probe warning:", error instanceof Error ? error.message : typeof error);

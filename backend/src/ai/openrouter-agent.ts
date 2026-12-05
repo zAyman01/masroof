@@ -8,11 +8,23 @@ export const DEFAULT_MODELS = [
   "deepseek/deepseek-v4.1-flash",
   "baidu/ernie-5.5-flash-preview:free",
 ] as const;
-export const DEFAULT_GUARD_MODELS = ["baidu/ernie-5.5-flash-preview:free"] as const;
+export const DEFAULT_FREE_FALLBACK_MODELS = [
+  "baidu/ernie-5.5-flash-preview:free",
+  "particle-ai/particle-1:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+] as const;
+export const DEFAULT_GUARD_MODELS = ["baidu/ernie-5.5-flash-preview:free", "particle-ai/particle-1:free"] as const;
 const TIMEOUT_MS = 45_000;
 /** Without a cap OpenRouter reserves the model's whole output window against the account's credits (402). */
 const MAX_TOKENS = 2048;
 const GUARD_MAX_TOKENS = 256;
+const PAID_COOLDOWN_MS = 5 * 60_000;
+const paidCooldownUntil = new Map<string, number>();
+
+/** Clears the in-memory paid-model cooldown map (used in tests). */
+export function resetPaidModelCooldown(): void {
+  paidCooldownUntil.clear();
+}
 
 type OpenAIToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 type OpenAIMessage =
@@ -106,15 +118,24 @@ export function createOpenRouterModel(
   models: string[],
   options: OpenRouterOptions = {},
 ): AgentModel | null {
-  const apiKey = env.OPENROUTER_API_KEY?.trim();
-  if (!apiKey) return null;
+  const rawApiKey = env.OPENROUTER_API_KEY?.trim();
+  if (!rawApiKey) return null;
+  const apiKey: string = rawApiKey;
   const baseURL = (env.OPENROUTER_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/$/, "");
   const maxTokens = options.maxTokens ?? MAX_TOKENS;
   const temperature = options.temperature ?? 0;
   const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
   const reasoningEffort = options.reasoningEffort ?? "low";
 
-  async function complete(body: Record<string, unknown>) {
+  const listedFree = models.filter((m) => m.endsWith(":free"));
+  const hasPaid = models.some((m) => !m.endsWith(":free"));
+  // OpenRouter caps `models` at 3 per request.
+  const freeFallback =
+    hasPaid && listedFree.length > 0
+      ? [...new Set([...listedFree, ...DEFAULT_FREE_FALLBACK_MODELS])].slice(0, 3)
+      : [];
+
+  async function post(activeModels: string[], body: Record<string, unknown>) {
     const res = await fetch(`${baseURL}/chat/completions`, {
       method: "POST",
       signal: AbortSignal.timeout(timeoutMs),
@@ -125,7 +146,7 @@ export function createOpenRouterModel(
         "X-Title": env.OPENROUTER_APP_NAME?.trim() || "Masroof",
       },
       body: JSON.stringify({
-        models,
+        models: activeModels,
         temperature,
         max_tokens: maxTokens,
         ...(reasoningEffort !== "none" ? { reasoning: { effort: reasoningEffort } } : {}),
@@ -135,6 +156,25 @@ export function createOpenRouterModel(
     if (!res.ok) throw Object.assign(new Error(`openrouter ${res.status}: ${(await res.text()).slice(0, 200)}`), { status: res.status });
     const json = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: OpenAIToolCall[] } }[] };
     return json.choices?.[0]?.message;
+  }
+
+  async function complete(body: Record<string, unknown>) {
+    if (freeFallback.length > 0) {
+      if (Date.now() < (paidCooldownUntil.get(apiKey) ?? 0)) {
+        return post(freeFallback, body);
+      }
+      try {
+        return await post(models, body);
+      } catch (err) {
+        if ((err as { status?: unknown })?.status === 402) {
+          paidCooldownUntil.set(apiKey, Date.now() + PAID_COOLDOWN_MS);
+          console.warn("openrouter 402 on paid model chain; falling back to free models");
+          return post(freeFallback, body);
+        }
+        throw err;
+      }
+    }
+    return post(models, body);
   }
 
   return {

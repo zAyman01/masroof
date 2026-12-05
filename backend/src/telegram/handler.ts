@@ -256,9 +256,10 @@ async function sendChatText(
   if (!allowed.allowed) return deps.telegram.sendMessage(chatId, tgCopy.rateLimit(allowed.retryAfterSec, locale));
 
   void deps.telegram.sendChatAction?.(chatId, "typing").catch(() => undefined);
-  await deps.telegramStore.appendConversationMessage(userId, "user", TELEGRAM_CHANNEL, text, nowSec);
   const storedHistory = await deps.telegramStore.listConversationMessages(userId, MAX_HISTORY_MESSAGES);
-  const history = mergeTurns(normalizeTelegramHistory(storedHistory));
+  const cleanedStored = [...storedHistory];
+  while (cleanedStored.at(-1)?.role === "user") cleanedStored.pop();
+  const history = mergeTurns(normalizeTelegramHistory([...cleanedStored, { role: "user", text }]));
   const evidenceIds = activeEvidenceIds(pendingDraft, nowSec);
   const receiptAttached = evidenceIds.length > 0;
 
@@ -270,6 +271,7 @@ async function sendChatText(
     if (out.blocked) return deps.telegram.sendMessage(chatId, out.text);
 
     const afterSec = Math.floor(deps.now().getTime() / 1000);
+    await deps.telegramStore.appendConversationMessage(userId, "user", TELEGRAM_CHANNEL, text, nowSec);
     await deps.telegramStore.appendConversationMessage(userId, "model", TELEGRAM_CHANNEL, out.text, afterSec);
     if (out.drafts?.length || out.actions?.length) {
       const savedPending = await deps.telegramStore.savePendingDraft(

@@ -22,7 +22,7 @@ telegramRoute.post("/webhook", async (c) => {
       getGuard: defaultTelegramDeps.getGuard,
       now: defaultTelegramDeps.now,
     },
-    process.env.TELEGRAM_WEBHOOK_SECRET,
+    process.env.TELEGRAM_WEBHOOK_SECRET?.trim(),
   );
 });
 

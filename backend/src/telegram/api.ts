@@ -52,6 +52,20 @@ export class TelegramApi {
     await this.request("deleteWebhook", { drop_pending_updates: dropPendingUpdates });
   }
 
+  async setWebhook(opts: {
+    url: string;
+    secretToken?: string;
+    allowedUpdates?: string[];
+    dropPendingUpdates?: boolean;
+  }): Promise<void> {
+    await this.request("setWebhook", {
+      url: opts.url,
+      ...(opts.secretToken ? { secret_token: opts.secretToken } : {}),
+      allowed_updates: opts.allowedUpdates ?? ["message", "callback_query"],
+      drop_pending_updates: opts.dropPendingUpdates ?? false,
+    });
+  }
+
   async setMyCommands(commands: readonly TelegramBotCommand[] = BOT_COMMANDS): Promise<void> {
     await this.request("setMyCommands", { commands });
   }
