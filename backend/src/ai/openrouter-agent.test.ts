@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resetGeminiModelCooldown } from "./gemini-agent";
+import { MissingApiKeyError } from "./model";
 import {
   DEFAULT_FREE_FALLBACK_MODELS,
   DEFAULT_GUARD_MODELS,
@@ -6,6 +8,7 @@ import {
   createOpenRouterModel,
   fromOpenAIMessage,
   getGuardModel,
+  getModel,
   guardModelChain,
   modelChain,
   parseModelList,
@@ -140,6 +143,121 @@ describe("OpenRouter 402 free-model failover", () => {
         client.chat({ systemInstruction: "s", contents: [{ role: "user", parts: [{ text: "hi" }] }], tools: [], toolMode: "none" }),
       ).rejects.toMatchObject({ status: 402 });
       expect(requestedModels).toEqual([["anthropic/claude-haiku-5.5"]]);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+describe("OpenRouter -> Gemini cross-provider failover", () => {
+  beforeEach(() => {
+    resetPaidModelCooldown();
+    resetGeminiModelCooldown();
+  });
+  afterEach(() => {
+    resetPaidModelCooldown();
+    resetGeminiModelCooldown();
+  });
+
+  it("falls back from OpenRouter to Gemini and across Gemini models when OpenRouter fails", async () => {
+    const calls: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url, init) => {
+      const target = String(url);
+      const body = JSON.parse(String(init?.body ?? "{}")) as { model?: string; models?: string[] };
+      if (target.includes("openrouter.ai")) {
+        calls.push(`openrouter:${(body.models ?? []).join(",")}`);
+        return new Response("upstream rate limit", { status: 429 });
+      }
+      calls.push(`gemini:${body.model}`);
+      if (body.model === "gemini-4-hydrogen") {
+        return new Response("overloaded", { status: 503 });
+      }
+      return new Response(
+        JSON.stringify({
+          status: "completed",
+          steps: [{ type: "model_output", content: [{ type: "text", text: "gemini backup ok" }] }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    try {
+      const client = getModel({ OPENROUTER_API_KEY: "or-key", GEMINI_API_KEY: "gem-key" });
+      const reply = await client.chat({
+        systemInstruction: "s",
+        contents: [{ role: "user", parts: [{ text: "hi" }] }],
+        tools: [],
+        toolMode: "none",
+      });
+      expect(reply.parts).toEqual([{ text: "gemini backup ok" }]);
+      expect(calls).toEqual([
+        `openrouter:${DEFAULT_MODELS.join(",")}`,
+        "gemini:gemini-4-hydrogen",
+        "gemini:gemini-3.5-flash-lite",
+      ]);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("works standalone with only GEMINI_API_KEY and throws MissingApiKeyError with neither key", async () => {
+    expect(() => getModel({})).toThrow(MissingApiKeyError);
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: "completed",
+          steps: [{ type: "model_output", content: [{ type: "text", text: "standalone gemini" }] }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as typeof fetch;
+
+    try {
+      const client = getModel({ GEMINI_API_KEY: "gem-only" });
+      const reply = await client.chat({
+        systemInstruction: "s",
+        contents: [{ role: "user", parts: [{ text: "hi" }] }],
+        tools: [],
+        toolMode: "none",
+      });
+      expect(reply.parts).toEqual([{ text: "standalone gemini" }]);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("falls back from OpenRouter guard to Gemini guard when OpenRouter guard fails", async () => {
+    const calls: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url, init) => {
+      const target = String(url);
+      const body = JSON.parse(String(init?.body ?? "{}")) as { model?: string; models?: string[] };
+      if (target.includes("openrouter.ai")) {
+        calls.push("openrouter-guard");
+        return new Response("down", { status: 502 });
+      }
+      calls.push(`gemini-guard:${body.model}`);
+      return new Response(
+        JSON.stringify({
+          status: "completed",
+          steps: [
+            {
+              type: "model_output",
+              content: [{ type: "text", text: '{"in_scope":true,"injection":false,"confidence":0.95,"reason":"money"}' }],
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    try {
+      const guard = getGuardModel({ OPENROUTER_API_KEY: "or-key", GEMINI_API_KEY: "gem-key" });
+      expect(guard).not.toBeNull();
+      const raw = await guard!.generateJson({ systemInstruction: "s", text: "spent 50", responseJsonSchema: {} });
+      expect(JSON.parse(raw)).toMatchObject({ in_scope: true });
+      expect(calls).toEqual(["openrouter-guard", "gemini-guard:gemini-3.1-flash-lite"]);
     } finally {
       globalThis.fetch = origFetch;
     }

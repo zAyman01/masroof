@@ -1,3 +1,4 @@
+import { getGeminiAgentModel, getGeminiGuardModel } from "./gemini-agent";
 import type { AgentModel, ChatContent, ChatPart } from "./model";
 import { MissingApiKeyError } from "./model";
 
@@ -200,24 +201,69 @@ export function createOpenRouterModel(
   };
 }
 
+/** Wraps `primary` with an automatic fallback to `backup` whenever `primary` throws. */
+export function withFailover(
+  primary: AgentModel,
+  backup: AgentModel | null,
+  onFallback?: (err: unknown) => void,
+): AgentModel {
+  if (!backup) return primary;
+  return {
+    async chat(req) {
+      try {
+        return await primary.chat(req);
+      } catch (err) {
+        onFallback?.(err);
+        return backup.chat(req);
+      }
+    },
+    async generateJson(req) {
+      try {
+        return await primary.generateJson(req);
+      } catch (err) {
+        onFallback?.(err);
+        return backup.generateJson(req);
+      }
+    },
+  };
+}
+
 /** The answer model chain, or null without a key. */
 export function getOpenRouterAgentModel(env: NodeJS.ProcessEnv = process.env): AgentModel | null {
   return createOpenRouterModel(env, modelChain(env));
 }
 
-/** The small scope-classifier model chain, or null without a key. */
+/** The small scope-classifier model chain, falling back to Gemini when configured. */
 export function getGuardModel(env: NodeJS.ProcessEnv = process.env): AgentModel | null {
-  return createOpenRouterModel(env, guardModelChain(env), {
+  const primary = createOpenRouterModel(env, guardModelChain(env), {
     maxTokens: GUARD_MAX_TOKENS,
     temperature: 0,
     timeoutMs: 3_000,
     reasoningEffort: "none",
   });
+  const backup = getGeminiGuardModel(env);
+  if (primary && backup) {
+    return withFailover(primary, backup, (e) =>
+      console.warn("openrouter guard failed, falling back to gemini:", e instanceof Error ? e.message.slice(0, 160) : typeof e),
+    );
+  }
+  return primary ?? backup;
 }
 
-/** The app's answer model. Throws `MissingApiKeyError` when `OPENROUTER_API_KEY` is not set. */
+/**
+ * The app's answer model: OpenRouter, falling back to direct Gemini (with internal Gemini model
+ * fallback) when `GEMINI_API_KEY` is set; Gemini alone if only `GEMINI_API_KEY` is set.
+ * Throws `MissingApiKeyError` when neither key is configured.
+ */
 export function getModel(env: NodeJS.ProcessEnv = process.env): AgentModel {
-  const model = getOpenRouterAgentModel(env);
-  if (!model) throw new MissingApiKeyError();
-  return model;
+  const primary = getOpenRouterAgentModel(env);
+  const backup = getGeminiAgentModel(env);
+  if (primary && backup) {
+    return withFailover(primary, backup, (e) =>
+      console.warn("openrouter failed, falling back to gemini:", e instanceof Error ? e.message.slice(0, 160) : typeof e),
+    );
+  }
+  if (primary) return primary;
+  if (backup) return backup;
+  throw new MissingApiKeyError();
 }
