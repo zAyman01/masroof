@@ -31,14 +31,13 @@
 > 2. **Never saves on its own.** Every Draft and Proposed Action waits for your Confirm, with Undo after save.
 > 3. **Never lets AI do the math.** Models handle Egyptian Arabic and English; pure code in `@masroof/domain` calculates every number in integer piasters.
 
-### Demo Account
+### Authentication
 
-`/login` uses **Auth Account** email and password **Sign-In** (`signInWithPassword`, no self-signup). A seeded **Demo Account** with a fictional 2022–2026 **Ledger** is surfaced on `/login` for immediate evaluation:
-
-| Field | Value | Reset command |
-|---|---|---|
-| Email | `demo@masroof.app` | `pnpm --filter masroof-backend db:seed-demo -- --reset` |
-| Password | `123456789` | Re-seeds only the demo profile and its 2022–2026 history |
+Masroof uses server-side Supabase Auth (`httpOnly` SSR cookies via Next.js Server Actions and `frontend/src/proxy.ts`) across dedicated Arabic/English routes:
+- **Sign-Up** (`/signup`): creates an **Auth Account** with email + password (8–72 UTF-8 bytes) and sends a confirmation email before `/setup` onboarding.
+- **Sign-In** (`/login`): authenticates existing accounts with inline confirmation-resend if unconfirmed.
+- **Password Recovery** (`/forgot-password` → `/reset-password`): isolates active recovery sessions from `/api/*` and other routes, fails closed on expiry, and revokes other sessions upon password update.
+- **Scanner-safe confirmation** (`/auth/confirm`): verifies `token_hash` and PKCE `code` links only on explicit user action so email security scanners cannot burn single-use tokens.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-night.svg" />
@@ -141,7 +140,7 @@ masroof/
 ├── frontend/             Next.js 16.4 app, Daftar design tokens, PWA shell, brand asset generator
 ├── backend/              Hono API, Prisma 7 schema & migrations, OpenRouter/Whisper AI, Telegram bot, evals
 ├── packages/domain/      @masroof/domain — pure money, cycle, formula, series, and 7-detector logic
-└── docs/                 ADR 0002–0010, APP_CONTEXT, PRD, SPEC, RESEARCH, ROADMAP, Daftar assets
+└── docs/                 ADR 0002–0009 & 0011, APP_CONTEXT, PRD, SPEC, RESEARCH, ROADMAP, Daftar assets
 ```
 
 <picture>
@@ -168,9 +167,9 @@ cp frontend/.env.example frontend/.env
 
 Minimum variables to boot and sign in:
 - `backend/.env`: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `OPENROUTER_API_KEY`, `WHISPER_API_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` (required for **Receipt** uploads).
-- `frontend/.env`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (and optional `BACKEND_ORIGIN`, default `http://127.0.0.1:3001`).
+- `frontend/.env`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `APP_ORIGIN` (defaults to `http://localhost:3000` in dev; required in production), and optional `BACKEND_ORIGIN` (default `http://127.0.0.1:3001`).
 
-### 3. Set up the database & seed the Demo Account
+### 3. Set up the database
 
 ```bash
 # Generate Prisma client
@@ -180,11 +179,11 @@ pnpm --filter masroof-backend db:generate
 pnpm --filter masroof-backend exec prisma db push
 pnpm --filter masroof-backend db:migrate:deploy
 
-# Provision and seed demo@masroof.app / 123456789
-pnpm --filter masroof-backend db:seed-demo
+# Optional: seed local development sample data
+pnpm --filter masroof-backend db:seed
 ```
 
-To attach a seeded **Ledger** to your own Supabase user instead, sign in once at `/login` and run `pnpm --filter masroof-backend db:seed <your-auth-user-uuid>`.
+To attach a seeded sample **Ledger** to a local test login instead, sign up and confirm at `/signup`, stop at `/setup`, and run `pnpm --filter masroof-backend db:seed <your-auth-user-uuid>`.
 
 ### 4. Run backend and frontend
 
@@ -193,7 +192,7 @@ pnpm --filter masroof-backend dev   # http://localhost:3001
 pnpm --filter masroof-frontend dev  # http://localhost:3000
 ```
 
-Open `http://localhost:3000`, sign in with `demo@masroof.app` / `123456789` on `/login`, and start on `/ask`.
+Open `http://localhost:3000`, create an account on `/signup` (or sign in at `/login`), complete `/setup`, and start on `/ask`.
 
 ---
 
@@ -212,13 +211,13 @@ Open `http://localhost:3000`, sign in with `demo@masroof.app` / `123456789` on `
 | `WHISPER_API_KEY`, `WHISPER_BASE_URL`, `WHISPER_MODEL` | Voice transcription | Uses Groq (`https://api.groq.com/openai/v1`, `whisper-large-v3-turbo`) by default; without `WHISPER_API_KEY` voice routes return HTTP 503. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME` | Telegram **Channel Link** | Bot credentials from `@BotFather`; omit `TELEGRAM_WEBHOOK_URL` to use automatic long-polling (`TELEGRAM_POLLING=0` disables it). |
 | `APP_ORIGIN`, `PORT`, `FRONTEND_ORIGINS` | Server & links | `PORT` defaults to `3001`, `FRONTEND_ORIGINS` defaults to `http://localhost:3000`. `APP_ORIGIN` is used in Telegram `/settings` replies. |
-| `DEMO_PARSE_FALLBACK=1` | Local demo fallback | When `NODE_ENV !== "production"`, failed `/api/parse` calls return cached demo **Drafts**. Ignored in production. |
 
 #### `frontend/.env`
 
 | Variable | Needed for | Notes |
 |---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Required | Project Settings -> API. Without them `/login` fails. |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Required | Project Settings -> API. Without them auth actions fail. |
+| `APP_ORIGIN` | Required in production | Canonical site origin (e.g. `https://masroof.app`) used to build email confirmation/recovery links. Defaults to `http://localhost:3000` in development. |
 | `BACKEND_ORIGIN` | Optional | Backend origin for `frontend/src/proxy.ts` and server fetches. Defaults to `http://127.0.0.1:3001`. |
 
 > Never commit `.env` or `.env.local` files; they are gitignored.
@@ -230,7 +229,8 @@ Open `http://localhost:3000`, sign in with `demo@masroof.app` / `123456789` on `
 
 #### Supabase Auth & JWKS
 - Enable **JWT signing keys** in Supabase (`Project Settings -> JWT Keys`) so `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` serves `ES256`/`RS256` keys.
-- `/login` uses email + password `signInWithPassword` (no self-signup UI). Provision additional users in Supabase Auth and set initial passwords with `backend/scripts/set-user-passwords.ts` (uses `DEFAULT_USER_PASSWORD`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY`).
+- Enable **email confirmations** and configure **custom SMTP** in Supabase Auth before production launch (built-in SMTP is severely rate-limited).
+- Add `${APP_ORIGIN}/auth/confirm` to Supabase **Redirect URLs**, and update **Confirm signup** and **Reset password** templates to link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup` and `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery` so links work cross-device and resist email-scanner prefetching.
 
 #### Private `bill-evidence` Storage Bucket
 Create the private bucket for **Receipt** photos (matching `backend/src/storage.ts`, which accepts images only — no PDFs):
@@ -270,8 +270,7 @@ set public = excluded.public,
 | `pnpm --filter masroof-backend db:generate` | Generate Prisma 7 client |
 | `pnpm --filter masroof-backend exec prisma db push` | Push Prisma schema without creating migrations |
 | `pnpm --filter masroof-backend db:migrate:deploy` | Apply committed Prisma migrations |
-| `pnpm --filter masroof-backend db:seed` | Seed demo ledger (optionally pass `<auth-user-uuid>`) |
-| `pnpm --filter masroof-backend db:seed-demo` | Provision & seed `demo@masroof.app` (supports `-- --reset`) |
+| `pnpm --filter masroof-backend db:seed` | Seed local sample ledger (optionally pass `<auth-user-uuid>`) |
 | `pnpm --filter masroof-backend db:studio` | Open Prisma Studio |
 | `pnpm --filter masroof-backend typecheck` | Generate Prisma client + TypeScript check |
 | `pnpm --filter masroof-backend test` | Run backend Vitest suite |
@@ -314,13 +313,13 @@ Brand mark geometry is defined by [ADR 0008](docs/adr/0008-simplified-brand-mark
 
 | Document | Contents |
 |---|---|
-| [GLOSSARY.md](GLOSSARY.md) | Canonical domain language (**Ledger**, **Pay Cycle**, **Safe-to-Spend**, **Draft**, **Proposed Action**, **Pattern Coach**, **Finding**, **Evidence**, **Guard**, **Channel Link**, **Demo Account**) |
+| [GLOSSARY.md](GLOSSARY.md) | Canonical domain language (**Auth Account**, **User Profile**, **Sign-In**, **Sign-Up**, **Password Recovery**, **Ledger**, **Pay Cycle**, **Safe-to-Spend**, **Draft**, **Proposed Action**, **Pattern Coach**, **Finding**, **Evidence**, **Guard**, **Channel Link**) |
 | [docs/APP_CONTEXT.md](docs/APP_CONTEXT.md) | Core user flows, AI model chain, guardrails, and storage behavior |
 | [docs/PRD.md](docs/PRD.md) | Problem statement, target personas, product scope, and non-goals |
 | [docs/SPEC.md](docs/SPEC.md) | Original product, data, and AI specification (with update notes) |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | Sourced Egyptian market & API pricing research |
 | [docs/ROADMAP-platform.md](docs/ROADMAP-platform.md) | Multi-user auth, Telegram channel, scheduler, and PWA phases |
-| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0010`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, demo account) |
+| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0009`, `0011`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, self-service email/password auth) |
 | [docs/superpowers/](docs/superpowers) | Design specs and implementation plans for Phase 1 multi-user, frontend redesign, and Daftar visual system |
 | [docs/demo-script.md](docs/demo-script.md) | 3–5 minute live demo walkthrough |
 | [AGENTS.md](AGENTS.md) | Repository rules and quality gates |

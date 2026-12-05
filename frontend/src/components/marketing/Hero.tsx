@@ -51,7 +51,7 @@ export function Hero({ c, lang }: { c: MarketingCopy; lang: Lang }) {
           </h1>
           <p className="max-w-[44ch] text-lg leading-relaxed text-ink-2 [text-wrap:pretty]">{c.lead}</p>
           <div className="flex flex-wrap items-center gap-x-7 gap-y-3 pt-1">
-            <Link href="/login" className={primaryButton}>
+            <Link href="/signup" className={primaryButton}>
               {c.cta}
             </Link>
             <a href="#how" className={textLink}>

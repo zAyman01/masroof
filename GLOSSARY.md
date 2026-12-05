@@ -14,7 +14,15 @@ _Avoid_: Account, auth user
 
 **Sign-In**:
 Authenticating an existing **Auth Account** with email and password to access its **User Profile** and **Ledger**.
-_Avoid_: Magic link, sign-up, registration
+_Avoid_: Magic link
+
+**Sign-Up**:
+Creating a new **Auth Account** with email and password, followed by email confirmation before onboarding a **User Profile**.
+_Avoid_: Magic link, guest mode
+
+**Password Recovery**:
+Resetting a forgotten **Auth Account** password through an emailed single-use link, isolating the session until a new password is saved and revoking other sessions.
+_Avoid_: Magic link, temporary login
 
 **Ledger**:
 The personal record of expenses, **Fixed Commitments**, targets, and goals belonging to a **User Profile** (presented in the interface as a **Daftar** — an old household notebook).
@@ -55,10 +63,6 @@ _Avoid_: User webhook, bot token, linked account
 **Proposed Action**:
 An unconfirmed change prepared by the assistant — such as creating, editing, or deleting a goal, **Fixed Commitment**, budget target, **User Profile** setting, saved **Ledger** record, or Pattern Coach finding — that takes effect only after the user presses Confirm.
 _Avoid_: Auto-save, direct write, Draft
-
-**Demo Account**:
-A shared, pre-seeded **Auth Account** (`demo@masroof.app`) linked to a fictional multi-year **Ledger** (2022–2026) and advertised on **Sign-In** so judges and evaluators can explore Masroof concurrently without creating an account.
-_Avoid_: Test user, admin login, guest mode
 
 **Pattern Coach**:
 The deterministic analysis capability that reviews a **User Profile**'s multi-cycle **Ledger** history to surface behavioral spending **Findings** backed by stored records.

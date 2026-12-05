@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { RECOVERY_COOKIE, recoveryCookieValue } from "@/lib/auth-recovery";
 
 type Opts = { cookieOptions?: { httpOnly?: boolean } };
 const state: { user: object | null; token: string | null; opts: Opts | null } = { user: null, token: null, opts: null };
@@ -45,20 +46,64 @@ describe("proxy", () => {
     expect(forwarded(res)).not.toContain("authorization");
   });
 
-  it("sends signed-out visitors from app pages to /login", async () => {
+  it("sends signed-out visitors from app pages to /login and from /reset-password to /forgot-password?expired=1", async () => {
     expect((await proxy(req("/dashboard"))).headers.get("location")).toBe("http://localhost:3000/login");
     expect((await proxy(req("/ask"))).headers.get("location")).toBe("http://localhost:3000/login");
+    expect((await proxy(req("/reset-password"))).headers.get("location")).toBe("http://localhost:3000/forgot-password?expired=1");
   });
 
-  it("lets signed-out visitors see the marketing page, login and offline page", async () => {
-    for (const p of ["/", "/login", "/offline"]) expect((await proxy(req(p))).headers.get("location"), p).toBeNull();
+  it("lets signed-out visitors see marketing, login, signup, forgot-password, confirm, and offline", async () => {
+    for (const p of ["/", "/login", "/signup", "/forgot-password", "/auth/confirm", "/offline"]) {
+      expect((await proxy(req(p))).headers.get("location"), p).toBeNull();
+    }
   });
 
-  it("sends signed-in users from /login to the dashboard while allowing /", async () => {
+  it("redirects root auth email params to /auth/confirm", async () => {
+    expect((await proxy(req("/?token_hash=abc&type=recovery"))).headers.get("location")).toBe(
+      "http://localhost:3000/auth/confirm?token_hash=abc&type=recovery",
+    );
+    expect((await proxy(req("/?code=xyz"))).headers.get("location")).toBe("http://localhost:3000/auth/confirm?code=xyz");
+  });
+
+  it("sends normally signed-in users from auth entry routes to /dashboard while allowing / and app pages", async () => {
     state.user = { id: "u" };
-    expect((await proxy(req("/login"))).headers.get("location")).toBe("http://localhost:3000/dashboard");
+    for (const p of ["/login", "/signup", "/forgot-password", "/reset-password"]) {
+      expect((await proxy(req(p))).headers.get("location"), p).toBe("http://localhost:3000/dashboard");
+    }
     expect((await proxy(req("/"))).headers.get("location")).toBeNull();
     expect((await proxy(req("/ask"))).headers.get("location")).toBeNull();
+  });
+
+  it("isolates active recovery sessions to /reset-password and blocks /api/* with 403", async () => {
+    state.user = { id: "u" };
+    state.token = "tok";
+    const activeCookie = `${RECOVERY_COOKIE}=${recoveryCookieValue()}`;
+
+    const apiRes = await proxy(req("/api/dashboard", { cookie: activeCookie }));
+    expect(apiRes.status).toBe(403);
+
+    expect((await proxy(req("/dashboard", { cookie: activeCookie }))).headers.get("location")).toBe(
+      "http://localhost:3000/reset-password",
+    );
+    expect((await proxy(req("/", { cookie: activeCookie }))).headers.get("location")).toBe(
+      "http://localhost:3000/reset-password",
+    );
+    for (const allowed of ["/reset-password", "/auth/signout", "/lang"]) {
+      expect((await proxy(req(allowed, { cookie: activeCookie }))).headers.get("location"), allowed).toBeNull();
+    }
+  });
+
+  it("fails closed to /auth/signout when the recovery cookie is expired", async () => {
+    state.user = { id: "u" };
+    const expiredCookie = `${RECOVERY_COOKIE}=${Date.now() - 10_000}`;
+
+    expect((await proxy(req("/dashboard", { cookie: expiredCookie }))).headers.get("location")).toBe(
+      "http://localhost:3000/auth/signout",
+    );
+    expect((await proxy(req("/reset-password", { cookie: expiredCookie }))).headers.get("location")).toBe(
+      "http://localhost:3000/auth/signout",
+    );
+    expect((await proxy(req("/auth/signout", { cookie: expiredCookie }))).headers.get("location")).toBeNull();
   });
 
   it("keeps the session cookies httpOnly", async () => {

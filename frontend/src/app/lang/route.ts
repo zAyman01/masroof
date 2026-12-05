@@ -1,15 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { RECOVERY_COOKIE } from "@/lib/auth-recovery";
 import { backendFetch, defaultGetToken } from "@/lib/backend";
 import { LANG_COOKIE } from "@/lib/lang";
 import { safeNext } from "@/lib/safe-next";
 
 const YEAR = 60 * 60 * 24 * 365;
 
-/** GET /lang?to=ar|en[&next=/path]: remembers the language cookie (and syncs the signed-in profile if one exists), then redirects. */
+/** GET /lang?to=ar|en[&next=/path]: remembers the language cookie (and syncs the signed-in profile if one exists and recovery is not pending), then redirects. */
 export async function GET(req: NextRequest) {
   const url = req.nextUrl;
   const to = url.searchParams.get("to") === "en" ? "en" : "ar";
-  if (await defaultGetToken()) {
+  const recoveryPending = Boolean(req.cookies.get(RECOVERY_COOKIE)?.value);
+  if (!recoveryPending && (await defaultGetToken())) {
     await backendFetch("/api/settings/language", {
       method: "PATCH",
       body: JSON.stringify({ language: to }),

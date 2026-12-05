@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MissingApiKeyError, type ModelClient } from "@/ai/model";
 import { MissingWhisperKeyError } from "@/ai/whisper";
 import { getCategories } from "@/db/categories";
@@ -248,82 +248,5 @@ describe("POST /api/parse", async () => {
     const res = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), userId, deps({ getClient: () => failing }));
     expect(res.status).toBe(502);
     expect(JSON.stringify(await res.json())).not.toContain("network down");
-  });
-
-  describe("DEMO_PARSE_FALLBACK", () => {
-    const failing: ModelClient = {
-      async generateJson() {
-        throw new Error("429 RESOURCE_EXHAUSTED");
-      },
-    };
-    afterEach(() => vi.unstubAllEnvs());
-
-    it("serves the cached demo drafts when the flag is set and the model call fails", async () => {
-      vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
-      const res = await handleParse(jsonReq({ text: "anything" }), userId, deps({ getClient: () => failing }));
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.demoFallback).toBe(true);
-      expect(body.drafts).toHaveLength(2);
-      expect(body.drafts[0]).toMatchObject({ amount: 25000, categoryKey: "transport_fuel", date: "2026-03-15", flags: [] });
-      expect(body.drafts[1]).toMatchObject({ amount: 12000, categoryKey: "groceries", date: "2026-03-15", flags: [] });
-    });
-
-    it("still 502 without the flag", async () => {
-      const res = await handleParse(jsonReq({ text: "anything" }), userId, deps({ getClient: () => failing }));
-      expect(res.status).toBe(502);
-    });
-
-    it("never in a production build", async () => {
-      vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
-      vi.stubEnv("NODE_ENV", "production");
-      const res = await handleParse(jsonReq({ text: "anything" }), userId, deps({ getClient: () => failing }));
-      expect(res.status).toBe(502);
-    });
-
-    it("does not replace a successful parse or a bad model reply", async () => {
-      vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
-      const ok = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), userId, deps());
-      const okBody = await ok.json();
-      expect(okBody.demoFallback).toBeUndefined();
-      expect(okBody.drafts).toHaveLength(1);
-      replies = ["not json"];
-      const bad = await handleParse(jsonReq({ text: "اوبر ٢٥٠" }), userId, deps());
-      expect(bad.status).toBe(422);
-    });
-
-    it("does not cover errors outside the model call (a TypeError from an input guard)", async () => {
-      vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
-      vi.resetModules();
-      vi.doMock("@/ai/parser", async (importOriginal) => ({
-        ...(await importOriginal<typeof import("@/ai/parser")>()),
-        parseEntries: async () => {
-          throw new TypeError("boom");
-        },
-      }));
-      try {
-        const { handleParse: handle } = await import("./handler");
-        const res = await handle(jsonReq({ text: "anything" }), userId, deps());
-        expect(res.status).toBe(502);
-        expect((await res.json()).demoFallback).toBeUndefined();
-      } finally {
-        vi.doUnmock("@/ai/parser");
-        vi.resetModules();
-      }
-    });
-
-    it("does not cover a missing API key", async () => {
-      vi.stubEnv("DEMO_PARSE_FALLBACK", "1");
-      const res = await handleParse(
-        jsonReq({ text: "anything" }),
-        userId,
-        deps({
-          getClient: () => {
-            throw new MissingApiKeyError();
-          },
-        }),
-      );
-      expect(res.status).toBe(503);
-    });
   });
 });

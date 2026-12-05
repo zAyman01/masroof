@@ -7,6 +7,12 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(self), geolocation=(), microphone=(self)" },
 ];
 
+const sensitiveAuthHeaders = [
+  ...securityHeaders.filter((h) => h.key !== "Referrer-Policy"),
+  { key: "Referrer-Policy", value: "no-referrer" },
+  { key: "Cache-Control", value: "no-store" },
+];
+
 const immutableHeaders = [
   { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
 ];
@@ -23,6 +29,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      { source: "/auth/confirm", headers: sensitiveAuthHeaders },
+      { source: "/reset-password", headers: sensitiveAuthHeaders },
       { source: "/cursors/:path*", headers: immutableHeaders },
       { source: "/textures/:path*", headers: immutableHeaders },
       { source: "/icons/:path*", headers: immutableHeaders },

@@ -98,14 +98,14 @@ export function Pricing({ c }: { c: MarketingCopy }) {
                     </span>
                   ) : isPlus ? (
                     <Link
-                      href="/login"
+                      href="/signup"
                       className="inline-flex min-h-12 items-center justify-center rounded-full bg-foil px-6 text-base font-bold text-[#1d2128] shadow-[0_2px_0_rgb(0_0_0/0.35)] transition-[translate,opacity] duration-200 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                     >
                       {c.planCta}
                     </Link>
                   ) : (
                     <Link
-                      href="/login"
+                      href="/signup"
                       className="inline-flex min-h-12 items-center justify-center rounded-full border border-green px-6 text-base font-bold text-green transition-colors hover:bg-green hover:text-paper"
                     >
                       {c.planCta}

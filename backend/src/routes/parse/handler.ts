@@ -1,10 +1,8 @@
 import { z } from "zod";
-import { demoEntries, demoFallbackEnabled } from "@/ai/demo-fallback";
 import { checkInput } from "@/ai/guard";
 import { MissingApiKeyError, type ModelClient } from "@/ai/model";
 import { getGuardModel, getModel } from "@/ai/openrouter-agent";
 import { parseEntries, ParseError } from "@/ai/parser";
-import { postProcess } from "@/ai/postprocess";
 import { listMerchantMemoryKeys, listRecentTxns, getUser } from "@/db/repo";
 import { getDb, type Db } from "@/db/client";
 import { clientIp, enforceRateLimit, rateLimitResponse } from "@/rate-limit";
@@ -97,8 +95,6 @@ async function readInput(req: Request): Promise<ReadInput | Response> {
  * 409 no profile, 413 too large, 415 wrong type, 422 model reply invalid, 429 rate limited,
  * 502 model/transcription call failed, 503 OPENROUTER_API_KEY or WHISPER_API_KEY not set.
  * A blocked turn is `200 { drafts: [], blocked: true, reason }`.
- * With DEMO_PARSE_FALLBACK=1 (non-production), a failed model call returns the cached demo
- * drafts plus `demoFallback: true` instead of 502 (see src/ai/demo-fallback.ts).
  */
 export async function handleParse(req: Request, userId: number | null, deps: ParseDeps = defaultDeps): Promise<Response> {
   if (userId === null) return error(409, "no profile");
@@ -148,29 +144,7 @@ export async function handleParse(req: Request, userId: number | null, deps: Par
       recent: await listRecentTxns(db, userId, nowMs - CONFIG.duplicateWindowMin * MINUTE_MS),
       nowMs,
     };
-    // Records whether the model call itself failed, so only quota/network/model errors can
-    // trigger the demo fallback (never input guards or reply handling).
-    let modelFailed = false;
-    const tracked: ModelClient = {
-      async generateJson(req) {
-        try {
-          return await client.generateJson(req);
-        } catch (e) {
-          modelFailed = true;
-          throw e;
-        }
-      },
-    };
-    let drafts;
-    try {
-      drafts = await parseEntries(text, ctx, tracked);
-    } catch (e) {
-      // Demo-only: a failed model call (quota, network) returns the cached demo parse.
-      if (!modelFailed || !demoFallbackEnabled()) throw e;
-      const why = e instanceof Error ? `${e.name}: ${e.message}` : typeof e;
-      console.warn(`parse: model call failed (${why.slice(0, 200)}), serving DEMO_PARSE_FALLBACK drafts`);
-      return Response.json({ drafts: postProcess(demoEntries(ctx.today), ctx), demoFallback: true });
-    }
+    const drafts = await parseEntries(text, ctx, client);
     return Response.json({ drafts });
   } catch (e) {
     if (e instanceof MissingApiKeyError) return error(503, "OPENROUTER_API_KEY not set");

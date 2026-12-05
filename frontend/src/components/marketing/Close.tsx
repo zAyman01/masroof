@@ -14,7 +14,7 @@ export function Close({ c }: { c: MarketingCopy }) {
             {c.closeTitle}
           </h2>
           <p className="prose-serif">{c.closeBody}</p>
-          <Link href="/login" className={primaryButton}>
+          <Link href="/signup" className={primaryButton}>
             {c.closeCta}
           </Link>
         </div>
