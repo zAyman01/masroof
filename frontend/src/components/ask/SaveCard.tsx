@@ -10,6 +10,7 @@ import { Stamp } from "@/components/motion/Stamp";
 import { Button } from "@/components/ui/button";
 import { nextSaveState, type SaveCardState } from "@/lib/ask";
 import type { CategoryOption } from "@/lib/category-options";
+import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { type Draft, type EntrySource } from "@/lib/drafts";
 import { fill } from "@/lib/insights";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
@@ -25,6 +26,7 @@ export function SaveCard({
   drafts,
   source,
   categories,
+  spendingChannels = [],
   today,
   evidenceIds = [],
   initialSavedIds,
@@ -38,6 +40,7 @@ export function SaveCard({
   drafts: Draft[];
   source: EntrySource;
   categories: CategoryOption[];
+  spendingChannels?: SpendingChannelOption[];
   today: string;
   evidenceIds?: number[];
   initialSavedIds?: number[];
@@ -72,8 +75,12 @@ export function SaveCard({
     undoing.current = true;
     setState((s) => nextSaveState(s, "undo"));
     try {
-      const results = await Promise.all(saved.map((id) => apiFetch(`/api/entries/${id}`, { method: "DELETE" })));
-      if (results.some((r) => !r.ok)) throw new Error("delete");
+      const result = await apiFetch("/api/entries/undo-batch", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: saved }),
+      });
+      if (!result.ok) throw new Error("delete");
       setState((s) => nextSaveState(s, "undoOk"));
       onUndoneExternal?.(saved);
       router.refresh();
@@ -113,6 +120,7 @@ export function SaveCard({
         drafts={drafts}
         source={source}
         categories={categories}
+        spendingChannels={spendingChannels}
         today={today}
         evidenceIds={evidenceIds}
         compact

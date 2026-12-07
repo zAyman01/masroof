@@ -1,0 +1,3 @@
+# Validate channel balances by replaying affected Pay Cycles in serialized transactions
+
+We keep current-state income, expense, and **Channel Transfer** records with optional **Spending Channel** references, and calculate per-channel remaining by replaying affected **Pay Cycles**. Every channel-affecting mutation runs in an atomic per-user-serialized DB transaction and rejects any result with negative per-channel remaining. We chose current-state replay over event sourcing, mutable shadow balances, or per-row checks because retroactive edits, deletion, restoration, and concurrent confirms require rechecking related records without drift.

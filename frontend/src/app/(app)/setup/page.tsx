@@ -19,7 +19,12 @@ export default async function SetupPage() {
   let initial: SetupInitial | null = null;
   if (profile) {
     try {
-      const s = await backendFetch<{ name: string; language: "ar" | "en"; salary: number; payDay: number; fixedItems: Array<{ name: string; categoryKey: string; expected: number }> }>("/api/settings");
+      const [s, { spendingChannels }] = await Promise.all([
+        backendFetch<{ name: string; language: "ar" | "en"; salary: number; payDay: number; fixedItems: Array<{ name: string; categoryKey: string; expected: number }> }>(
+          "/api/settings",
+        ),
+        backendFetch<{ spendingChannels: { kindName: string }[] }>("/api/spending-channels"),
+      ]);
       initial = {
         name: s.name,
         language: s.language,
@@ -30,6 +35,7 @@ export default async function SetupPage() {
           categoryKey: i.categoryKey,
           expected: piastersToEgpText(i.expected),
         })),
+        spendingChannels,
       };
     } catch (e) {
       if (!(e instanceof BackendError && e.status === 404)) throw e;

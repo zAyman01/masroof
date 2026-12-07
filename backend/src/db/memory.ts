@@ -14,6 +14,11 @@ import type {
   NewTarget,
   NewTxn,
   NewUser,
+  ChannelTransfer,
+  ChannelTransferPatch,
+  NewChannelTransfer,
+  RecurringChannelSplit,
+  SpendingChannel,
   RecentTxnRow,
   TableName,
   Target,
@@ -29,6 +34,7 @@ type TxnRow = NewTxn & {
   batchIndex: number;
   deletedAt: number | null;
   createdAt: number;
+  revision: number;
 };
 type MerchantMemoryRow = { userId: number; merchantNorm: string; categoryId: number };
 type FindingStateRowFull = FindingStateRow & { userId: number };
@@ -41,6 +47,9 @@ type Data = {
   categories: Category[];
   fixedItems: (FixedItem & { userId: number })[];
   transactions: TxnRow[];
+  spendingChannels: (SpendingChannel & { userId: number })[];
+  channelTransfers: (ChannelTransfer & { userId: number })[];
+  recurringChannelSplits: (RecurringChannelSplit & { userId: number; createdAt: number })[];
   transactionEvidence: Evidence[];
   usageCounters: CounterRow[];
   merchantMemory: MerchantMemoryRow[];
@@ -62,6 +71,9 @@ export class MemoryDb implements Db {
     categories: [],
     fixedItems: [],
     transactions: [],
+    spendingChannels: [],
+    channelTransfers: [],
+    recurringChannelSplits: [],
     transactionEvidence: [],
     usageCounters: [],
     merchantMemory: [],
@@ -70,6 +82,10 @@ export class MemoryDb implements Db {
     findingState: [],
     findingFeedback: [],
   };
+
+  async lockUserForChannelMutation(): Promise<void> {
+    // runChannelLedgerTransaction serializes users in-process; PostgreSQL also takes a DB lock.
+  }
 
   async transaction<T>(fn: (tx: Db) => Promise<T> | T): Promise<T> {
     const before = clone(this.data);
@@ -152,6 +168,7 @@ export class MemoryDb implements Db {
           amount: t.amount,
           type: t.type,
           categoryId: t.categoryId,
+          spendingChannelId: t.spendingChannelId ?? null,
           merchantNorm: t.merchantNorm,
           note: t.note,
           nature: (t.natureOverride ?? cat.nature) as Nature,
@@ -183,12 +200,14 @@ export class MemoryDb implements Db {
       const id = nextId(this.data.transactions);
       this.data.transactions.push({
         ...clone(t),
+        spendingChannelId: t.spendingChannelId ?? null,
         userId,
         id,
         batchId,
         batchIndex: i,
         deletedAt: null,
         createdAt,
+        revision: 1,
       });
       return id;
     });
@@ -196,7 +215,10 @@ export class MemoryDb implements Db {
 
   async softDeleteTxn(userId: number, id: number): Promise<void> {
     const row = this.data.transactions.find((t) => t.id === id && t.userId === userId && t.deletedAt === null);
-    if (row) row.deletedAt = nowSec();
+    if (row) {
+      row.deletedAt = nowSec();
+      row.revision = (row.revision ?? 0) + 1;
+    }
   }
 
   async updateTxn(userId: number, id: number, patch: TxnPatch): Promise<boolean> {
@@ -206,14 +228,196 @@ export class MemoryDb implements Db {
     if (patch.amount !== undefined) row.amount = patch.amount;
     if (patch.type !== undefined) row.type = patch.type;
     if (patch.categoryId !== undefined) row.categoryId = patch.categoryId;
+    if (patch.spendingChannelId !== undefined) row.spendingChannelId = patch.spendingChannelId;
     if (patch.merchantNorm !== undefined) row.merchantNorm = patch.merchantNorm;
     if (patch.note !== undefined) row.note = patch.note;
+    row.revision = (row.revision ?? 0) + 1;
     return true;
   }
 
   async restoreTxn(userId: number, id: number): Promise<void> {
     const row = this.data.transactions.find((t) => t.id === id && t.userId === userId);
-    if (row) row.deletedAt = null;
+    if (row?.deletedAt !== null && row?.deletedAt !== undefined) {
+      row.deletedAt = null;
+      row.revision = (row.revision ?? 0) + 1;
+    }
+  }
+
+  async getTxnChannelState(userId: number, id: number) {
+    const row = this.data.transactions.find((t) => t.id === id && t.userId === userId);
+    return row
+      ? clone({
+          id: row.id,
+          date: row.date,
+          amount: row.amount,
+          type: row.type,
+          spendingChannelId: row.spendingChannelId ?? null,
+          deletedAt: row.deletedAt,
+          revision: row.revision ?? 1,
+        })
+      : null;
+  }
+
+  async listSpendingChannels(userId: number, includeArchived = false): Promise<SpendingChannel[]> {
+    return clone(
+      this.data.spendingChannels
+        .filter((channel) => channel.userId === userId && (includeArchived || !channel.archived))
+        .sort((a, b) => a.id - b.id)
+        .map(({ userId: _userId, ...channel }) => channel),
+    );
+  }
+
+  async findSpendingChannel(userId: number, id: number): Promise<SpendingChannel | null> {
+    const row = this.data.spendingChannels.find((channel) => channel.userId === userId && channel.id === id);
+    if (!row) return null;
+    const { userId: _userId, ...channel } = row;
+    return clone(channel);
+  }
+
+  async createSpendingChannel(userId: number, kindName: string, normalizedKindName: string): Promise<SpendingChannel> {
+    const id = nextId(this.data.spendingChannels);
+    const channel = { id, userId, kindName, normalizedKindName, archived: false, createdAt: nowSec() };
+    this.data.spendingChannels.push(channel);
+    const { userId: _userId, ...created } = channel;
+    return clone(created);
+  }
+
+  async setSpendingChannelArchived(userId: number, id: number, archived: boolean): Promise<boolean> {
+    const row = this.data.spendingChannels.find((channel) => channel.userId === userId && channel.id === id);
+    if (!row) return false;
+    row.archived = archived;
+    return true;
+  }
+
+  async removeSpendingChannel(userId: number, id: number): Promise<boolean> {
+    const before = this.data.spendingChannels.length;
+    this.data.spendingChannels = this.data.spendingChannels.filter((channel) => !(channel.userId === userId && channel.id === id));
+    return this.data.spendingChannels.length < before;
+  }
+
+  async spendingChannelReferences(userId: number, id: number): Promise<number> {
+    const transactionReferences = this.data.transactions.filter((t) => t.userId === userId && t.spendingChannelId === id).length;
+    const transferReferences = this.data.channelTransfers.filter(
+      (t) => t.userId === userId && (t.fromChannelId === id || t.toChannelId === id),
+    ).length;
+    const recurringReferences = this.data.recurringChannelSplits.filter(
+      (split) => split.userId === userId && (split.sourceChannelId === id || split.destinations.some((destination) => destination.channelId === id)),
+    ).length;
+    return transactionReferences + transferReferences + recurringReferences;
+  }
+
+  async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
+    return clone(
+      this.data.channelTransfers
+        .filter((t) => t.userId === userId && t.deletedAt === null && t.date >= from && t.date <= to)
+        .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
+        .map(({ userId: _userId, ...transfer }) => transfer),
+    );
+  }
+
+  async getChannelTransfer(userId: number, id: number): Promise<ChannelTransfer | null> {
+    const row = this.data.channelTransfers.find((t) => t.userId === userId && t.id === id);
+    if (!row) return null;
+    const { userId: _userId, ...transfer } = row;
+    return clone(transfer);
+  }
+
+  async findChannelTransferByBatch(userId: number, batchId: string): Promise<ChannelTransfer | null> {
+    const row = this.data.channelTransfers.find((t) => t.userId === userId && t.batchId === batchId);
+    if (!row) return null;
+    const { userId: _userId, ...result } = row;
+    return clone(result);
+  }
+
+  async findChannelTransferByRecurringKey(userId: number, recurringKey: string): Promise<ChannelTransfer | null> {
+    const row = this.data.channelTransfers.find((t) => t.userId === userId && t.recurringKey === recurringKey);
+    if (!row) return null;
+    const { userId: _userId, ...result } = row;
+    return clone(result);
+  }
+
+  async insertChannelTransfer(userId: number, transfer: NewChannelTransfer): Promise<number> {
+    const id = nextId(this.data.channelTransfers);
+    this.data.channelTransfers.push({
+      id,
+      userId,
+      date: transfer.date,
+      amount: transfer.amount,
+      fromChannelId: transfer.fromChannelId,
+      toChannelId: transfer.toChannelId,
+      note: transfer.note ?? "",
+      batchId: transfer.batchId,
+      recurringKey: transfer.recurringKey ?? null,
+      deletedAt: null,
+      createdAt: nowSec(),
+      revision: 1,
+    });
+    return id;
+  }
+
+  async updateChannelTransfer(userId: number, id: number, patch: ChannelTransferPatch): Promise<boolean> {
+    const row = this.data.channelTransfers.find((t) => t.userId === userId && t.id === id && t.deletedAt === null);
+    if (!row) return false;
+    if (patch.date !== undefined) row.date = patch.date;
+    if (patch.amount !== undefined) row.amount = patch.amount;
+    if (patch.fromChannelId !== undefined) row.fromChannelId = patch.fromChannelId;
+    if (patch.toChannelId !== undefined) row.toChannelId = patch.toChannelId;
+    if (patch.note !== undefined) row.note = patch.note;
+    row.revision = (row.revision ?? 0) + 1;
+    return true;
+  }
+
+  async softDeleteChannelTransfer(userId: number, id: number): Promise<void> {
+    const row = this.data.channelTransfers.find((t) => t.userId === userId && t.id === id && t.deletedAt === null);
+    if (row) {
+      row.deletedAt = nowSec();
+      row.revision = (row.revision ?? 0) + 1;
+    }
+  }
+
+  async restoreChannelTransfer(userId: number, id: number): Promise<void> {
+    const row = this.data.channelTransfers.find((t) => t.userId === userId && t.id === id);
+    if (row?.deletedAt !== null && row?.deletedAt !== undefined) {
+      row.deletedAt = null;
+      row.revision = (row.revision ?? 0) + 1;
+    }
+  }
+
+  async listRecurringChannelSplits(userId: number): Promise<RecurringChannelSplit[]> {
+    return clone(this.data.recurringChannelSplits.filter((split) => split.userId === userId).sort((a, b) => a.id - b.id)).map(
+      ({ userId: _userId, createdAt: _createdAt, ...split }) => split,
+    );
+  }
+
+  async getRecurringChannelSplit(userId: number, sourceChannelId: number): Promise<RecurringChannelSplit | null> {
+    const row = this.data.recurringChannelSplits.find((split) => split.userId === userId && split.sourceChannelId === sourceChannelId);
+    if (!row) return null;
+    const { userId: _userId, createdAt: _createdAt, ...split } = clone(row);
+    return split;
+  }
+
+  async upsertRecurringChannelSplit(userId: number, split: Omit<RecurringChannelSplit, "id">): Promise<RecurringChannelSplit> {
+    const existing = this.data.recurringChannelSplits.find((row) => row.userId === userId && row.sourceChannelId === split.sourceChannelId);
+    if (existing) {
+      existing.mode = split.mode;
+      existing.destinations = clone(split.destinations);
+      const { userId: _userId, createdAt: _createdAt, ...result } = existing;
+      return clone(result);
+    }
+
+    const id = nextId(this.data.recurringChannelSplits);
+    const created = { id, userId, ...clone(split), createdAt: nowSec() };
+    this.data.recurringChannelSplits.push(created);
+    const { userId: _userId, createdAt: _createdAt, ...result } = created;
+    return clone(result);
+  }
+
+  async deleteRecurringChannelSplit(userId: number, sourceChannelId: number): Promise<boolean> {
+    const before = this.data.recurringChannelSplits.length;
+    this.data.recurringChannelSplits = this.data.recurringChannelSplits.filter(
+      (split) => !(split.userId === userId && split.sourceChannelId === sourceChannelId),
+    );
+    return this.data.recurringChannelSplits.length < before;
   }
 
   async insertEvidence(userId: number, rows: NewEvidence[]): Promise<Evidence[]> {

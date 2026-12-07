@@ -42,6 +42,11 @@ enum TargetKind {
   bill_review
 }
 
+enum RecurringSplitMode {
+  percentage
+  flat_amount
+}
+
 enum FindingStatus {
   accepted
   dismissed
@@ -65,6 +70,9 @@ model User {
   targets         Target[]
   findingStates   FindingState[]
   findingFeedback FindingFeedback[]
+  spendingChannels SpendingChannel[]
+  channelTransfers ChannelTransfer[]
+  recurringChannelSplits RecurringChannelSplit[]
   conversation    Conversation?
   telegramLinkTokens TelegramLinkToken[]
   pendingDrafts   PendingDraft[]
@@ -89,6 +97,78 @@ model ChannelLink {
   @@unique([channel, address])
   @@index([userId])
   @@map("channel_links")
+}
+
+model SpendingChannel {
+  id                 Int      @id @default(autoincrement())
+  userId             Int      @map("user_id")
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kindName           String   @map("kind_name")
+  normalizedKindName String   @map("normalized_kind_name")
+  archived           Boolean  @default(false)
+  createdAt          Int      @default(0) @map("created_at")
+  transactions       Transaction[]
+  transfersFrom      ChannelTransfer[] @relation("ChannelTransferFrom")
+  transfersTo        ChannelTransfer[] @relation("ChannelTransferTo")
+  recurringSplitsSource RecurringChannelSplit[] @relation("RecurringSplitSource")
+  recurringSplitDestinations RecurringChannelSplitDestination[]
+
+  @@unique([userId, normalizedKindName], name: "spending_channels_user_kind_uq")
+  @@index([userId], name: "spending_channels_user_idx")
+  @@map("spending_channels")
+}
+
+model ChannelTransfer {
+  id            Int        @id @default(autoincrement())
+  userId        Int        @map("user_id")
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          String
+  amount        Int
+  fromChannelId Int        @map("from_channel_id")
+  toChannelId   Int        @map("to_channel_id")
+  fromChannel   SpendingChannel @relation("ChannelTransferFrom", fields: [fromChannelId], references: [id], onDelete: Restrict)
+  toChannel     SpendingChannel @relation("ChannelTransferTo", fields: [toChannelId], references: [id], onDelete: Restrict)
+  note          String     @default("")
+  batchId       String     @map("batch_id")
+  recurringKey  String?    @map("recurring_key")
+  deletedAt     Int?       @map("deleted_at")
+  createdAt     Int        @default(0) @map("created_at")
+  revision      Int        @default(1)
+
+  @@unique([userId, batchId], name: "channel_transfers_user_batch_uq")
+  @@unique([recurringKey], name: "channel_transfers_recurring_key_uq")
+  @@index([userId, date], name: "channel_transfers_user_date_idx")
+  @@index([fromChannelId], name: "channel_transfers_from_idx")
+  @@index([toChannelId], name: "channel_transfers_to_idx")
+  @@map("channel_transfers")
+}
+
+model RecurringChannelSplit {
+  id            Int       @id @default(autoincrement())
+  userId        Int       @map("user_id")
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceChannelId Int     @map("source_channel_id")
+  sourceChannel SpendingChannel @relation("RecurringSplitSource", fields: [sourceChannelId], references: [id], onDelete: Restrict)
+  mode          RecurringSplitMode
+  destinations  RecurringChannelSplitDestination[]
+  createdAt     Int       @default(0) @map("created_at")
+
+  @@unique([userId, sourceChannelId], name: "recurring_splits_user_source_uq")
+  @@index([userId], name: "recurring_splits_user_idx")
+  @@map("recurring_channel_splits")
+}
+
+model RecurringChannelSplitDestination {
+  id                Int       @id @default(autoincrement())
+  splitId           Int       @map("split_id")
+  split             RecurringChannelSplit @relation(fields: [splitId], references: [id], onDelete: Cascade)
+  channelId         Int       @map("channel_id")
+  channel           SpendingChannel @relation(fields: [channelId], references: [id], onDelete: Restrict)
+  shareBasisPoints  Int?      @map("share_basis_points")
+  flatAmount        Int?      @map("flat_amount")
+
+  @@unique([splitId, channelId], name: "recurring_split_destinations_split_channel_uq")
+  @@map("recurring_channel_split_destinations")
 }
 
 model Category {
@@ -129,6 +209,8 @@ model Transaction {
   type          TxnType
   categoryId    Int        @map("category_id")
   category      Category   @relation(fields: [categoryId], references: [id])
+  spendingChannelId Int?    @map("spending_channel_id")
+  spendingChannel SpendingChannel? @relation(fields: [spendingChannelId], references: [id], onDelete: Restrict)
   merchantNorm  String     @default("") @map("merchant_norm")
   note          String     @default("")
   natureOverride Nature?   @map("nature_override")
@@ -138,9 +220,11 @@ model Transaction {
   evidence      TransactionEvidence[]
   deletedAt     Int?       @map("deleted_at")
   createdAt     Int        @default(0) @map("created_at")
+  revision      Int        @default(1)
 
   @@unique([userId, batchId, batchIndex], name: "transactions_batch_uq")
   @@index([userId, date], name: "transactions_user_date_idx")
+  @@index([spendingChannelId], name: "transactions_spending_channel_idx")
   @@map("transactions")
 }
 

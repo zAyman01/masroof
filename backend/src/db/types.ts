@@ -20,6 +20,7 @@ export type NewTxn = {
   amount: Piasters;
   type: "income" | "expense";
   categoryId: number;
+  spendingChannelId?: number | null;
   merchantNorm: string;
   note: string;
   natureOverride?: Nature | null;
@@ -31,9 +32,63 @@ export type TxnPatch = Partial<{
   amount: Piasters;
   type: "income" | "expense";
   categoryId: number;
+  spendingChannelId: number | null;
   merchantNorm: string;
   note: string;
 }>;
+
+export type SpendingChannel = {
+  id: number;
+  kindName: string;
+  normalizedKindName: string;
+  archived: boolean;
+  createdAt: number;
+};
+
+export type ChannelTransfer = {
+  id: number;
+  date: string;
+  amount: Piasters;
+  fromChannelId: number;
+  toChannelId: number;
+  note: string;
+  batchId: string;
+  recurringKey: string | null;
+  deletedAt: number | null;
+  createdAt: number;
+  revision: number;
+};
+
+export type NewChannelTransfer = {
+  date: string;
+  amount: Piasters;
+  fromChannelId: number;
+  toChannelId: number;
+  note?: string;
+  batchId: string;
+  recurringKey?: string | null;
+};
+
+export type ChannelTransferPatch = Partial<{
+  date: string;
+  amount: Piasters;
+  fromChannelId: number;
+  toChannelId: number;
+  note: string;
+}> & { expectedRevision?: number };
+
+export type RecurringSplitMode = "percentage" | "flat_amount";
+export type RecurringSplitDestination = {
+  channelId: number;
+  shareBasisPoints?: number;
+  flatAmount?: number;
+};
+export type RecurringChannelSplit = {
+  id: number;
+  sourceChannelId: number;
+  mode: RecurringSplitMode;
+  destinations: RecurringSplitDestination[];
+};
 
 export type FixedItem = { id: number; name: string; categoryId: number; expectedAmount: Piasters };
 export type FixedItemInput = Omit<FixedItem, "id"> & { id?: number };
@@ -104,6 +159,8 @@ export type NewEvidence = { storagePath: string; mimeType: string; sizeBytes: nu
 export interface Db {
   readonly telegramStore: TelegramStore;
   transaction<T>(fn: (tx: Db) => Promise<T> | T): Promise<T>;
+  /** Serializes channel-ledger mutations across processes; total-only callers don't need it. */
+  lockUserForChannelMutation(userId: number): Promise<void>;
   seedCategories(): Promise<void>;
   listCategories(): Promise<Category[]>;
   categoryIdByKey(key: string): Promise<number | null>;
@@ -126,6 +183,36 @@ export interface Db {
   updateTxn(userId: number, id: number, patch: TxnPatch): Promise<boolean>;
   softDeleteTxn(userId: number, id: number): Promise<void>;
   restoreTxn(userId: number, id: number): Promise<void>;
+  getTxnChannelState(userId: number, id: number): Promise<{
+    id: number;
+    date: string;
+    amount: Piasters;
+    type: "income" | "expense";
+    spendingChannelId: number | null;
+    deletedAt: number | null;
+    revision: number;
+  } | null>;
+
+  listSpendingChannels(userId: number, includeArchived?: boolean): Promise<SpendingChannel[]>;
+  findSpendingChannel(userId: number, id: number): Promise<SpendingChannel | null>;
+  createSpendingChannel(userId: number, kindName: string, normalizedKindName: string): Promise<SpendingChannel>;
+  setSpendingChannelArchived(userId: number, id: number, archived: boolean): Promise<boolean>;
+  removeSpendingChannel(userId: number, id: number): Promise<boolean>;
+  spendingChannelReferences(userId: number, id: number): Promise<number>;
+
+  listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]>;
+  getChannelTransfer(userId: number, id: number): Promise<ChannelTransfer | null>;
+  findChannelTransferByBatch(userId: number, batchId: string): Promise<ChannelTransfer | null>;
+  findChannelTransferByRecurringKey(userId: number, recurringKey: string): Promise<ChannelTransfer | null>;
+  insertChannelTransfer(userId: number, transfer: NewChannelTransfer): Promise<number>;
+  updateChannelTransfer(userId: number, id: number, patch: ChannelTransferPatch): Promise<boolean>;
+  softDeleteChannelTransfer(userId: number, id: number): Promise<void>;
+  restoreChannelTransfer(userId: number, id: number): Promise<void>;
+
+  listRecurringChannelSplits(userId: number): Promise<RecurringChannelSplit[]>;
+  getRecurringChannelSplit(userId: number, sourceChannelId: number): Promise<RecurringChannelSplit | null>;
+  upsertRecurringChannelSplit(userId: number, split: Omit<RecurringChannelSplit, "id">): Promise<RecurringChannelSplit>;
+  deleteRecurringChannelSplit(userId: number, sourceChannelId: number): Promise<boolean>;
 
   insertEvidence(userId: number, rows: NewEvidence[]): Promise<Evidence[]>;
   deletePendingEvidence(userId: number, ids: number[]): Promise<void>;

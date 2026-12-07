@@ -32,6 +32,26 @@ _Avoid_: Account, wallet
 The salary-to-salary budgeting window anchored on a **User Profile**'s payday, used by the dashboard, insights, and targets.
 _Avoid_: Calendar month, billing cycle
 
+**Spending Channel**:
+An optional kind of place a **User Profile** receives, holds, transfers, or spends money from, identified by user-chosen kind name without bank, provider, visa, card number, or account name.
+_Avoid_: Account, wallet, money source, messaging channel
+
+**Spending Channel Remaining**:
+The amount recorded for a **Spending Channel** within one **Pay Cycle**, not a verified real-world or carried-over bank balance.
+_Avoid_: Bank balance, credit limit, opening balance
+
+**Channel Transfer**:
+A separate movement of positive amount between two **Spending Channels** in one **Pay Cycle**, excluded from income, expense, category, **Fixed Commitment**, and **Safe-to-Spend** totals.
+_Avoid_: Income, expense, Savings Goal contribution
+
+**Unassigned**:
+A recorded income or expense without a **Spending Channel**, or a report bucket for such records.
+_Avoid_: Unknown channel, default channel
+
+**Recurring Channel Split**:
+An optional per-**Pay Cycle** template that prefills confirmed **Channel Transfers** from a source **Spending Channel**, using percentage shares or flat amounts.
+_Avoid_: Automatic income, recurring bank transfer
+
 **Fixed Commitment**:
 A recurring obligation (such as rent, utilities, or an installment) reserved from **Pay Cycle** income before calculating daily spending room.
 _Avoid_: Variable expense, discretionary spend

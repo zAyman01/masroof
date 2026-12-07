@@ -2,6 +2,8 @@ import { memo, type ReactNode } from "react";
 import Link from "next/link";
 import { MessageSquareTextIcon } from "lucide-react";
 import { formatMoney } from "@masroof/domain/money";
+import { NativeSelect } from "@/components/ui/native-select";
+import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { catName } from "@/lib/category-options";
 import type { LedgerRow } from "@/lib/dashboard";
 import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";
@@ -23,6 +25,8 @@ export const LedgerTable = memo(function LedgerTable({
   highlight,
   total = false,
   action,
+  spendingChannels = [],
+  onSpendingChannelChange,
   evidenceByTxn,
   chatByTxn,
 }: {
@@ -33,10 +37,13 @@ export const LedgerTable = memo(function LedgerTable({
   highlight?: string;
   total?: boolean;
   action?: (row: LedgerRow) => ReactNode;
+  spendingChannels?: SpendingChannelOption[];
+  onSpendingChannelChange?: (id: number, spendingChannelId: number | null) => void;
   evidenceByTxn?: Record<number, EvidenceThumb[]>;
   chatByTxn?: Record<number, string>;
 }) {
   const rule = "border-margin/55";
+  const hasSpendingChannels = Boolean(onSpendingChannelChange && spendingChannels.some((channel) => !channel.archived));
   return (
     <div data-lenis-prevent tabIndex={0} role="region" aria-label={caption} className="overflow-x-auto rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
       <table className="w-full border-collapse text-[15px]">
@@ -49,6 +56,11 @@ export const LedgerTable = memo(function LedgerTable({
             <th scope="col" className="px-1.5 py-1.5 text-start sm:px-2">
               {t.tblItem}
             </th>
+            {hasSpendingChannels && (
+              <th scope="col" className="px-1.5 py-1.5 text-start sm:px-2">
+                {t.spendingChannel}
+              </th>
+            )}
             <th scope="col" className={cn("border-s px-1.5 py-1.5 text-end sm:px-2", rule)}>
               {t.tblAmount}
             </th>
@@ -120,6 +132,24 @@ export const LedgerTable = memo(function LedgerTable({
                     </div>
                   )}
                 </td>
+                {hasSpendingChannels && (
+                  <td className="px-1.5 py-1.5 sm:px-2">
+                    <NativeSelect
+                      aria-label={`${t.spendingChannel} ${localDigits(`#${r.id}`, lang)}`}
+                      value={r.spendingChannelId === null || r.spendingChannelId === undefined ? "" : String(r.spendingChannelId)}
+                      onChange={(e) => onSpendingChannelChange?.(r.id, e.target.value === "" ? null : Number(e.target.value))}
+                    >
+                      <option value="">{t.unassigned}</option>
+                      {spendingChannels
+                        .filter((channel) => !channel.archived || channel.id === r.spendingChannelId)
+                        .map((channel) => (
+                          <option key={channel.id} value={channel.id}>
+                            {channel.kindName}
+                          </option>
+                        ))}
+                    </NativeSelect>
+                  </td>
+                )}
                 <td className={cn("num border-s px-2 py-1.5 text-end font-semibold whitespace-nowrap", rule, income && "text-green")}>
                   {income ? "+" : ""}
                   {formatMoney(r.amount, lang)}
@@ -134,6 +164,7 @@ export const LedgerTable = memo(function LedgerTable({
             <tr className="border-b-[3px] border-double border-ink font-display text-lg font-bold">
               <td className={cn("border-e", rule)} />
               <td className="px-2 py-2">{t.pageTotal}</td>
+              {hasSpendingChannels && <td />}
               <td className={cn("num border-s px-2 py-2 text-end font-sans whitespace-nowrap", rule)}>{formatMoney(pageTotal(rows), lang)}</td>
               {action && <td />}
             </tr>

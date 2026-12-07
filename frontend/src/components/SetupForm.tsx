@@ -13,7 +13,9 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { catName, type CategoryOption } from "@/lib/category-options";
 import { egpTextToPiasters } from "@/lib/drafts";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
-import { normalizeDigits } from "@masroof/domain/text";
+import { foldText, normalizeDigits } from "@masroof/domain/text";
+
+const CHANNEL_KIND_PRESETS = ["Cash", "Spending", "Savings"] as const;
 
 function setLangCookie(l: Lang) {
   document.cookie = `masroof-lang=${l}; path=/; max-age=31536000; samesite=lax`;
@@ -27,6 +29,7 @@ export type SetupInitial = {
   salary: string;
   payDay: string;
   fixedItems: { name: string; categoryKey: string; expected: string }[];
+  spendingChannels?: { kindName: string }[];
 };
 
 type Errors = Partial<Record<"name" | "salary" | "payDay" | "items" | "form", string>>;
@@ -49,6 +52,9 @@ export function SetupForm({
   const [language, setLanguage] = useState<Lang>(initial?.language ?? lang);
   const [salary, setSalary] = useState(initial?.salary ?? "");
   const [payDay, setPayDay] = useState(initial?.payDay ?? "");
+  const [channelKinds, setChannelKinds] = useState<string[]>(() => initial?.spendingChannels?.map((channel) => channel.kindName) ?? []);
+  const [customKind, setCustomKind] = useState("");
+  const [otherOpen, setOtherOpen] = useState(false);
   // Row ids are deterministic for the first render (server and client must match).
   const [items, setItems] = useState<ItemRow[]>(() =>
     initial && initial.fixedItems.length > 0
@@ -61,6 +67,22 @@ export function SetupForm({
 
   const update = (rowId: number, patch: Partial<ItemRow>) =>
     setItems((xs) => xs.map((x) => (x.rowId === rowId ? { ...x, ...patch } : x)));
+
+  function toggleChannelKind(kindName: string) {
+    const normalized = foldText(kindName);
+    setChannelKinds((kinds) =>
+      kinds.some((kind) => foldText(kind) === normalized) ? kinds.filter((kind) => foldText(kind) !== normalized) : [...kinds, kindName],
+    );
+  }
+
+  function addCustomKind() {
+    const kindName = customKind.trim();
+    if (!kindName) return;
+    const normalized = foldText(kindName);
+    setChannelKinds((kinds) => (kinds.some((kind) => foldText(kind) === normalized) ? kinds : [...kinds, kindName]));
+    setCustomKind("");
+    setOtherOpen(false);
+  }
 
   async function onLanguageSelect(l: Lang) {
     if (busy || l === language) return;
@@ -123,6 +145,12 @@ export function SetupForm({
         }),
       });
       if (!res.ok) throw new Error(String(res.status));
+      const channelsRes = await apiFetch("/api/spending-channels", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kindNames: channelKinds }),
+      });
+      if (!channelsRes.ok) throw new Error(String(channelsRes.status));
       setLangCookie(language);
       toast.success(t.setupSaved);
       if (language !== lang) {
@@ -220,6 +248,76 @@ export function SetupForm({
             ))}
           </div>
         </fieldset>
+      </section>
+
+      <section className="space-y-4" aria-labelledby={fieldId("spending-channels")}>
+        <div className="space-y-1">
+          <h2 id={fieldId("spending-channels")} className="font-display text-2xl font-bold">
+            {t.spendingChannels}
+          </h2>
+          <p className="text-sm text-ink-2">{t.spendingChannelsHint}</p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {CHANNEL_KIND_PRESETS.map((kindName) => {
+            const selected = channelKinds.some((kind) => foldText(kind) === foldText(kindName));
+            return (
+              <button
+                key={kindName}
+                type="button"
+                className="h-11 rounded-full border border-rule px-4 text-sm font-medium aria-pressed:border-green aria-pressed:bg-green-soft aria-pressed:text-green"
+                aria-pressed={selected}
+                onClick={() => toggleChannelKind(kindName)}
+              >
+                {kindName}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="h-11 rounded-full border border-rule px-4 text-sm font-medium aria-pressed:border-green aria-pressed:bg-green-soft aria-pressed:text-green"
+            aria-pressed={otherOpen}
+            onClick={() => setOtherOpen((open) => !open)}
+          >
+            {t.otherKind}
+          </button>
+        </div>
+
+        {otherOpen && (
+          <div className="flex max-w-md gap-2">
+            <Input
+              value={customKind}
+              maxLength={60}
+              placeholder={t.customKindPlaceholder}
+              onChange={(e) => setCustomKind(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addCustomKind();
+                }
+              }}
+            />
+            <Button type="button" variant="outline" className="h-11" onClick={addCustomKind}>
+              <PlusIcon className="size-4" aria-hidden />
+              {t.addKind}
+            </Button>
+          </div>
+        )}
+
+        {channelKinds.some((kind) => !CHANNEL_KIND_PRESETS.some((preset) => foldText(preset) === foldText(kind))) && (
+          <ul className="flex flex-wrap gap-2">
+            {channelKinds
+              .filter((kind) => !CHANNEL_KIND_PRESETS.some((preset) => foldText(preset) === foldText(kind)))
+              .map((kind) => (
+                <li key={foldText(kind)} className="flex items-center gap-2 rounded-full border border-rule px-3 py-1 text-sm">
+                  {kind}
+                  <button type="button" onClick={() => toggleChannelKind(kind)} aria-label={`${t.removeItem} ${kind}`}>
+                    <Trash2Icon className="size-3" aria-hidden />
+                  </button>
+                </li>
+              ))}
+          </ul>
+        )}
       </section>
 
       <section className="space-y-4" aria-labelledby={fieldId("fixed")}>
