@@ -5,11 +5,11 @@ import type { Draft } from "../ai/postprocess";
 import { getGuardModel, getModel } from "../ai/openrouter-agent";
 import { isConfirmation } from "../ai/confirm";
 import type { Db } from "../db/client";
-import { restoreTxn, softDeleteTxn } from "../db/repo";
 import { getCategories } from "../db/categories";
 import { todayCairo } from "../lib/today";
 import { enforceRateLimit } from "../rate-limit";
 import { askAssistant, mergeTurns } from "../services/assistant";
+import { isChannelLedgerConflict, undoChannelAwareTxns } from "../services/channel-ledger";
 import type { TelegramApi, TelegramInlineKeyboard } from "./api";
 import type { TelegramCallbackQuery, TelegramMessage, TelegramUpdate } from "./update";
 import { extractAudio, extractImage, storeTelegramReceipt, transcribeTelegramAudio } from "./media";
@@ -366,8 +366,12 @@ async function undoLastSave(userId: number, chatId: string, locale: TelegramLoca
   if (pendingDraft?.status !== "saved" || (savedCount === 0 && deletedCount === 0)) {
     return deps.telegram.sendMessage(chatId, tgCopy.nothingToUndo(locale));
   }
-  for (const id of pendingDraft.savedIds) await softDeleteTxn(deps.db, userId, id);
-  for (const id of pendingDraft.deletedEntryIds) await restoreTxn(deps.db, userId, id);
+  try {
+    await undoChannelAwareTxns(deps.db, userId, pendingDraft.savedIds, pendingDraft.deletedEntryIds);
+  } catch (error) {
+    if (!isChannelLedgerConflict(error)) throw error;
+    return deps.telegram.sendMessage(chatId, tgCopy.saveFailed(locale));
+  }
   await deps.telegramStore.updatePendingDraft(
     userId,
     chatId,

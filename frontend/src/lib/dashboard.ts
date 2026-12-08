@@ -9,6 +9,7 @@ export type LedgerRow = {
   amount: Piasters;
   type: "income" | "expense";
   nature: Nature;
+  spendingChannelId?: number | null;
   categoryKey: string;
   nameAr: string;
   nameEn: string;
@@ -28,6 +29,7 @@ export function ledgerRows(txns: Txn[], categories: Record<number, Category>): L
         amount: t.amount,
         type: t.type,
         nature: t.nature,
+        spendingChannelId: t.spendingChannelId ?? null,
         categoryKey: c?.key ?? "",
         nameAr: c?.nameAr ?? "",
         nameEn: c?.nameEn ?? "",

@@ -10,6 +10,7 @@ export type Draft = {
   amount: Piasters;
   type: "income" | "expense";
   categoryKey: string;
+  spendingChannelId?: number | null;
   merchantNorm: string;
   note: string;
   date: string;
@@ -152,6 +153,7 @@ export type FormFields = {
   amount: string;
   type: "income" | "expense";
   categoryKey: string;
+  spendingChannelId?: number | null;
   date: string;
   note: string;
 };
@@ -165,6 +167,7 @@ export function formToDraft(f: FormFields): Draft | null {
     amount,
     type: f.type,
     categoryKey: f.categoryKey,
+    ...(f.spendingChannelId == null ? {} : { spendingChannelId: f.spendingChannelId }),
     merchantNorm: "",
     note: f.note.trim().slice(0, 200),
     date: f.date,

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { SpendingChannelPicker, type SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { catName, type CategoryOption } from "@/lib/category-options";
 import { formToDraft, type Draft, type FormFields } from "@/lib/drafts";
 import {
@@ -24,6 +25,7 @@ export function ManualEntrySheet({
   t,
   lang,
   categories,
+  spendingChannels = [],
   today,
   open,
   onClose,
@@ -32,6 +34,7 @@ export function ManualEntrySheet({
   t: Dict;
   lang: Lang;
   categories: CategoryOption[];
+  spendingChannels?: SpendingChannelOption[];
   today: string;
   open: boolean;
   onClose: () => void;
@@ -41,7 +44,7 @@ export function ManualEntrySheet({
   const ref = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const firstOf = (kind: FormFields["type"]) => categories.find((c) => c.kind === kind)?.key ?? "";
-  const blank = (): FormFields => ({ amount: "", type: "expense", categoryKey: firstOf("expense"), date: today, note: "" });
+  const blank = (): FormFields => ({ amount: "", type: "expense", categoryKey: firstOf("expense"), spendingChannelId: null, date: today, note: "" });
   const [form, setForm] = useState<FormFields>(blank);
   const [error, setError] = useState<string | null>(null);
   const [receipts, setReceipts] = useState<PendingReceipt[]>([]);
@@ -159,6 +162,16 @@ export function ManualEntrySheet({
               ))}
             </NativeSelect>
           </div>
+          {spendingChannels.length > 0 && (
+            <SpendingChannelPicker
+              id={`${ids}-spending-channel`}
+              label={t.spendingChannel}
+              unassignedLabel={t.unassigned}
+              value={form.spendingChannelId ?? null}
+              channels={spendingChannels}
+              onChange={(spendingChannelId) => setForm({ ...form, spendingChannelId })}
+            />
+          )}
           <div className="space-y-2">
             <Label htmlFor={`${ids}-date`}>{t.date}</Label>
             <Input

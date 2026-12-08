@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
-import { attachEvidence, batchExists, getEvidence, insertTxns, setMerchantMemory, type NewTxn } from "@/db/repo";
+import { attachEvidence, batchExists, getEvidence, setMerchantMemory, type NewTxn } from "@/db/repo";
 import { enforceRateLimit, rateLimitResponse } from "@/rate-limit";
 import { isRealDate } from "@/lib/today";
 import { CONFIG } from "@masroof/domain/config";
 import { normalizeMerchant } from "@masroof/domain/text";
+import { insertChannelAwareTxnsInTransaction, isChannelLedgerConflict, runChannelLedgerTransaction } from "@/services/channel-ledger";
+import { channelConflictResponse } from "@/routes/channel-conflict";
 
 export type EntriesDeps = { getDb: () => Db | Promise<Db>; now: () => Date };
 
@@ -21,6 +23,7 @@ const entrySchema = z.object({
   amount: z.number().int().positive(),
   type: z.enum(["income", "expense"]),
   categoryKey: z.string().min(1).max(60),
+  spendingChannelId: z.number().int().positive().nullable().optional(),
   merchantNorm: z.string().max(MAX_MERCHANT),
   note: z.string().max(MAX_NOTE),
   date: z.string().refine(isRealDate, "date must be a real YYYY-MM-DD date"),
@@ -48,7 +51,11 @@ function error(status: number, message: string): Response {
  * and attaches each pending receipt photo to every record in the batch. Rate-limited per user.
  * Idempotent per batchId: a replay returns the first call's ids and inserts nothing.
  * `corrected` entries with a non-empty merchant and a known category go to merchant memory.
- * Errors: 400 invalid body, 409 no profile, 429 rate limited, 500 save failed.
+ * Errors: 400 invalid body; 409 no profile; 429 rate limited; 500 save failed.
+ * Channel Ledger conflicts return 409 `code=insufficient_channel_funds | unknown_channel | archived_channel`
+ * with optional `payCycle`, `conflicts`, `channelId`. `conflicts` identifies `channelId`, `shortfall`,
+ * `transactionIds`, `transferIds`. (`stale_record` applies to revisioned PATCH; `retroactive_channel_conflict`
+ * applies to validation failures on changes to existing records.)
  */
 export async function handleEntries(req: Request, userId: number | null, deps: EntriesDeps = defaultDeps): Promise<Response> {
   let json: unknown;
@@ -78,6 +85,7 @@ export async function handleEntries(req: Request, userId: number | null, deps: E
         amount: e.amount,
         type: e.type,
         categoryId: category.id,
+        spendingChannelId: e.spendingChannelId ?? null,
         merchantNorm: normalizeMerchant(e.merchantNorm),
         note: e.note,
         source: body.source,
@@ -92,8 +100,8 @@ export async function handleEntries(req: Request, userId: number | null, deps: E
       if (found.length !== evidenceIds.length) return error(400, "unknown evidence");
     }
 
-    const ids = await db.transaction(async (tx) => {
-      const saved = await insertTxns(tx, userId, body.batchId, rows);
+    const ids = await runChannelLedgerTransaction(db, userId, async (tx) => {
+      const saved = await insertChannelAwareTxnsInTransaction(tx, userId, body.batchId, rows);
       if (evidenceIds.length > 0) await attachEvidence(tx, userId, saved, evidenceIds);
       for (const c of body.corrected) {
         const merchantNorm = normalizeMerchant(c.merchantNorm);
@@ -105,6 +113,7 @@ export async function handleEntries(req: Request, userId: number | null, deps: E
 
     return Response.json({ ids });
   } catch (e) {
+    if (isChannelLedgerConflict(e)) return channelConflictResponse(e);
     console.error("entries failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not save entries");
   }

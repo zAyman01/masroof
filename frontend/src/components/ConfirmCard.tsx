@@ -4,12 +4,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
+import { ChannelTransferRecovery, type ChannelConflict } from "@/components/ChannelTransferRecovery";
 import { toast } from "sonner";
 import type { Draft } from "@/lib/drafts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { SpendingChannelPicker, type SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { catName, type CategoryOption } from "@/lib/category-options";
 import {
   buildEntriesPayload,
@@ -38,6 +40,7 @@ export function ConfirmCard({
   drafts,
   source,
   categories,
+  spendingChannels = [],
   today,
   evidenceIds = [],
   onCancel,
@@ -50,6 +53,7 @@ export function ConfirmCard({
   drafts: Draft[];
   source: EntrySource;
   categories: CategoryOption[];
+  spendingChannels?: SpendingChannelOption[];
   today: string;
   evidenceIds?: number[];
   onCancel: () => void;
@@ -70,6 +74,7 @@ export function ConfirmCard({
   // Synchronous guard: two taps in the same frame both see submitting === false.
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState<{ conflicts: ChannelConflict[]; date: string } | null>(null);
   const [showErrors, setShowErrors] = useState(false);
 
   function patch(draftId: string, p: Partial<Draft>, amountText?: string) {
@@ -101,6 +106,7 @@ export function ConfirmCard({
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
+    setRecovery(null);
     try {
       const res = await apiFetch("/api/entries", {
         method: "POST",
@@ -108,10 +114,24 @@ export function ConfirmCard({
         body: JSON.stringify(buildEntriesPayload(batchId, source, drafts, edited, evidenceIds)),
       });
       if (res.status === 409) {
+        const payload = (await res.json().catch(() => null)) as { error?: string; code?: string; conflicts?: ChannelConflict[] } | null;
+        if (payload?.code) {
+          const conflicts = payload.conflicts ?? [];
+          const conflictChannelId = conflicts[0]?.channelId;
+          const conflictSource = edited.find((entry) => entry.type === "expense" && entry.spendingChannelId === conflictChannelId);
+          setRecovery(conflicts.length > 0 ? { conflicts, date: conflictSource?.date ?? edited[0]?.date ?? today } : null);
+          setError(payload.error || t.saveFailed);
+          inFlight.current = false;
+          setSubmitting(false);
+          return;
+        }
         router.push("/setup");
         return;
       }
-      if (!res.ok) throw new Error(String(res.status));
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(payload?.error || String(res.status));
+      }
       if (onSaved) {
         const { ids: savedIds } = (await res.json()) as { ids: number[] };
         router.refresh();
@@ -248,6 +268,17 @@ export function ConfirmCard({
                     ))}
                   </NativeSelect>
                 </div>
+                {spendingChannels.length > 0 && (
+                  <SpendingChannelPicker
+                    id={fid("spending-channel")}
+                    label={t.spendingChannel}
+                    unassignedLabel={t.unassigned}
+                    value={d.spendingChannelId ?? null}
+                    channels={spendingChannels}
+                    disabled={submitting}
+                    onChange={(spendingChannelId) => patch(d.draftId, { spendingChannelId })}
+                  />
+                )}
                 <div className="space-y-2">
                   <Label htmlFor={fid("date")}>{t.date}</Label>
                   <Input
@@ -280,6 +311,19 @@ export function ConfirmCard({
 
       {evidenceIds.length > 0 && (
         <p className="text-xs text-ink-2">{t.receiptPhotos}: {localDigits(evidenceIds.length, lang)}</p>
+      )}
+
+      {recovery && (
+        <ChannelTransferRecovery
+          t={t}
+          conflicts={recovery.conflicts}
+          channels={spendingChannels}
+          date={recovery.date}
+          onConfirmed={() => {
+            setRecovery(null);
+            setError(null);
+          }}
+        />
       )}
 
       {error && (

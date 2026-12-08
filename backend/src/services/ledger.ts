@@ -65,6 +65,7 @@ export function ledgerRows(txns: Txn[], categories: Record<number, Category>) {
         amount: t.amount,
         type: t.type,
         nature: t.nature,
+        spendingChannelId: t.spendingChannelId ?? null,
         categoryKey: cat?.key ?? "",
         nameAr: cat?.nameAr ?? "",
         nameEn: cat?.nameEn ?? "",

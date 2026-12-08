@@ -17,17 +17,22 @@ import type { TelegramStore } from "../telegram/store";
 import type {
   Db,
   Evidence,
+  ChannelTransfer,
+  ChannelTransferPatch,
   FindingStateInput,
   FindingStateRow,
   FixedItem,
   FixedItemInput,
   Goal,
   GoalInput,
+  NewChannelTransfer,
   NewEvidence,
   NewTarget,
   NewTxn,
   NewUser,
   RecentTxnRow,
+  RecurringChannelSplit,
+  SpendingChannel,
   TableName,
   Target,
   TxnPatch,
@@ -36,6 +41,7 @@ import type {
 
 type Client = PrismaClient | Prisma.TransactionClient;
 const nowSec = () => Math.floor(Date.now() / 1000);
+const CHANNEL_LEDGER_LOCK_NAMESPACE = 724_501;
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 
 /** PostgreSQL implementation of the repository seam, backed by generated Prisma Client. */
@@ -52,6 +58,10 @@ export class PrismaDb implements Db {
   async transaction<T>(fn: (tx: Db) => Promise<T> | T): Promise<T> {
     if (!this.root) return fn(this);
     return this.client.$transaction(async (tx) => fn(new PrismaDb(tx, false)));
+  }
+
+  async lockUserForChannelMutation(userId: number): Promise<void> {
+    await this.client.$executeRaw`SELECT pg_advisory_xact_lock(${CHANNEL_LEDGER_LOCK_NAMESPACE}, ${userId})`;
   }
 
   async seedCategories(): Promise<void> {
@@ -162,6 +172,7 @@ export class PrismaDb implements Db {
         amount: true,
         type: true,
         categoryId: true,
+        spendingChannelId: true,
         merchantNorm: true,
         note: true,
         natureOverride: true,
@@ -175,6 +186,7 @@ export class PrismaDb implements Db {
       amount: t.amount,
       type: t.type,
       categoryId: t.categoryId,
+      spendingChannelId: t.spendingChannelId,
       merchantNorm: t.merchantNorm,
       note: t.note,
       nature: (t.natureOverride ?? t.category.nature) as Nature,
@@ -215,6 +227,7 @@ export class PrismaDb implements Db {
             amount: t.amount,
             type: t.type as TxnType,
             categoryId: t.categoryId,
+            spendingChannelId: t.spendingChannelId ?? null,
             merchantNorm: t.merchantNorm,
             note: t.note,
             natureOverride: (t.natureOverride ?? null) as Nature | null,
@@ -244,28 +257,181 @@ export class PrismaDb implements Db {
   async softDeleteTxn(userId: number, id: number): Promise<void> {
     await this.client.transaction.updateMany({
       where: { id, userId, deletedAt: null },
-      data: { deletedAt: nowSec() },
+      data: { deletedAt: nowSec(), revision: { increment: 1 } },
     });
   }
 
   async updateTxn(userId: number, id: number, patch: TxnPatch): Promise<boolean> {
-    const data: Prisma.TransactionUpdateManyMutationInput & { categoryId?: number } = {};
+    const data: Prisma.TransactionUncheckedUpdateManyInput = {};
     if (patch.date !== undefined) data.date = patch.date;
     if (patch.amount !== undefined) data.amount = patch.amount;
     if (patch.type !== undefined) data.type = patch.type as TxnType;
     if (patch.categoryId !== undefined) data.categoryId = patch.categoryId;
+    if (patch.spendingChannelId !== undefined) data.spendingChannelId = patch.spendingChannelId;
     if (patch.merchantNorm !== undefined) data.merchantNorm = patch.merchantNorm;
     if (patch.note !== undefined) data.note = patch.note;
     if (Object.keys(data).length === 0) return false;
     const result = await this.client.transaction.updateMany({
       where: { id, userId, deletedAt: null },
-      data,
+      data: { ...data, revision: { increment: 1 } },
     });
     return result.count > 0;
   }
 
   async restoreTxn(userId: number, id: number): Promise<void> {
-    await this.client.transaction.updateMany({ where: { id, userId }, data: { deletedAt: null } });
+    await this.client.transaction.updateMany({ where: { id, userId, deletedAt: { not: null } }, data: { deletedAt: null, revision: { increment: 1 } } });
+  }
+
+  async getTxnChannelState(userId: number, id: number) {
+    const row = await this.client.transaction.findFirst({
+      where: { id, userId },
+      select: { id: true, date: true, amount: true, type: true, spendingChannelId: true, deletedAt: true, revision: true },
+    });
+    return row ? { ...row, type: row.type } : null;
+  }
+
+  async listSpendingChannels(userId: number, includeArchived = false): Promise<SpendingChannel[]> {
+    const rows = await this.client.spendingChannel.findMany({
+      where: { userId, ...(includeArchived ? {} : { archived: false }) },
+      orderBy: { id: "asc" },
+    });
+    return rows.map(toSpendingChannel);
+  }
+
+  async findSpendingChannel(userId: number, id: number): Promise<SpendingChannel | null> {
+    const row = await this.client.spendingChannel.findFirst({ where: { id, userId } });
+    return row ? toSpendingChannel(row) : null;
+  }
+
+  async createSpendingChannel(userId: number, kindName: string, normalizedKindName: string): Promise<SpendingChannel> {
+    const row = await this.client.spendingChannel.create({
+      data: { userId, kindName, normalizedKindName, createdAt: nowSec() },
+    });
+    return toSpendingChannel(row);
+  }
+
+  async setSpendingChannelArchived(userId: number, id: number, archived: boolean): Promise<boolean> {
+    const result = await this.client.spendingChannel.updateMany({ where: { id, userId }, data: { archived } });
+    return result.count > 0;
+  }
+
+  async removeSpendingChannel(userId: number, id: number): Promise<boolean> {
+    const result = await this.client.spendingChannel.deleteMany({ where: { id, userId } });
+    return result.count > 0;
+  }
+
+  async spendingChannelReferences(userId: number, id: number): Promise<number> {
+    const [transactions, transfers, recurringSources, recurringDestinations] = await Promise.all([
+      this.client.transaction.count({ where: { userId, spendingChannelId: id } }),
+      this.client.channelTransfer.count({
+        where: { userId, OR: [{ fromChannelId: id }, { toChannelId: id }] },
+      }),
+      this.client.recurringChannelSplit.count({ where: { userId, sourceChannelId: id } }),
+      this.client.recurringChannelSplitDestination.count({
+        where: { channelId: id, split: { userId } },
+      }),
+    ]);
+    return transactions + transfers + recurringSources + recurringDestinations;
+  }
+
+  async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
+    const rows = await this.client.channelTransfer.findMany({
+      where: { userId, deletedAt: null, date: { gte: from, lte: to } },
+      orderBy: [{ date: "asc" }, { id: "asc" }],
+    });
+    return rows.map(toChannelTransfer);
+  }
+
+  async getChannelTransfer(userId: number, id: number): Promise<ChannelTransfer | null> {
+    const row = await this.client.channelTransfer.findFirst({ where: { id, userId } });
+    return row ? toChannelTransfer(row) : null;
+  }
+
+  async findChannelTransferByBatch(userId: number, batchId: string): Promise<ChannelTransfer | null> {
+    const row = await this.client.channelTransfer.findFirst({ where: { userId, batchId } });
+    return row ? toChannelTransfer(row) : null;
+  }
+
+  async findChannelTransferByRecurringKey(userId: number, recurringKey: string): Promise<ChannelTransfer | null> {
+    const row = await this.client.channelTransfer.findFirst({ where: { userId, recurringKey } });
+    return row ? toChannelTransfer(row) : null;
+  }
+
+  async insertChannelTransfer(userId: number, transfer: NewChannelTransfer): Promise<number> {
+    const row = await this.client.channelTransfer.create({
+      data: {
+        userId,
+        date: transfer.date,
+        amount: transfer.amount,
+        fromChannelId: transfer.fromChannelId,
+        toChannelId: transfer.toChannelId,
+        note: transfer.note ?? "",
+        batchId: transfer.batchId,
+        recurringKey: transfer.recurringKey ?? null,
+        createdAt: nowSec(),
+      },
+      select: { id: true },
+    });
+    return row.id;
+  }
+
+  async updateChannelTransfer(userId: number, id: number, patch: ChannelTransferPatch): Promise<boolean> {
+    const data: Prisma.ChannelTransferUncheckedUpdateManyInput = {};
+    if (patch.date !== undefined) data.date = patch.date;
+    if (patch.amount !== undefined) data.amount = patch.amount;
+    if (patch.fromChannelId !== undefined) data.fromChannelId = patch.fromChannelId;
+    if (patch.toChannelId !== undefined) data.toChannelId = patch.toChannelId;
+    if (patch.note !== undefined) data.note = patch.note;
+    if (Object.keys(data).length === 0) return false;
+    const result = await this.client.channelTransfer.updateMany({ where: { id, userId, deletedAt: null }, data: { ...data, revision: { increment: 1 } } });
+    return result.count > 0;
+  }
+
+  async softDeleteChannelTransfer(userId: number, id: number): Promise<void> {
+    await this.client.channelTransfer.updateMany({ where: { id, userId, deletedAt: null }, data: { deletedAt: nowSec(), revision: { increment: 1 } } });
+  }
+
+  async restoreChannelTransfer(userId: number, id: number): Promise<void> {
+    await this.client.channelTransfer.updateMany({ where: { id, userId, deletedAt: { not: null } }, data: { deletedAt: null, revision: { increment: 1 } } });
+  }
+
+  async listRecurringChannelSplits(userId: number): Promise<RecurringChannelSplit[]> {
+    const rows = await this.client.recurringChannelSplit.findMany({ where: { userId }, orderBy: { id: "asc" }, include: { destinations: true } });
+    return rows.map(toRecurringChannelSplit);
+  }
+
+  async getRecurringChannelSplit(userId: number, sourceChannelId: number): Promise<RecurringChannelSplit | null> {
+    const row = await this.client.recurringChannelSplit.findFirst({ where: { userId, sourceChannelId }, include: { destinations: true } });
+    return row ? toRecurringChannelSplit(row) : null;
+  }
+
+  async upsertRecurringChannelSplit(userId: number, split: Omit<RecurringChannelSplit, "id">): Promise<RecurringChannelSplit> {
+    const existing = await this.client.recurringChannelSplit.findFirst({ where: { userId, sourceChannelId: split.sourceChannelId }, select: { id: true } });
+    const destinationData = split.destinations.map((destination) => ({
+      channelId: destination.channelId,
+      shareBasisPoints: destination.shareBasisPoints ?? null,
+      flatAmount: destination.flatAmount ?? null,
+    }));
+
+    if (existing) {
+      await this.client.recurringChannelSplit.update({ where: { id: existing.id }, data: { mode: split.mode } });
+      await this.client.recurringChannelSplitDestination.deleteMany({ where: { splitId: existing.id } });
+      if (destinationData.length > 0) {
+        await this.client.recurringChannelSplitDestination.createMany({ data: destinationData.map((d) => ({ ...d, splitId: existing.id })) });
+      }
+    } else {
+      await this.client.recurringChannelSplit.create({
+        data: { userId, sourceChannelId: split.sourceChannelId, mode: split.mode, createdAt: nowSec(), destinations: { create: destinationData } },
+      });
+    }
+
+    const saved = await this.client.recurringChannelSplit.findFirstOrThrow({ where: { userId, sourceChannelId: split.sourceChannelId }, include: { destinations: true } });
+    return toRecurringChannelSplit(saved);
+  }
+
+  async deleteRecurringChannelSplit(userId: number, sourceChannelId: number): Promise<boolean> {
+    const result = await this.client.recurringChannelSplit.deleteMany({ where: { userId, sourceChannelId } });
+    return result.count > 0;
   }
 
   async insertEvidence(userId: number, rows: NewEvidence[]): Promise<Evidence[]> {
@@ -523,6 +689,62 @@ export class PrismaDb implements Db {
         return this.client.findingFeedback.count();
     }
   }
+}
+
+function toSpendingChannel(row: {
+  id: number;
+  kindName: string;
+  normalizedKindName: string;
+  archived: boolean;
+  createdAt: number;
+}): SpendingChannel {
+  return { id: row.id, kindName: row.kindName, normalizedKindName: row.normalizedKindName, archived: row.archived, createdAt: row.createdAt };
+}
+
+function toRecurringChannelSplit(row: {
+  id: number;
+  sourceChannelId: number;
+  mode: "percentage" | "flat_amount";
+  destinations: Array<{ channelId: number; shareBasisPoints: number | null; flatAmount: number | null }>;
+}): RecurringChannelSplit {
+  return {
+    id: row.id,
+    sourceChannelId: row.sourceChannelId,
+    mode: row.mode,
+    destinations: row.destinations.map((destination) => ({
+      channelId: destination.channelId,
+      ...(destination.shareBasisPoints === null ? {} : { shareBasisPoints: destination.shareBasisPoints }),
+      ...(destination.flatAmount === null ? {} : { flatAmount: destination.flatAmount }),
+    })),
+  };
+}
+
+function toChannelTransfer(row: {
+  id: number;
+  date: string;
+  amount: number;
+  fromChannelId: number;
+  toChannelId: number;
+  note: string;
+  batchId: string;
+  recurringKey: string | null;
+  deletedAt: number | null;
+  createdAt: number;
+  revision: number;
+}): ChannelTransfer {
+  return {
+    id: row.id,
+    date: row.date,
+    amount: row.amount,
+    fromChannelId: row.fromChannelId,
+    toChannelId: row.toChannelId,
+    note: row.note,
+    batchId: row.batchId,
+    recurringKey: row.recurringKey,
+    deletedAt: row.deletedAt,
+    createdAt: row.createdAt,
+    revision: row.revision,
+  };
 }
 
 /** Builds the process-wide PostgreSQL Db. The adapter uses the pooled DATABASE_URL. */

@@ -16,6 +16,7 @@ export type Txn = {
   amount: Piasters;
   type: "income" | "expense";
   categoryId: number;
+  spendingChannelId?: number | null;
   merchantNorm: string;
   note: string;
   nature: Nature;

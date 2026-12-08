@@ -15,6 +15,7 @@ import { useVoice } from "@/components/ask/useVoice";
 import { VoiceHero } from "@/components/ask/VoiceHero";
 import { EvidenceChips } from "@/components/EvidenceChips";
 import { NotebookLoader } from "@/components/NotebookLoader";
+import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { Button } from "@/components/ui/button";
 import type { AgentAction } from "@/lib/actions";
 import type { CategoryOption } from "@/lib/category-options";
@@ -61,6 +62,7 @@ export function AskView({
   t,
   lang,
   categories,
+  spendingChannels = [],
   today,
   userId,
   initialChatId = null,
@@ -68,6 +70,7 @@ export function AskView({
   t: Dict;
   lang: Lang;
   categories: CategoryOption[];
+  spendingChannels?: SpendingChannelOption[];
   today: string;
   userId?: number;
   initialChatId?: string | null;
@@ -452,6 +455,7 @@ export function AskView({
                   drafts={m.drafts}
                   source={sources[m.id] ?? "text"}
                   categories={categories}
+                  spendingChannels={spendingChannels}
                   today={today}
                   evidenceIds={m.receiptIds ?? pendingEvidenceIds}
                   initialSavedIds={m.savedIds}
@@ -534,7 +538,16 @@ export function AskView({
         onSend={send}
       />
       {manual && (
-        <ManualEntrySheet t={t} lang={lang} categories={categories} today={today} open onClose={() => setManual(false)} onDraft={onDraft} />
+        <ManualEntrySheet
+          t={t}
+          lang={lang}
+          categories={categories}
+          spendingChannels={spendingChannels}
+          today={today}
+          open
+          onClose={() => setManual(false)}
+          onDraft={onDraft}
+        />
       )}
       {userId !== undefined && historyOpen && (
         <ChatHistorySheet

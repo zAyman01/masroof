@@ -10,6 +10,7 @@ import { provideDb, requireAuth, resolveUser, type AppEnv } from "./auth/middlew
 import { supabaseVerifier, type VerifyToken } from "./auth/verify";
 import { agentRoute } from "./routes/agent/route";
 import { categoriesRoute } from "./routes/categories/route";
+import { channelTransfersRoute } from "./routes/channel-transfers/route";
 import { dashboardRoute } from "./routes/dashboard/route";
 import { entriesRoute } from "./routes/entries/route";
 import { evidenceRoute } from "./routes/evidence/route";
@@ -20,7 +21,9 @@ import { insightsRoute } from "./routes/insights/route";
 import { ledgerRoute } from "./routes/ledger/route";
 import { parseRoute } from "./routes/parse/route";
 import { profileRoute } from "./routes/profile/route";
+import { recurringChannelSplitsRoute } from "./routes/recurring-channel-splits/route";
 import { settingsRoute } from "./routes/settings/route";
+import { spendingChannelsRoute } from "./routes/spending-channels/route";
 import { targetsRoute } from "./routes/targets/route";
 import { telegramApiRoute, telegramRoute } from "./routes/telegram/route";
 
@@ -64,7 +67,9 @@ export function createApp(opts: AppOptions = {}) {
   app.use("/api/*", except(isPublic, resolveUser));
 
   app.route("/api/profile", profileRoute);
+  app.route("/api/recurring-channel-splits", recurringChannelSplitsRoute);
   app.route("/api/settings", settingsRoute);
+  app.route("/api/spending-channels", spendingChannelsRoute);
   app.route("/api/telegram", telegramApiRoute);
   app.route("/api/parse", parseRoute);
   app.route("/api/goals", goalsRoute);
@@ -75,6 +80,7 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/api/transcribe", transcribeRoute);
   app.route("/api/agent", agentRoute);
   app.route("/api/categories", categoriesRoute);
+  app.route("/api/channel-transfers", channelTransfersRoute);
   app.route("/api/dashboard", dashboardRoute);
   app.route("/api/ledger", ledgerRoute);
   app.route("/api/insights", insightsRoute);

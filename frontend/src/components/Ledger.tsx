@@ -7,6 +7,7 @@ import { Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { LedgerTable, type EvidenceThumb } from "@/components/LedgerTable";
+import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { loadTxnChatMap } from "@/lib/chat-history";
 import type { LedgerRow } from "@/lib/dashboard";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
@@ -23,8 +24,26 @@ export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: 
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [evidenceByTxn, setEvidenceByTxn] = useState<Record<number, EvidenceThumb[]>>({});
   const [chatByTxn, setChatByTxn] = useState<Record<number, string>>({});
+  const [spendingChannels, setSpendingChannels] = useState<SpendingChannelOption[]>([]);
   // Synchronous guard against a double tap before `pending` re-renders.
   const busyRef = useRef(new Set<number>());
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch("/api/spending-channels?includeArchived=true");
+        if (!res.ok || cancelled) return;
+        const body = (await res.json()) as { spendingChannels: SpendingChannelOption[] };
+        if (!cancelled) setSpendingChannels(body.spendingChannels ?? []);
+      } catch {
+        if (!cancelled) setSpendingChannels([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (userId === undefined) return;
@@ -64,6 +83,28 @@ export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: 
       return next;
     });
   };
+
+  async function changeSpendingChannel(id: number, spendingChannelId: number | null) {
+    if (busyRef.current.has(id)) return;
+    setBusy(id, true);
+    try {
+      const res = await apiFetch(`/api/entries/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ spendingChannelId }),
+      });
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+        toast.error(payload?.error || t.saveFailed);
+        return;
+      }
+      router.refresh();
+    } catch {
+      toast.error(t.saveFailed);
+    } finally {
+      setBusy(id, false);
+    }
+  }
 
   async function restore(id: number) {
     try {
@@ -113,6 +154,8 @@ export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: 
           caption={title ?? t.ledger}
           highlight={hash}
           total={total}
+          spendingChannels={spendingChannels}
+          onSpendingChannelChange={(id, channelId) => void changeSpendingChannel(id, channelId)}
           evidenceByTxn={evidenceByTxn}
           chatByTxn={chatByTxn}
           action={(r) => (
