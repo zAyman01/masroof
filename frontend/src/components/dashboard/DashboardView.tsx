@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { PlusIcon } from "lucide-react";
 import { CategoryBarsChart } from "@/components/dashboard/CategoryBarsChart";
-import { ChannelCyclePanel } from "@/components/dashboard/ChannelCyclePanel";
 import { CycleBarsChart } from "@/components/dashboard/CycleBarsChart";
 import { DailySpendChart } from "@/components/dashboard/DailySpendChart";
 import { SpendVsIncomeChart } from "@/components/dashboard/SpendVsIncomeChart";
@@ -11,6 +10,7 @@ import { Ink } from "@/components/motion/Ink";
 import { Settle } from "@/components/motion/Settle";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SafeToSpendCard } from "@/components/SafeToSpendCard";
+import { SpendingChannelSummaryCard } from "@/components/dashboard/SpendingChannelSummaryCard";
 import type { Finding } from "@masroof/domain/finding";
 import type { Category } from "@masroof/domain/types";
 import type { DashboardDto } from "@/lib/dashboard";
@@ -84,9 +84,7 @@ export function DashboardView({ data, insights, name, lang, today, hour, userId 
           </Settle>
         )}
 
-        <Settle i={0} className="lg:col-span-12">
-          <ChannelCyclePanel t={t} lang={lang} today={today} />
-        </Settle>
+        <SpendingChannelSummaryCard t={t} lang={lang} today={today} />
         <Settle i={0} inView className={cn(cell, "lg:col-span-7 lg:ps-0")}>
           <SpendVsIncomeChart daily={data.daily} income={sts.income} t={t} lang={lang} />
         </Settle>

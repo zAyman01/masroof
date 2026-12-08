@@ -149,10 +149,41 @@ export async function restoreChannelAwareTxn(db: Db, userId: number, id: number)
   });
 }
 
-export class ChannelTransferValidationError extends Error {}
+export class ChannelTransferValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ChannelTransferValidationError";
+  }
+}
 
 export function isChannelTransferValidationError(error: unknown): error is ChannelTransferValidationError {
   return error instanceof ChannelTransferValidationError;
+}
+
+export async function findRecoverableIncome(db: Db, userId: number, today: string) {
+  const user = await getUser(db, userId);
+  const payCycle = cycleFor(today, user.payDay);
+  const transactions = await listTxns(db, userId, payCycle.start, payCycle.end);
+  return transactions
+    .filter((transaction) => transaction.type === "income" && (transaction.spendingChannelId ?? null) === null)
+    .map((transaction) => ({ id: transaction.id, date: transaction.date, amount: transaction.amount, merchantNorm: transaction.merchantNorm, note: transaction.note }));
+}
+
+export async function recoverIncomeReceivingChannel(db: Db, userId: number, incomeId: number, sourceChannelId: number, today: string): Promise<void> {
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    const existing = await tx.getTxnChannelState(userId, incomeId);
+    if (!existing || existing.deletedAt !== null) throw new ChannelTransferValidationError("income record not found");
+    if (existing.type !== "income") throw new ChannelTransferValidationError("record is not income");
+    if (existing.spendingChannelId !== null) throw new ChannelTransferValidationError("income is already assigned");
+
+    const user = await getUser(tx, userId);
+    const payCycle = cycleFor(today, user.payDay);
+    if (existing.date < payCycle.start || existing.date > payCycle.end) throw new ChannelTransferValidationError("income is not in current Pay Cycle");
+
+    await assertChannelCanReceiveNewRecord(tx, userId, sourceChannelId);
+    await updateChannelAwareTxnInTransaction(tx, userId, incomeId, { spendingChannelId: sourceChannelId });
+    await tx.updateUser(userId, { incomeReceivingChannelId: sourceChannelId });
+  });
 }
 
 export async function insertChannelTransfer(db: Db, userId: number, transfer: NewChannelTransfer): Promise<number> {
@@ -236,10 +267,7 @@ export type RecurringChannelSplitInput = {
 };
 
 export async function saveRecurringChannelSplit(db: Db, userId: number, input: RecurringChannelSplitInput): Promise<RecurringChannelSplit> {
-  return runChannelLedgerTransaction(db, userId, async (tx) => {
-    const destinations = await validateRecurringSplit(tx, userId, input);
-    return tx.upsertRecurringChannelSplit(userId, { ...input, destinations });
-  });
+  return runChannelLedgerTransaction(db, userId, (tx) => validateAndSaveRecurringSplitInTransaction(tx, userId, input));
 }
 
 export async function listRecurringChannelSplits(db: Db, userId: number): Promise<RecurringChannelSplit[]> {
@@ -403,32 +431,111 @@ function sumAmounts(values: number[]): number {
 }
 
 export async function replaceSpendingChannels(db: Db, userId: number, kindNames: string[]): Promise<SpendingChannel[]> {
+  return runChannelLedgerTransaction(db, userId, (tx) => replaceSpendingChannelsInTransaction(tx, userId, kindNames));
+}
+
+async function replaceSpendingChannelsInTransaction(tx: Db, userId: number, kindNames: string[]): Promise<SpendingChannel[]> {
+  const selected = new Map<string, string>();
+  for (const rawName of kindNames) {
+    const kindName = rawName.trim();
+    if (!kindName) continue;
+    selected.set(normalizedKindName(kindName), kindName);
+  }
+
+  const existing = await tx.listSpendingChannels(userId, true);
+  const existingByKind = new Map(existing.map((channel) => [channel.normalizedKindName, channel]));
+
+  for (const [normalizedName, kindName] of selected) {
+    const current = existingByKind.get(normalizedName);
+    if (current) await tx.setSpendingChannelArchived(userId, current.id, false);
+    else await tx.createSpendingChannel(userId, kindName, normalizedName);
+  }
+
+  for (const channel of existing) {
+    if (selected.has(channel.normalizedKindName) || channel.archived) continue;
+    const references = await tx.spendingChannelReferences(userId, channel.id);
+    if (references > 0) await tx.setSpendingChannelArchived(userId, channel.id, true);
+    else await tx.removeSpendingChannel(userId, channel.id);
+  }
+
+  return tx.listSpendingChannels(userId);
+}
+
+export type ChannelSetupDestination = { kindName: string; shareBasisPoints?: number; flatAmount?: number };
+export type ChannelSetupSplit = { mode: RecurringSplitMode; destinations: ChannelSetupDestination[] };
+export type SaveChannelSetupInput = {
+  kindNames: string[];
+  incomeReceivingChannelKindName: string | null;
+  incomeSplit: ChannelSetupSplit | null;
+};
+
+export async function saveChannelSetup(db: Db, userId: number, input: SaveChannelSetupInput) {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
-    const selected = new Map<string, string>();
-    for (const rawName of kindNames) {
-      const kindName = rawName.trim();
-      if (!kindName) continue;
-      selected.set(normalizedKindName(kindName), kindName);
+    const { incomeSplit } = input;
+    const currentIncomeReceivingChannelId = (await getUser(tx, userId)).incomeReceivingChannelId;
+    const receivingKindName = incomeSplit ? requireKindName(input.incomeReceivingChannelKindName, "income receiving channel") : optionalKindName(input.incomeReceivingChannelKindName);
+
+    if (receivingKindName && !hasKindName(input.kindNames, receivingKindName)) throw new ChannelTransferValidationError("income receiving channel is not selected");
+    if (incomeSplit === null && currentIncomeReceivingChannelId !== null) await tx.deleteRecurringChannelSplit(userId, currentIncomeReceivingChannelId);
+
+    await tx.updateUser(userId, { incomeReceivingChannelId: null });
+    await replaceSpendingChannelsInTransaction(tx, userId, input.kindNames);
+
+    const channels = await tx.listSpendingChannels(userId, true);
+    const source = receivingKindName ? findChannelByKindName(channels, receivingKindName) : null;
+    if (receivingKindName && !source) throw new ChannelTransferValidationError("unknown income receiving channel");
+    if (source?.archived) throw new ChannelTransferValidationError("archived income receiving channel");
+
+    await tx.updateUser(userId, { incomeReceivingChannelId: source?.id ?? null });
+
+    if (incomeSplit === null) {
+      if (source) await tx.deleteRecurringChannelSplit(userId, source.id);
+      return { spendingChannels: await tx.listSpendingChannels(userId), incomeReceivingChannelId: source?.id ?? null, recurringChannelSplit: null };
     }
+    if (!source) throw new ChannelTransferValidationError("income receiving channel is required");
+    if (incomeSplit.destinations.length === 0) throw new ChannelTransferValidationError("at least one destination is required");
 
-    const existing = await tx.listSpendingChannels(userId, true);
-    const existingByKind = new Map(existing.map((channel) => [channel.normalizedKindName, channel]));
+    const destinationIds = incomeSplit.destinations.map((destination) => {
+      const name = requireKindName(destination.kindName, "destination channel");
+      const channel = findChannelByKindName(channels, name);
+      if (!channel || channel.archived) throw new ChannelTransferValidationError("unknown destination channel");
+      return channel.id;
+    });
 
-    for (const [normalizedName, kindName] of selected) {
-      const current = existingByKind.get(normalizedName);
-      if (current) await tx.setSpendingChannelArchived(userId, current.id, false);
-      else await tx.createSpendingChannel(userId, kindName, normalizedName);
-    }
+    const destinations =
+      incomeSplit.mode === "percentage"
+        ? incomeSplit.destinations.map((destination, index) => ({ channelId: destinationIds[index]!, shareBasisPoints: destination.shareBasisPoints }))
+        : incomeSplit.destinations.map((destination, index) => ({ channelId: destinationIds[index]!, flatAmount: destination.flatAmount }));
 
-    for (const channel of existing) {
-      if (selected.has(channel.normalizedKindName) || channel.archived) continue;
-      const references = await tx.spendingChannelReferences(userId, channel.id);
-      if (references > 0) await tx.setSpendingChannelArchived(userId, channel.id, true);
-      else await tx.removeSpendingChannel(userId, channel.id);
-    }
-
-    return tx.listSpendingChannels(userId);
+    const recurringChannelSplit = await validateAndSaveRecurringSplitInTransaction(tx, userId, { sourceChannelId: source.id, mode: incomeSplit.mode, destinations });
+    return { spendingChannels: await tx.listSpendingChannels(userId), incomeReceivingChannelId: source.id, recurringChannelSplit };
   });
+}
+
+async function validateAndSaveRecurringSplitInTransaction(tx: Db, userId: number, input: RecurringChannelSplitInput) {
+  const destinations = await validateRecurringSplit(tx, userId, input);
+  return tx.upsertRecurringChannelSplit(userId, { ...input, destinations });
+}
+
+function requireKindName(kindName: string | null | undefined, label: string): string {
+  const trimmed = kindName?.trim() ?? "";
+  if (!trimmed) throw new ChannelTransferValidationError(`${label} is required`);
+  return trimmed;
+}
+
+function optionalKindName(kindName: string | null | undefined): string | null {
+  const trimmed = kindName?.trim() ?? "";
+  return trimmed || null;
+}
+
+function hasKindName(kindNames: string[], kindName: string): boolean {
+  const normalized = normalizedKindName(kindName);
+  return kindNames.some((candidate) => candidate.trim() && normalizedKindName(candidate.trim()) === normalized);
+}
+
+function findChannelByKindName(channels: SpendingChannel[], kindName: string) {
+  const normalized = normalizedKindName(kindName);
+  return channels.find((channel) => channel.normalizedKindName === normalized);
 }
 
 export async function listSpendingChannels(db: Db, userId: number, includeArchived = false): Promise<SpendingChannel[]> {

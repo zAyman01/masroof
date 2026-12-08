@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isActive, navDirection, SIDEBAR_ITEMS, TAB_ITEMS } from "./nav";
+import { isActive, navDirection, navigationItems, SIDEBAR_ITEMS, TAB_ITEMS } from "./nav";
 
 describe("nav", () => {
   it("has five tabs with ask (the only primary) in the centre", () => {
@@ -12,6 +12,12 @@ describe("nav", () => {
     for (const t of TAB_ITEMS) expect(hrefs).toContain(t.href);
     expect(hrefs).toContain("/ledger");
     expect(hrefs).toContain("/setup");
+  });
+  it("adds Channels only when spending channels exist, before settings", () => {
+    expect(navigationItems(false).map((i) => i.href)).not.toContain("/channels");
+    const withChannels = navigationItems(true).map((i) => i.href);
+    expect(withChannels).toContain("/channels");
+    expect(withChannels.indexOf("/channels")).toBe(withChannels.indexOf("/setup") - 1);
   });
   it("isActive matches the path or a child, never a sibling prefix", () => {
     expect(isActive("/ledger/2", "/ledger")).toBe(true);
