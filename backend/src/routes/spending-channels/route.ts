@@ -1,8 +1,18 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../../auth/middleware";
-import { handleChannelCycle, handleListSpendingChannels, handleReplaceSpendingChannels } from "./handler";
+import {
+  handleChannelCycle,
+  handleListRecoverableIncome,
+  handleListSpendingChannels,
+  handleRecoverIncomeReceivingChannel,
+  handleReplaceSpendingChannels,
+  handleSaveChannelSetup,
+} from "./handler";
 
 export const spendingChannelsRoute = new Hono<AppEnv>();
 spendingChannelsRoute.get("/", (c) => handleListSpendingChannels(c.var.userId, c.var.db, c.req.query("includeArchived") === "true"));
 spendingChannelsRoute.get("/cycle", (c) => handleChannelCycle(c.var.userId, c.var.db, c.req.query("date")));
+spendingChannelsRoute.get("/recoverable-income", (c) => handleListRecoverableIncome(c.var.userId, c.var.db, c.req.query("date")));
+spendingChannelsRoute.post("/recover-income", (c) => handleRecoverIncomeReceivingChannel(c.req.raw, c.var.userId, c.var.db));
 spendingChannelsRoute.put("/", (c) => handleReplaceSpendingChannels(c.req.raw, c.var.userId, c.var.db));
+spendingChannelsRoute.post("/setup", (c) => handleSaveChannelSetup(c.req.raw, c.var.userId, c.var.db));

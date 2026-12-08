@@ -20,6 +20,7 @@ export type {
   TargetKind,
   TxnPatch,
   TxnSource,
+  UpdateUser,
   User,
 } from "./types";
 import type {
@@ -37,6 +38,7 @@ import type {
   RecentTxnRow,
   Target,
   TxnPatch,
+  UpdateUser,
   User,
 } from "./types";
 import { getCategories } from "./categories";
@@ -66,7 +68,7 @@ export async function getUser(db: Db, userId: number): Promise<User> {
 }
 
 /** Replaces the user's profile fields. Throws if the user does not exist. */
-export async function updateUser(db: Db, userId: number, u: NewUser): Promise<void> {
+export async function updateUser(db: Db, userId: number, u: UpdateUser): Promise<void> {
   if ((await db.updateUser(userId, u)) === 0) throw new Error(`User not found: ${userId}`);
 }
 
@@ -168,15 +170,25 @@ export async function ensureSalary(
 ): Promise<void> {
   const user = prefetched?.user ?? (await getUser(db, userId));
   if (user.salary <= 0) return;
+  const batchId = `salary:${cycle.start}`;
+  if (await batchExists(db, userId, batchId)) return;
+
+  if (user.incomeReceivingChannelId !== null) {
+    const receivingChannel = await db.findSpendingChannel(userId, user.incomeReceivingChannelId);
+    if (!receivingChannel) throw new Error("Unknown income receiving channel");
+    if (receivingChannel.archived) throw new Error("Archived income receiving channel");
+  }
+
   const cats = prefetched?.categories ?? (await getCategories(db));
   const salary = cats.find((c) => c.key === "salary");
   if (!salary) throw new Error("Salary category missing: run db:migrate:deploy and db:seed first");
-  await insertTxns(db, userId, `salary:${cycle.start}`, [
+  await insertTxns(db, userId, batchId, [
     {
       date: cycle.start,
       amount: user.salary,
       type: "income",
       categoryId: salary.id,
+      spendingChannelId: user.incomeReceivingChannelId,
       merchantNorm: "salary",
       note: "",
       source: "salary",

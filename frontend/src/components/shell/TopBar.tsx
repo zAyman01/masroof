@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef } from "react";
-import { EllipsisVerticalIcon, LogOutIcon, SettingsIcon } from "lucide-react";
+import { EllipsisVerticalIcon, ListTreeIcon, LogOutIcon, SettingsIcon } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Dict } from "@/lib/i18n";
@@ -18,7 +18,7 @@ const menuItem = "flex h-12 w-full items-center gap-3 rounded-sm px-3 text-start
  * out is never one stray tap away). The menu is a native popover: light dismiss, Escape and focus
  * return come from the browser. It clears the status bar (safe area) in an installed app.
  */
-export function TopBar({ t, hasProfile }: { t: Dict; hasProfile: boolean }) {
+export function TopBar({ t, hasProfile, hasSpendingChannels = false }: { t: Dict; hasProfile: boolean; hasSpendingChannels?: boolean }) {
   const menu = useRef<HTMLDivElement>(null);
   const close = () => menu.current?.hidePopover();
   return (
@@ -38,6 +38,12 @@ export function TopBar({ t, hasProfile }: { t: Dict; hasProfile: boolean }) {
           popover="auto"
           className="paper-stock m-0 w-56 rounded-sm p-1.5 shadow-(--shadow-2) inset-auto end-3 top-[calc(env(safe-area-inset-top)+3.5rem)] ring-1 ring-rule"
         >
+          {hasProfile && hasSpendingChannels && (
+            <Link href="/channels" onClick={close} className={cn(menuItem, focusRing)}>
+              <ListTreeIcon className="size-5 text-ink-2" aria-hidden />
+              {t.navChannels}
+            </Link>
+          )}
           {hasProfile && (
             <Link href="/setup" onClick={close} className={cn(menuItem, focusRing)}>
               <SettingsIcon className="size-5 text-ink-2" aria-hidden />

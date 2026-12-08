@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { FieldError } from "@/components/FieldError";
+import { IncomeSplitEditor, type IncomeSplitDestination, type IncomeSplitMode } from "@/components/IncomeSplitEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,9 +31,17 @@ export type SetupInitial = {
   payDay: string;
   fixedItems: { name: string; categoryKey: string; expected: string }[];
   spendingChannels?: { kindName: string }[];
+  incomeSourceKey?: string;
+  incomeSplit?: SetupIncomeSplit;
 };
 
 type Errors = Partial<Record<"name" | "salary" | "payDay" | "items" | "form", string>>;
+
+export type SetupIncomeSplit = {
+  sourceKey: string;
+  mode: IncomeSplitMode;
+  destinations: IncomeSplitDestination[];
+};
 
 export function SetupForm({
   t,
@@ -55,6 +64,10 @@ export function SetupForm({
   const [channelKinds, setChannelKinds] = useState<string[]>(() => initial?.spendingChannels?.map((channel) => channel.kindName) ?? []);
   const [customKind, setCustomKind] = useState("");
   const [otherOpen, setOtherOpen] = useState(false);
+  const [incomeSplitEnabled, setIncomeSplitEnabled] = useState(Boolean(initial?.incomeSplit));
+  const [incomeSourceKey, setIncomeSourceKey] = useState(initial?.incomeSplit?.sourceKey ?? initial?.incomeSourceKey ?? "");
+  const [incomeSplitMode, setIncomeSplitMode] = useState<IncomeSplitMode>(initial?.incomeSplit?.mode ?? "percentage");
+  const [incomeSplitDestinations, setIncomeSplitDestinations] = useState<IncomeSplitDestination[]>(initial?.incomeSplit?.destinations ?? []);
   // Row ids are deterministic for the first render (server and client must match).
   const [items, setItems] = useState<ItemRow[]>(() =>
     initial && initial.fixedItems.length > 0
@@ -67,6 +80,33 @@ export function SetupForm({
 
   const update = (rowId: number, patch: Partial<ItemRow>) =>
     setItems((xs) => xs.map((x) => (x.rowId === rowId ? { ...x, ...patch } : x)));
+
+  const incomeSourceOptions = channelKinds.map((kindName) => ({ key: foldText(kindName), kindName }));
+  const effectiveIncomeSourceKey =
+    incomeSourceOptions.find((channel) => channel.key === incomeSourceKey)?.key ?? incomeSourceOptions[0]?.key ?? "";
+
+  function kindNameForKey(key: string): string {
+    return incomeSourceOptions.find((channel) => channel.key === key)?.kindName ?? key;
+  }
+
+  function buildIncomeSplit() {
+    if (!incomeSplitEnabled) return null;
+    const output: { kindName: string; shareBasisPoints?: number; flatAmount?: number }[] = [];
+    for (const destination of incomeSplitDestinations) {
+      if (destination.key === effectiveIncomeSourceKey || !destination.value.trim()) continue;
+      if (incomeSplitMode === "percentage") {
+        const percentage = Number(destination.value.replace(",", "."));
+        if (!Number.isFinite(percentage) || percentage <= 0) throw new Error("invalid split");
+        output.push({ kindName: kindNameForKey(destination.key), shareBasisPoints: Math.round(percentage * 100) });
+      } else {
+        const flatAmount = egpTextToPiasters(destination.value);
+        if (flatAmount === null) throw new Error("invalid split");
+        output.push({ kindName: kindNameForKey(destination.key), flatAmount });
+      }
+    }
+    if (output.length === 0) throw new Error("invalid split");
+    return { mode: incomeSplitMode, destinations: output };
+  }
 
   function toggleChannelKind(kindName: string) {
     const normalized = foldText(kindName);
@@ -129,6 +169,13 @@ export function SetupForm({
     if (firstInvalid) document.getElementById(fieldId(firstInvalid))?.focus();
     else if (e.items) document.getElementById(errId("items"))?.scrollIntoView({ block: "center", behavior: "smooth" });
     if (Object.keys(e).length > 0) return;
+    let incomeSplit;
+    try {
+      incomeSplit = buildIncomeSplit();
+    } catch {
+      setErrors({ ...e, form: t.invalidSplit });
+      return;
+    }
     setBusy(true);
     try {
       const res = await apiFetch("/api/settings", {
@@ -145,20 +192,26 @@ export function SetupForm({
         }),
       });
       if (!res.ok) throw new Error(String(res.status));
-      const channelsRes = await apiFetch("/api/spending-channels", {
-        method: "PUT",
+      const incomeReceivingChannelKindName = incomeSplit
+        ? kindNameForKey(effectiveIncomeSourceKey)
+        : effectiveIncomeSourceKey
+          ? kindNameForKey(effectiveIncomeSourceKey)
+          : null;
+      const channelsRes = await apiFetch("/api/spending-channels/setup", {
+        method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kindNames: channelKinds }),
+        body: JSON.stringify({ kindNames: channelKinds, incomeReceivingChannelKindName, incomeSplit }),
       });
       if (!channelsRes.ok) throw new Error(String(channelsRes.status));
       setLangCookie(language);
       toast.success(t.setupSaved);
+      const destination = incomeSplit ? "/channels" : "/dashboard";
       if (language !== lang) {
         // Full navigation so <html lang dir>, RootLayout, MotionRoot and AppShell reload in the new language.
-        window.location.assign("/dashboard");
+        window.location.assign(destination);
         return;
       }
-      router.push("/dashboard");
+      router.push(destination);
       router.refresh();
     } catch {
       setErrors({ form: t.errSaveFailed });
@@ -317,6 +370,44 @@ export function SetupForm({
                 </li>
               ))}
           </ul>
+        )}
+
+        {channelKinds.length > 0 && (
+          <div className="space-y-4 border-t border-dashed border-rule pt-4">
+            {!incomeSplitEnabled && (
+              <div className="max-w-md space-y-2">
+                <Label htmlFor={fieldId("income-receiving-channel")}>{t.incomeReceivingChannel}</Label>
+                <NativeSelect id={fieldId("income-receiving-channel")} value={effectiveIncomeSourceKey} onChange={(e) => setIncomeSourceKey(e.target.value)}>
+                  {incomeSourceOptions.map((channel) => <option key={channel.key} value={channel.key}>{channel.kindName}</option>)}
+                </NativeSelect>
+              </div>
+            )}
+
+            <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+              <input type="checkbox" checked={incomeSplitEnabled} onChange={(e) => setIncomeSplitEnabled(e.target.checked)} />
+              {t.incomeSplit}
+            </label>
+            <p className="text-xs text-ink-2">{t.incomeSplitHint}</p>
+
+            {incomeSplitEnabled && channelKinds.length >= 2 && (
+              <IncomeSplitEditor
+                t={t}
+                channels={incomeSourceOptions}
+                sourceKey={effectiveIncomeSourceKey}
+                mode={incomeSplitMode}
+                destinations={incomeSplitDestinations}
+                onSourceChange={setIncomeSourceKey}
+                onModeChange={setIncomeSplitMode}
+                onDestinationChange={(key, value) =>
+                  setIncomeSplitDestinations((rows) => {
+                    const existing = rows.find((row) => row.key === key);
+                    return existing ? rows.map((row) => (row.key === key ? { ...row, value } : row)) : [...rows, { key, value }];
+                  })
+                }
+                showActions={false}
+              />
+            )}
+          </div>
         )}
       </section>
 

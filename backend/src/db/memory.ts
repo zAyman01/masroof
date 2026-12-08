@@ -23,6 +23,7 @@ import type {
   TableName,
   Target,
   TxnPatch,
+  UpdateUser,
   User,
 } from "./types";
 
@@ -115,7 +116,7 @@ export class MemoryDb implements Db {
 
   async createUser(u: NewUser): Promise<number> {
     const id = nextId(this.data.users);
-    this.data.users.push({ ...u, id, createdAt: nowSec(), authId: null });
+    this.data.users.push({ ...u, incomeReceivingChannelId: u.incomeReceivingChannelId ?? null, id, createdAt: nowSec(), authId: null });
     return id;
   }
 
@@ -128,16 +129,18 @@ export class MemoryDb implements Db {
     const existing = this.data.users.find((x) => x.authId === authId);
     if (existing) return existing.id;
     const id = nextId(this.data.users);
-    this.data.users.push({ ...u, id, createdAt: nowSec(), authId });
+    this.data.users.push({ ...u, incomeReceivingChannelId: u.incomeReceivingChannelId ?? null, id, createdAt: nowSec(), authId });
     return id;
   }
 
   async getUser(id: number): Promise<User | null> {
     const row = this.data.users.find((u) => u.id === id);
-    return row ? clone({ id: row.id, name: row.name, language: row.language, salary: row.salary, payDay: row.payDay }) : null;
+    return row
+      ? clone({ id: row.id, name: row.name, language: row.language, salary: row.salary, payDay: row.payDay, incomeReceivingChannelId: row.incomeReceivingChannelId ?? null })
+      : null;
   }
 
-  async updateUser(id: number, u: NewUser): Promise<number> {
+  async updateUser(id: number, u: UpdateUser): Promise<number> {
     const row = this.data.users.find((x) => x.id === id);
     if (!row) return 0;
     Object.assign(row, u);
@@ -296,6 +299,7 @@ export class MemoryDb implements Db {
   }
 
   async spendingChannelReferences(userId: number, id: number): Promise<number> {
+    const incomeReceivingReferences = this.data.users.filter((user) => user.id === userId && user.incomeReceivingChannelId === id).length;
     const transactionReferences = this.data.transactions.filter((t) => t.userId === userId && t.spendingChannelId === id).length;
     const transferReferences = this.data.channelTransfers.filter(
       (t) => t.userId === userId && (t.fromChannelId === id || t.toChannelId === id),
@@ -303,7 +307,7 @@ export class MemoryDb implements Db {
     const recurringReferences = this.data.recurringChannelSplits.filter(
       (split) => split.userId === userId && (split.sourceChannelId === id || split.destinations.some((destination) => destination.channelId === id)),
     ).length;
-    return transactionReferences + transferReferences + recurringReferences;
+    return incomeReceivingReferences + transactionReferences + transferReferences + recurringReferences;
   }
 
   async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
