@@ -431,7 +431,38 @@ function sumAmounts(values: number[]): number {
 }
 
 export async function replaceSpendingChannels(db: Db, userId: number, kindNames: string[]): Promise<SpendingChannel[]> {
-  return runChannelLedgerTransaction(db, userId, (tx) => replaceSpendingChannelsInTransaction(tx, userId, kindNames));
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    const currentIncomeReceivingChannelId = (await getUser(tx, userId)).incomeReceivingChannelId;
+    const currentReceivingChannel = currentIncomeReceivingChannelId === null ? null : await tx.findSpendingChannel(userId, currentIncomeReceivingChannelId);
+
+    if (currentIncomeReceivingChannelId !== null && (!currentReceivingChannel || !hasKindName(kindNames, currentReceivingChannel.kindName))) {
+      await tx.updateUser(userId, { incomeReceivingChannelId: null });
+      await tx.deleteRecurringChannelSplit(userId, currentIncomeReceivingChannelId);
+    }
+    await pruneRecurringReferencesForKinds(tx, userId, kindNames);
+
+    return replaceSpendingChannelsInTransaction(tx, userId, kindNames);
+  });
+}
+
+async function pruneRecurringReferencesForKinds(tx: Db, userId: number, kindNames: string[]): Promise<void> {
+  const [recurringSplits, channels] = await Promise.all([tx.listRecurringChannelSplits(userId), tx.listSpendingChannels(userId, true)]);
+  const channelById = new Map(channels.map((channel) => [channel.id, channel]));
+
+  for (const split of recurringSplits) {
+    const sourceChannel = channelById.get(split.sourceChannelId);
+    let canKeep = sourceChannel !== undefined && hasKindName(kindNames, sourceChannel.kindName);
+    if (canKeep) {
+      for (const destination of split.destinations) {
+        const destinationChannel = channelById.get(destination.channelId);
+        if (!destinationChannel || !hasKindName(kindNames, destinationChannel.kindName)) {
+          canKeep = false;
+          break;
+        }
+      }
+    }
+    if (!canKeep) await tx.deleteRecurringChannelSplit(userId, split.sourceChannelId);
+  }
 }
 
 async function replaceSpendingChannelsInTransaction(tx: Db, userId: number, kindNames: string[]): Promise<SpendingChannel[]> {
@@ -477,6 +508,7 @@ export async function saveChannelSetup(db: Db, userId: number, input: SaveChanne
 
     if (receivingKindName && !hasKindName(input.kindNames, receivingKindName)) throw new ChannelTransferValidationError("income receiving channel is not selected");
     if (incomeSplit === null && currentIncomeReceivingChannelId !== null) await tx.deleteRecurringChannelSplit(userId, currentIncomeReceivingChannelId);
+    if (incomeSplit !== null && currentIncomeReceivingChannelId !== null) await tx.deleteRecurringChannelSplit(userId, currentIncomeReceivingChannelId);
 
     await tx.updateUser(userId, { incomeReceivingChannelId: null });
     await replaceSpendingChannelsInTransaction(tx, userId, input.kindNames);

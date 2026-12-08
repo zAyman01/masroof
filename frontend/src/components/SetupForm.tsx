@@ -90,10 +90,11 @@ export function SetupForm({
   }
 
   function buildIncomeSplit() {
-    if (!incomeSplitEnabled) return null;
+    if (!incomeSplitEnabled || channelKinds.length < 2) return null;
     const output: { kindName: string; shareBasisPoints?: number; flatAmount?: number }[] = [];
+    const availableKeys = new Set(incomeSourceOptions.map((channel) => channel.key).filter((key) => key !== effectiveIncomeSourceKey));
     for (const destination of incomeSplitDestinations) {
-      if (destination.key === effectiveIncomeSourceKey || !destination.value.trim()) continue;
+      if (!availableKeys.has(destination.key) || !destination.value.trim()) continue;
       if (incomeSplitMode === "percentage") {
         const percentage = Number(destination.value.replace(",", "."));
         if (!Number.isFinite(percentage) || percentage <= 0) throw new Error("invalid split");
@@ -110,9 +111,9 @@ export function SetupForm({
 
   function toggleChannelKind(kindName: string) {
     const normalized = foldText(kindName);
-    setChannelKinds((kinds) =>
-      kinds.some((kind) => foldText(kind) === normalized) ? kinds.filter((kind) => foldText(kind) !== normalized) : [...kinds, kindName],
-    );
+    const removing = channelKinds.some((kind) => foldText(kind) === normalized);
+    setChannelKinds((kinds) => (kinds.some((kind) => foldText(kind) === normalized) ? kinds.filter((kind) => foldText(kind) !== normalized) : [...kinds, kindName]));
+    if (removing) setIncomeSplitDestinations((rows) => rows.filter((row) => row.key !== normalized));
   }
 
   function addCustomKind() {
@@ -192,11 +193,7 @@ export function SetupForm({
         }),
       });
       if (!res.ok) throw new Error(String(res.status));
-      const incomeReceivingChannelKindName = incomeSplit
-        ? kindNameForKey(effectiveIncomeSourceKey)
-        : effectiveIncomeSourceKey
-          ? kindNameForKey(effectiveIncomeSourceKey)
-          : null;
+      const incomeReceivingChannelKindName = kindNameForKey(effectiveIncomeSourceKey) || null;
       const channelsRes = await apiFetch("/api/spending-channels/setup", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -383,11 +380,13 @@ export function SetupForm({
               </div>
             )}
 
-            <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
-              <input type="checkbox" checked={incomeSplitEnabled} onChange={(e) => setIncomeSplitEnabled(e.target.checked)} />
-              {t.incomeSplit}
-            </label>
-            <p className="text-xs text-ink-2">{t.incomeSplitHint}</p>
+            {channelKinds.length >= 2 && (
+              <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+                <input type="checkbox" checked={incomeSplitEnabled} onChange={(e) => setIncomeSplitEnabled(e.target.checked)} />
+                {t.incomeSplit}
+              </label>
+            )}
+            {channelKinds.length >= 2 && <p className="text-xs text-ink-2">{t.incomeSplitHint}</p>}
 
             {incomeSplitEnabled && channelKinds.length >= 2 && (
               <IncomeSplitEditor
@@ -396,7 +395,7 @@ export function SetupForm({
                 sourceKey={effectiveIncomeSourceKey}
                 mode={incomeSplitMode}
                 destinations={incomeSplitDestinations}
-                onSourceChange={setIncomeSourceKey}
+                onSourceChange={(key) => { setIncomeSourceKey(key); setIncomeSplitDestinations([]); }}
                 onModeChange={setIncomeSplitMode}
                 onDestinationChange={(key, value) =>
                   setIncomeSplitDestinations((rows) => {

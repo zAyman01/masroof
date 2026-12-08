@@ -9,12 +9,12 @@ import { apiFetch } from "@/lib/api";
 import type { Dict, Lang } from "@/lib/i18n";
 import { formatMoney } from "@masroof/domain/money";
 
-type Metric = "remaining" | "income" | "spending" | "transfers";
+export type Metric = "remaining" | "income" | "spending" | "transfers";
 type ChannelFilter = "all" | "unassigned" | number;
 type ChannelRow = { channelId: number; kindName: string; incomeReceived: number; transfersIn: number; transfersOut: number; expenses: number; remaining: number };
 type UnassignedRow = { income: number; expenses: number; remaining: number };
 type ChannelCycleReport = { channels: ChannelRow[]; unassigned: UnassignedRow };
-type SummaryRow = { key: string; name: string; income: number; spending: number; remaining: number; transfers: number; unassigned?: boolean };
+export type SummaryRow = { key: string; name: string; income: number; spending: number; remaining: number; transfers: number; unassigned?: boolean };
 
 export function SpendingChannelSummaryCard({ t, lang, today }: { t: Dict; lang: Lang; today: string }) {
   const ids = useId();
@@ -27,7 +27,10 @@ export function SpendingChannelSummaryCard({ t, lang, today }: { t: Dict; lang: 
   const load = useCallback(async () => {
     try {
       const [channelsRes, cycleRes] = await Promise.all([apiFetch("/api/spending-channels"), apiFetch(`/api/spending-channels/cycle?date=${today}`)]);
-      if (!channelsRes.ok || !cycleRes.ok) return;
+      if (!channelsRes.ok || !cycleRes.ok) {
+        setError(t.saveFailed);
+        return;
+      }
       setChannels(((await channelsRes.json()) as { spendingChannels: SpendingChannelOption[] }).spendingChannels);
       setReport((await cycleRes.json()) as ChannelCycleReport);
       setError(null);
@@ -40,7 +43,13 @@ export function SpendingChannelSummaryCard({ t, lang, today }: { t: Dict; lang: 
     queueMicrotask(() => void load());
   }, [load]);
 
-  if (channels.length === 0) return null;
+  if (channels.length === 0) {
+    return error ? (
+      <Settle className="lg:col-span-12">
+        <p role="alert" className="text-sm font-medium text-destructive">{error}</p>
+      </Settle>
+    ) : null;
+  }
 
   const channelRows: SummaryRow[] = (report?.channels ?? [])
     .filter((row) => channels.some((channel) => channel.id === row.channelId))
@@ -108,12 +117,12 @@ export function SpendingChannelSummaryCard({ t, lang, today }: { t: Dict; lang: 
   );
 }
 
-function channelFilterValue(value: string): ChannelFilter {
+export function channelFilterValue(value: string): ChannelFilter {
   if (value === "all" || value === "unassigned") return value;
   return Number(value);
 }
 
-function metricValue(row: SummaryRow, metric: Metric): number {
+export function metricValue(row: SummaryRow, metric: Metric): number {
   if (metric === "income") return row.income;
   if (metric === "spending") return row.spending;
   if (metric === "transfers") return row.transfers;

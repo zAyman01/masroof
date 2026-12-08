@@ -138,9 +138,7 @@ export function ChannelCyclePanel({ t, lang, today }: { t: Dict; lang: Lang; tod
 
   const reportedChannels = new Map((report?.channels ?? []).map((channel) => [channel.channelId, channel]));
   const incomeSourceReport = incomeReceivingChannelId === null ? null : reportedChannels.get(incomeReceivingChannelId);
-  const sourceRetained = incomeSourceReport
-    ? Math.max(0, incomeSourceReport.incomeReceived + incomeSourceReport.transfersIn - incomeSourceReport.transfersOut)
-    : 0;
+  const sourceRetained = incomeSourceReport?.remaining ?? 0;
 
   return (
     <section className="space-y-5 border-y border-rule py-6 lg:col-span-12" aria-labelledby={`${ids}-title`}>

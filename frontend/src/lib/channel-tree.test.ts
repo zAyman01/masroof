@@ -1,3 +1,4 @@
+import { formatMoney } from "@masroof/domain/money";
 import { renderToString } from "react-dom/server";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -41,7 +42,28 @@ describe("ChannelTree", () => {
     expect(html).toContain("Cash");
     expect(html).toContain("Savings");
     expect(html).toContain("Source retained");
+    expect(html).toContain(formatMoney(500, "en"));
     expect(html).toContain("No real bank transfer");
+  });
+
+  it("renders transfers from non-source channels alongside income-source branches", () => {
+    const html = renderToString(
+      createElement(ChannelTree, {
+        t,
+        lang: "en",
+        channels,
+        incomeReceivingChannelId: 1,
+        sourceRetained: 0,
+        transfers: [
+          { id: 1, amount: 300, fromChannelId: 1, toChannelId: 2 },
+          { id: 2, amount: 100, fromChannelId: 3, toChannelId: 1 },
+        ],
+      }),
+    );
+
+    expect(html).toContain("Savings");
+    expect(html).toContain(formatMoney(100, "en"));
+    expect(html).toContain(formatMoney(300, "en"));
   });
 
   it("renders an empty confirmed-distribution state without inventing branches", () => {

@@ -65,7 +65,7 @@ One optional home-dashboard card for per-channel + **Unassigned** activity with 
 _Avoid_: Per-channel dashboard cards, bank balance
 
 **Recurring Channel Split**:
-An optional per-**Pay Cycle** template that prefills confirmed **Channel Transfers** from a source **Spending Channel**, using percentage shares or flat amounts.
+An optional per-**Pay Cycle** template that prefills proposed **Channel Transfers** from a source **Spending Channel**, using percentage shares or flat amounts; Confirm records them.
 _Avoid_: Automatic income, recurring bank transfer
 
 **Fixed Commitment**:

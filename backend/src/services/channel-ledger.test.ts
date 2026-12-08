@@ -247,6 +247,26 @@ describe("Recurring Channel Split", () => {
     expect(replay).toEqual(remaining);
   });
 
+  it("moves recurring split from old source to new source without leaving stale templates", async () => {
+    const { db, userId } = await setup();
+    await saveChannelSetup(db, userId, {
+      kindNames: ["Payroll Visa", "Cash", "Savings"],
+      incomeReceivingChannelKindName: "Payroll Visa",
+      incomeSplit: { mode: "flat_amount", destinations: [{ kindName: "Cash", flatAmount: 100 }] },
+    });
+    const source = (await db.listSpendingChannels(userId)).find((channel) => channel.kindName === "Payroll Visa")!.id;
+    const destination = (await db.listSpendingChannels(userId)).find((channel) => channel.kindName === "Cash")!.id;
+
+    await saveChannelSetup(db, userId, {
+      kindNames: ["Payroll Visa", "Cash", "Savings"],
+      incomeReceivingChannelKindName: "Cash",
+      incomeSplit: { mode: "flat_amount", destinations: [{ kindName: "Savings", flatAmount: 100 }] },
+    });
+
+    expect(source).not.toBe(destination);
+    expect(await db.listRecurringChannelSplits(userId)).toMatchObject([expect.objectContaining({ sourceChannelId: destination })]);
+  });
+
   it("confirms flat amounts and repeats them in a later Pay Cycle", async () => {
     const { db, userId, channels, incomeCategory } = await setup();
     const source = idFor(channels, "Spending");
@@ -378,21 +398,38 @@ describe("Channel setup + Income Receiving Channel recovery", () => {
     await expect(recoverIncomeReceivingChannel(db, userId, expenseIds[0]!, sourceChannelId, payCycle)).rejects.toMatchObject({ name: "ChannelTransferValidationError" });
   });
 
-  it("applies Income Receiving Channel to newly created salary but not retroactively to existing salary", async () => {
+  it("reconciles income source + recurring references when replacing selected kinds", async () => {
     const { db, userId } = await setup([]);
+    await saveChannelSetup(db, userId, {
+      kindNames: ["Payroll Visa", "Cash", "Savings"],
+      incomeReceivingChannelKindName: "Payroll Visa",
+      incomeSplit: { mode: "percentage", destinations: [{ kindName: "Cash", shareBasisPoints: 5000 }, { kindName: "Savings", shareBasisPoints: 5000 }] },
+    });
+
+    await replaceSpendingChannels(db, userId, ["Cash"]);
+
+    expect((await getUser(db, userId)).incomeReceivingChannelId).toBeNull();
+    expect(await db.listRecurringChannelSplits(userId)).toHaveLength(0);
+    expect(await db.listSpendingChannels(userId, true)).toMatchObject([expect.objectContaining({ kindName: "Cash" })]);
+  });
+
+  it("applies Income Receiving Channel to newly created salary but not retroactively to existing salary", async () => {
+    const { db, userId, incomeCategory } = await setup([]);
     const sourceChannelId = await createSourceChannel(db, userId);
-    await db.updateUser(userId, { incomeReceivingChannelId: sourceChannelId, salary: 3000 });
     const cycle = cycleFor("2026-12-07", 1);
+    await insertChannelAwareTxns(db, userId, `salary:${cycle.start}`, [
+      { date: cycle.start, amount: 3000, type: "income", categoryId: incomeCategory.id, merchantNorm: "salary", note: "", source: "salary" },
+    ]);
 
+    await db.updateUser(userId, { incomeReceivingChannelId: sourceChannelId, salary: 3000 });
     await ensureSalary(db, userId, cycle);
-    const salary = (await listTxns(db, userId, cycle.start, cycle.end)).find((transaction) => transaction.type === "income");
-    expect(salary?.spendingChannelId).toBe(sourceChannelId);
+    const existingSalary = (await listTxns(db, userId, cycle.start, cycle.end)).find((transaction) => transaction.type === "income");
+    expect(existingSalary?.spendingChannelId).toBeNull();
 
-    const nextCycle = cycleFor("2027-01-01", 1);
-    await db.updateUser(userId, { incomeReceivingChannelId: null });
-    await ensureSalary(db, userId, nextCycle);
-    const nextSalary = (await listTxns(db, userId, nextCycle.start, nextCycle.end)).find((transaction) => transaction.type === "income");
-    expect(nextSalary?.spendingChannelId).toBeNull();
+    const newCycle = cycleFor("2027-01-01", 1);
+    await ensureSalary(db, userId, newCycle);
+    const newSalary = (await listTxns(db, userId, newCycle.start, newCycle.end)).find((transaction) => transaction.type === "income");
+    expect(newSalary?.spendingChannelId).toBe(sourceChannelId);
   });
 });
 

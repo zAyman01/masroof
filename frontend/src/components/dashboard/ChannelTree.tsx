@@ -20,7 +20,7 @@ export function ChannelTree({
   sourceRetained: number;
 }) {
   const sourceIds = [...new Set(transfers.map((transfer) => transfer.fromChannelId))];
-  const roots = incomeReceivingChannelId ? [incomeReceivingChannelId] : sourceIds;
+  const roots = [...new Set([...sourceIds, ...(incomeReceivingChannelId === null ? [] : [incomeReceivingChannelId])])];
   const kindName = (id: number) => channels.find((channel) => channel.id === id)?.kindName ?? String(id);
 
   if (roots.length === 0) return <p className="border-y border-dashed border-rule py-4 font-hand text-xl text-ink-2">{t.noConfirmedSplits}</p>;
