@@ -14,7 +14,7 @@ import { TopBar } from "./TopBar";
  * safe area), and focus moves to the main region after each navigation so keyboard and screen-reader
  * users land on the new page. Before setup only the top bar shows (no tabs, no sidebar).
  */
-export function AppShell({ t, hasProfile, children }: { t: Dict; hasProfile: boolean; children: ReactNode }) {
+export function AppShell({ t, hasProfile, hasSpendingChannels = false, children }: { t: Dict; hasProfile: boolean; hasSpendingChannels?: boolean; children: ReactNode }) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
   const first = useRef(true);
@@ -28,8 +28,8 @@ export function AppShell({ t, hasProfile, children }: { t: Dict; hasProfile: boo
   const wide = pathname === "/dashboard";
   return (
     <>
-      <TopBar t={t} hasProfile={hasProfile} />
-      {hasProfile && <Sidebar t={t} />}
+      <TopBar t={t} hasProfile={hasProfile} hasSpendingChannels={hasSpendingChannels} />
+      {hasProfile && <Sidebar t={t} hasSpendingChannels={hasSpendingChannels} />}
       <main
         id="main"
         ref={mainRef}

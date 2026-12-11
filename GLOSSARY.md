@@ -33,23 +33,39 @@ The salary-to-salary budgeting window anchored on a **User Profile**'s payday, u
 _Avoid_: Calendar month, billing cycle
 
 **Spending Channel**:
-An optional kind of place a **User Profile** receives, holds, transfers, or spends money from, identified by user-chosen kind name without bank, provider, visa, card number, or account name.
+An optional kind of place a **User Profile** receives, holds, transfers, or spends money from, identified by user-chosen kind name; no separate bank, provider, visa, card number, or account name is required.
 _Avoid_: Account, wallet, money source, messaging channel
 
 **Spending Channel Remaining**:
 The amount recorded for a **Spending Channel** within one **Pay Cycle**, not a verified real-world or carried-over bank balance.
 _Avoid_: Bank balance, credit limit, opening balance
 
+**Income Receiving Channel**:
+An optional active **Spending Channel** receiving regular income, independently of an enabled **Income Split**; custom kinds include `Payroll Visa`.
+_Avoid_: Bank, provider, card number, default source
+
+**Income Split**:
+An enabled **Recurring Channel Split** for income in a **Pay Cycle**, with percentage shares or flat amounts; generated **Channel Transfers** still require Confirm.
+_Avoid_: Extra income, automatic bank transfer
+
 **Channel Transfer**:
 A separate movement of positive amount between two **Spending Channels** in one **Pay Cycle**, excluded from income, expense, category, **Fixed Commitment**, and **Safe-to-Spend** totals.
 _Avoid_: Income, expense, Savings Goal contribution
 
 **Unassigned**:
-A recorded income or expense without a **Spending Channel**, or a report bucket for such records.
+A recorded income or expense without a **Spending Channel**, or a report bucket for such records; currently unassigned income in current **Pay Cycle** can be recovered.
 _Avoid_: Unknown channel, default channel
 
+**Channel Tree**:
+A handwritten view of confirmed **Channel Transfers** from income to source + destination **Spending Channels**, with retained source amount; not a real bank transfer.
+_Avoid_: Bank network, automatic fund movement
+
+**Spending Channel Summary**:
+One optional home-dashboard card for per-channel + **Unassigned** activity with channel + metric filters, linking to `/channels`.
+_Avoid_: Per-channel dashboard cards, bank balance
+
 **Recurring Channel Split**:
-An optional per-**Pay Cycle** template that prefills confirmed **Channel Transfers** from a source **Spending Channel**, using percentage shares or flat amounts.
+An optional per-**Pay Cycle** template that prefills proposed **Channel Transfers** from a source **Spending Channel**, using percentage shares or flat amounts; Confirm records them.
 _Avoid_: Automatic income, recurring bank transfer
 
 **Fixed Commitment**:

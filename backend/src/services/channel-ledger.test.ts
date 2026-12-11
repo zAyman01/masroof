@@ -1,7 +1,7 @@
 import { projectChannelCycle } from "@masroof/domain/channel-ledger";
 import { cycleFor } from "@masroof/domain/cycle";
 import { describe, expect, it } from "vitest";
-import { createUser } from "../db/repo";
+import { createUser, ensureSalary, getUser } from "../db/repo";
 import { MemoryDb } from "../db/memory";
 import { getCategories } from "../db/categories";
 import { listTxns } from "../db/repo";
@@ -9,9 +9,12 @@ import {
   ChannelLedgerConflict,
   confirmRecurringChannelSplit,
   deleteChannelAwareTxn,
+  findRecoverableIncome,
   insertChannelAwareTxns,
   insertChannelTransfer,
+  recoverIncomeReceivingChannel,
   replaceSpendingChannels,
+  saveChannelSetup,
   saveRecurringChannelSplit,
   undoChannelAwareTxns,
   updateChannelAwareTxn,
@@ -244,6 +247,26 @@ describe("Recurring Channel Split", () => {
     expect(replay).toEqual(remaining);
   });
 
+  it("moves recurring split from old source to new source without leaving stale templates", async () => {
+    const { db, userId } = await setup();
+    await saveChannelSetup(db, userId, {
+      kindNames: ["Payroll Visa", "Cash", "Savings"],
+      incomeReceivingChannelKindName: "Payroll Visa",
+      incomeSplit: { mode: "flat_amount", destinations: [{ kindName: "Cash", flatAmount: 100 }] },
+    });
+    const source = (await db.listSpendingChannels(userId)).find((channel) => channel.kindName === "Payroll Visa")!.id;
+    const destination = (await db.listSpendingChannels(userId)).find((channel) => channel.kindName === "Cash")!.id;
+
+    await saveChannelSetup(db, userId, {
+      kindNames: ["Payroll Visa", "Cash", "Savings"],
+      incomeReceivingChannelKindName: "Cash",
+      incomeSplit: { mode: "flat_amount", destinations: [{ kindName: "Savings", flatAmount: 100 }] },
+    });
+
+    expect(source).not.toBe(destination);
+    expect(await db.listRecurringChannelSplits(userId)).toMatchObject([expect.objectContaining({ sourceChannelId: destination })]);
+  });
+
   it("confirms flat amounts and repeats them in a later Pay Cycle", async () => {
     const { db, userId, channels, incomeCategory } = await setup();
     const source = idFor(channels, "Spending");
@@ -282,3 +305,135 @@ describe("Recurring Channel Split", () => {
     await expect(confirmRecurringChannelSplit(db, userId, { sourceChannelId: source, payCycleStart: payCycle })).rejects.toMatchObject({ reason: "archived_channel" });
   });
 });
+
+describe("Channel setup + Income Receiving Channel recovery", () => {
+  it("saves Payroll Visa + percentage split atomically with persistent income source", async () => {
+    const { db, userId } = await setup([]);
+    const saved = await saveChannelSetup(db, userId, {
+      kindNames: ["Payroll Visa", "Cash", "Savings"],
+      incomeReceivingChannelKindName: "Payroll Visa",
+      incomeSplit: {
+        mode: "percentage",
+        destinations: [{ kindName: "Cash", shareBasisPoints: 3000 }, { kindName: "Savings", shareBasisPoints: 2000 }],
+      },
+    });
+
+    const sourceId = saved.incomeReceivingChannelId!;
+    expect(saved.spendingChannels.find((channel) => channel.id === sourceId)?.kindName).toBe("Payroll Visa");
+    expect((await getUser(db, userId)).incomeReceivingChannelId).toBe(sourceId);
+    expect(await db.listRecurringChannelSplits(userId)).toMatchObject([
+      {
+        sourceChannelId: sourceId,
+        mode: "percentage",
+        destinations: expect.arrayContaining([
+          expect.objectContaining({ shareBasisPoints: 3000 }),
+          expect.objectContaining({ shareBasisPoints: 2000 }),
+        ]),
+      },
+    ]);
+  });
+
+  it("saves flat amounts, leaves no-channel setup valid, and explicitly disables recurring split", async () => {
+    const { db, userId } = await setup([]);
+    await expect(saveChannelSetup(db, userId, { kindNames: [], incomeReceivingChannelKindName: null, incomeSplit: null })).resolves.toMatchObject({
+      incomeReceivingChannelId: null,
+      recurringChannelSplit: null,
+    });
+
+    await saveChannelSetup(db, userId, {
+      kindNames: ["Payroll Visa", "Cash"],
+      incomeReceivingChannelKindName: "Payroll Visa",
+      incomeSplit: { mode: "flat_amount", destinations: [{ kindName: "Cash", flatAmount: 5000 }] },
+    });
+    expect(await db.listRecurringChannelSplits(userId)).toHaveLength(1);
+
+    await saveChannelSetup(db, userId, { kindNames: ["Payroll Visa", "Cash"], incomeReceivingChannelKindName: "Payroll Visa", incomeSplit: null });
+    expect(await db.listRecurringChannelSplits(userId)).toHaveLength(0);
+    expect((await getUser(db, userId)).incomeReceivingChannelId).not.toBeNull();
+  });
+
+  it("rejects incomplete source/destination and rolls back earlier changes", async () => {
+    const { db, userId } = await setup([]);
+    await expect(
+      saveChannelSetup(db, userId, { kindNames: ["Payroll Visa"], incomeReceivingChannelKindName: "Payroll Visa", incomeSplit: null }),
+    ).resolves.toMatchObject({ incomeReceivingChannelId: expect.any(Number) });
+
+    const before = await getUser(db, userId);
+    await expect(
+      saveChannelSetup(db, userId, {
+        kindNames: ["Payroll Visa", "Cash", "Savings"],
+        incomeReceivingChannelKindName: "Payroll Visa",
+        incomeSplit: { mode: "percentage", destinations: [{ kindName: "Cash", shareBasisPoints: 6000 }, { kindName: "Savings", shareBasisPoints: 5000 }] },
+      }),
+    ).rejects.toMatchObject({ name: "ChannelTransferValidationError" });
+
+    expect(await getUser(db, userId)).toEqual(before);
+    expect((await db.listSpendingChannels(userId, true)).map((channel) => channel.kindName)).toEqual(["Payroll Visa"]);
+  });
+
+  it("recovers existing currently unassigned income without creating duplicate income", async () => {
+    const { db, userId, incomeCategory } = await setup([]);
+    const payCycle = "2026-12-07";
+    const incomeIds = await insertChannelAwareTxns(db, userId, "existing-salary", [
+      { date: payCycle, amount: 3000, type: "income", categoryId: incomeCategory.id, merchantNorm: "salary", note: "", source: "salary" },
+    ]);
+    const recoverable = await findRecoverableIncome(db, userId, payCycle);
+    expect(recoverable.map((income) => income.id)).toContain(incomeIds[0]!);
+
+    await recoverIncomeReceivingChannel(db, userId, incomeIds[0]!, await createSourceChannel(db, userId), payCycle);
+    expect(await listTxns(db, userId, "0000-01-01", "9999-12-31")).toHaveLength(1);
+    expect((await listTxns(db, userId, payCycle, payCycle))[0]?.spendingChannelId).not.toBeNull();
+    await expect(recoverIncomeReceivingChannel(db, userId, incomeIds[0]!, (await getUser(db, userId)).incomeReceivingChannelId!, payCycle)).rejects.toMatchObject({
+      name: "ChannelTransferValidationError",
+    });
+  });
+
+  it("rejects recovery for expenses, other Pay Cycles, and conflicting replay", async () => {
+    const { db, userId, expenseCategory } = await setup([]);
+    const payCycle = "2026-12-07";
+    const expenseIds = await insertChannelAwareTxns(db, userId, "expense", [
+      { date: payCycle, amount: 100, type: "expense", categoryId: expenseCategory.id, merchantNorm: "", note: "", source: "form" },
+    ]);
+    const sourceChannelId = await createSourceChannel(db, userId);
+    await expect(recoverIncomeReceivingChannel(db, userId, expenseIds[0]!, sourceChannelId, payCycle)).rejects.toMatchObject({ name: "ChannelTransferValidationError" });
+  });
+
+  it("reconciles income source + recurring references when replacing selected kinds", async () => {
+    const { db, userId } = await setup([]);
+    await saveChannelSetup(db, userId, {
+      kindNames: ["Payroll Visa", "Cash", "Savings"],
+      incomeReceivingChannelKindName: "Payroll Visa",
+      incomeSplit: { mode: "percentage", destinations: [{ kindName: "Cash", shareBasisPoints: 5000 }, { kindName: "Savings", shareBasisPoints: 5000 }] },
+    });
+
+    await replaceSpendingChannels(db, userId, ["Cash"]);
+
+    expect((await getUser(db, userId)).incomeReceivingChannelId).toBeNull();
+    expect(await db.listRecurringChannelSplits(userId)).toHaveLength(0);
+    expect(await db.listSpendingChannels(userId, true)).toMatchObject([expect.objectContaining({ kindName: "Cash" })]);
+  });
+
+  it("applies Income Receiving Channel to newly created salary but not retroactively to existing salary", async () => {
+    const { db, userId, incomeCategory } = await setup([]);
+    const sourceChannelId = await createSourceChannel(db, userId);
+    const cycle = cycleFor("2026-12-07", 1);
+    await insertChannelAwareTxns(db, userId, `salary:${cycle.start}`, [
+      { date: cycle.start, amount: 3000, type: "income", categoryId: incomeCategory.id, merchantNorm: "salary", note: "", source: "salary" },
+    ]);
+
+    await db.updateUser(userId, { incomeReceivingChannelId: sourceChannelId, salary: 3000 });
+    await ensureSalary(db, userId, cycle);
+    const existingSalary = (await listTxns(db, userId, cycle.start, cycle.end)).find((transaction) => transaction.type === "income");
+    expect(existingSalary?.spendingChannelId).toBeNull();
+
+    const newCycle = cycleFor("2027-01-01", 1);
+    await ensureSalary(db, userId, newCycle);
+    const newSalary = (await listTxns(db, userId, newCycle.start, newCycle.end)).find((transaction) => transaction.type === "income");
+    expect(newSalary?.spendingChannelId).toBe(sourceChannelId);
+  });
+});
+
+async function createSourceChannel(db: MemoryDb, userId: number): Promise<number> {
+  const existing = (await db.listSpendingChannels(userId, true)).find((channel) => channel.kindName === "Payroll Visa");
+  return existing?.id ?? db.createSpendingChannel(userId, "Payroll Visa", "payroll visa").then((channel) => channel.id);
+}

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { LogOutIcon } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { isActive, SIDEBAR_ITEMS } from "@/lib/nav";
+import { isActive, navigationItems } from "@/lib/nav";
 import type { Dict } from "@/lib/i18n";
 import { signOut } from "@/lib/sign-out";
 import { cn } from "@/lib/utils";
@@ -16,8 +16,9 @@ const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
  * Desktop navigation from `lg`: the notebook's edge. Each screen is an index tab; the active tab is
  * paper-coloured, marked with a red edge and pokes out over the page edge.
  */
-export function Sidebar({ t }: { t: Dict }) {
+export function Sidebar({ t, hasSpendingChannels = false }: { t: Dict; hasSpendingChannels?: boolean }) {
   const pathname = usePathname();
+  const items = navigationItems(hasSpendingChannels);
   return (
     <aside className="fixed inset-y-0 start-0 z-30 hidden w-60 flex-col border-e border-rule bg-paper-2 py-4 ps-3 shadow-[inset_-10px_0_18px_-16px_rgb(0_0_0/0.35)] lg:flex rtl:shadow-[inset_10px_0_18px_-16px_rgb(0_0_0/0.35)]">
       <Link href="/dashboard" className={cn("mb-6 me-3 rounded-md px-2 py-1", focusRing)}>
@@ -25,7 +26,7 @@ export function Sidebar({ t }: { t: Dict }) {
       </Link>
       <nav aria-label={t.navMain} className="flex-1">
         <ul className="space-y-1.5">
-          {SIDEBAR_ITEMS.map(({ href, labelKey, icon: Icon }) => {
+          {items.map(({ href, labelKey, icon: Icon }) => {
             const active = isActive(pathname, href);
             return (
               <li key={href}>

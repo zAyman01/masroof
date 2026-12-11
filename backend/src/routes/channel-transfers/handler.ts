@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { cycleFor } from "@masroof/domain/cycle";
 import type { Db } from "@/db/client";
-import { isRealDate } from "@/lib/today";
+import { getUser } from "@/db/repo";
+import { isRealDate, todayCairo } from "@/lib/today";
 import { channelConflictResponse } from "@/routes/channel-conflict";
 import {
   deleteChannelTransfer,
@@ -50,6 +52,15 @@ function failure(errorValue: unknown): Response {
   if (isChannelTransferValidationError(errorValue)) return error(400, errorValue.message);
   console.error("channel transfer failed", errorValue instanceof Error ? errorValue.name : typeof errorValue);
   return error(500, "could not update channel transfer");
+}
+
+export async function handleListChannelTransfers(userId: number | null, db: Db, date = todayCairo()): Promise<Response> {
+  if (userId === null) return error(409, "no profile");
+  if (!isRealDate(date)) return error(400, "invalid date");
+  const user = await getUser(db, userId);
+  const payCycle = cycleFor(date, user.payDay);
+  const transfers = await db.listChannelTransfers(userId, payCycle.start, payCycle.end);
+  return Response.json({ transfers, payCycle });
 }
 
 export async function handleCreateChannelTransfer(req: Request, userId: number | null, db: Db): Promise<Response> {

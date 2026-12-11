@@ -35,6 +35,7 @@ import type {
   SpendingChannel,
   TableName,
   Target,
+  UpdateUser,
   TxnPatch,
   User,
 } from "./types";
@@ -98,7 +99,7 @@ export class PrismaDb implements Db {
 
   async createUser(u: NewUser): Promise<number> {
     const row = await this.client.user.create({
-      data: { ...u, language: u.language as Language, createdAt: nowSec() },
+      data: { ...u, incomeReceivingChannelId: u.incomeReceivingChannelId ?? null, language: u.language as Language, createdAt: nowSec() },
       select: { id: true },
     });
     return row.id;
@@ -113,7 +114,7 @@ export class PrismaDb implements Db {
     try {
       const row = await this.client.user.upsert({
         where: { authId },
-        create: { ...u, language: u.language as Language, authId, createdAt: nowSec() },
+        create: { ...u, incomeReceivingChannelId: u.incomeReceivingChannelId ?? null, language: u.language as Language, authId, createdAt: nowSec() },
         update: {},
         select: { id: true },
       });
@@ -136,11 +137,12 @@ export class PrismaDb implements Db {
           language: row.language,
           salary: row.salary,
           payDay: row.payDay,
+          incomeReceivingChannelId: row.incomeReceivingChannelId,
         }
       : null;
   }
 
-  async updateUser(id: number, u: NewUser): Promise<number> {
+  async updateUser(id: number, u: UpdateUser): Promise<number> {
     const result = await this.client.user.updateMany({
       where: { id },
       data: { ...u, language: u.language as Language },
@@ -321,7 +323,8 @@ export class PrismaDb implements Db {
   }
 
   async spendingChannelReferences(userId: number, id: number): Promise<number> {
-    const [transactions, transfers, recurringSources, recurringDestinations] = await Promise.all([
+    const [incomeReceiving, transactions, transfers, recurringSources, recurringDestinations] = await Promise.all([
+      this.client.user.count({ where: { id: userId, incomeReceivingChannelId: id } }),
       this.client.transaction.count({ where: { userId, spendingChannelId: id } }),
       this.client.channelTransfer.count({
         where: { userId, OR: [{ fromChannelId: id }, { toChannelId: id }] },
@@ -331,7 +334,7 @@ export class PrismaDb implements Db {
         where: { channelId: id, split: { userId } },
       }),
     ]);
-    return transactions + transfers + recurringSources + recurringDestinations;
+    return incomeReceiving + transactions + transfers + recurringSources + recurringDestinations;
   }
 
   async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {

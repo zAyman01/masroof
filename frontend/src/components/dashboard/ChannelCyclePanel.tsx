@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ChannelTree, type ChannelTreeTransfer } from "@/components/dashboard/ChannelTree";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -21,6 +22,10 @@ export function ChannelCyclePanel({ t, lang, today }: { t: Dict; lang: Lang; tod
   const ids = useId();
   const [channels, setChannels] = useState<SpendingChannelOption[]>([]);
   const [report, setReport] = useState<ChannelCycleReport | null>(null);
+  const [transfers, setTransfers] = useState<ChannelTreeTransfer[]>([]);
+  const [recoverableIncome, setRecoverableIncome] = useState<Array<{ id: number; date: string; amount: number; merchantNorm: string; note: string }>>([]);
+  const [recoverableSourceId, setRecoverableSourceId] = useState("");
+  const [incomeReceivingChannelId, setIncomeReceivingChannelId] = useState<number | null>(null);
   const [transferBatchId, setTransferBatchId] = useState(() => crypto.randomUUID());
   const [amount, setAmount] = useState("");
   const [fromChannelId, setFromChannelId] = useState("");
@@ -31,15 +36,28 @@ export function ChannelCyclePanel({ t, lang, today }: { t: Dict; lang: Lang; tod
 
   const load = useCallback(async (failureMessage: string = t.saveFailed): Promise<boolean> => {
     try {
-      const [channelsRes, cycleRes] = await Promise.all([apiFetch("/api/spending-channels"), apiFetch(`/api/spending-channels/cycle?date=${today}`)]);
-      if (!channelsRes.ok || !cycleRes.ok) {
+      const [channelsRes, cycleRes, transfersRes, recoverableRes] = await Promise.all([
+        apiFetch("/api/spending-channels"),
+        apiFetch(`/api/spending-channels/cycle?date=${today}`),
+        apiFetch(`/api/channel-transfers?date=${today}`),
+        apiFetch(`/api/spending-channels/recoverable-income?date=${today}`),
+      ]);
+      if (!channelsRes.ok || !cycleRes.ok || !transfersRes.ok || !recoverableRes.ok) {
         setError(failureMessage);
         return false;
       }
-      const nextChannels = ((await channelsRes.json()) as { spendingChannels: SpendingChannelOption[] }).spendingChannels;
+      const channelSetup = (await channelsRes.json()) as { spendingChannels: SpendingChannelOption[]; incomeReceivingChannelId: number | null };
+      const nextChannels = channelSetup.spendingChannels;
       const nextReport = (await cycleRes.json()) as ChannelCycleReport;
+      const nextTransfers = ((await transfersRes.json()) as { transfers: ChannelTreeTransfer[] }).transfers;
+      const nextRecoverableIncome = ((await recoverableRes.json()) as { income: Array<{ id: number; date: string; amount: number; merchantNorm: string; note: string }> }).income;
       setChannels(nextChannels);
       setReport(nextReport);
+      setTransfers(nextTransfers);
+      setRecoverableIncome(nextRecoverableIncome);
+      setIncomeReceivingChannelId(channelSetup.incomeReceivingChannelId);
+      setRecoverableSourceId((current) => current || String(channelSetup.incomeReceivingChannelId ?? nextChannels[0]?.id ?? ""));
+      setError(null);
       setFromChannelId((current) => current || String(nextChannels[0]?.id ?? ""));
       setToChannelId((current) => current || String(nextChannels[1]?.id ?? nextChannels[0]?.id ?? ""));
       return true;
@@ -59,6 +77,29 @@ export function ChannelCyclePanel({ t, lang, today }: { t: Dict; lang: Lang; tod
         {error}
       </p>
     ) : null;
+  }
+
+  async function recoverIncome(incomeId: number) {
+    const sourceChannelId = Number(recoverableSourceId || incomeReceivingChannelId || channels[0]?.id || 0);
+    if (!sourceChannelId) {
+      setError(t.invalidTransfer);
+      return;
+    }
+    try {
+      const result = await apiFetch("/api/spending-channels/recover-income", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ incomeId, sourceChannelId, payCycle: today }),
+      });
+      if (!result.ok) {
+        const payload = (await result.json().catch(() => null)) as { error?: string } | null;
+        setError(payload?.error || t.saveFailed);
+        return;
+      }
+      await load();
+    } catch {
+      setError(t.saveFailed);
+    }
   }
 
   async function addTransfer(event: React.FormEvent) {
@@ -96,6 +137,8 @@ export function ChannelCyclePanel({ t, lang, today }: { t: Dict; lang: Lang; tod
   }
 
   const reportedChannels = new Map((report?.channels ?? []).map((channel) => [channel.channelId, channel]));
+  const incomeSourceReport = incomeReceivingChannelId === null ? null : reportedChannels.get(incomeReceivingChannelId);
+  const sourceRetained = incomeSourceReport?.remaining ?? 0;
 
   return (
     <section className="space-y-5 border-y border-rule py-6 lg:col-span-12" aria-labelledby={`${ids}-title`}>
@@ -141,6 +184,39 @@ export function ChannelCyclePanel({ t, lang, today }: { t: Dict; lang: Lang; tod
           </tbody>
         </table>
       </div>
+
+      {recoverableIncome.length > 0 && (
+        <section className="space-y-3 rounded-lg border border-dashed border-rule p-3" aria-labelledby={`${ids}-recover-title`}>
+          <h2 id={`${ids}-recover-title`} className="font-display text-xl font-bold">{t.recoverIncomeSource}</h2>
+          <p className="text-sm text-ink-2">{t.recoverIncomeSourceHint}</p>
+          <div className="max-w-md space-y-2">
+            <Label htmlFor={`${ids}-recover-source`}>{t.incomeReceivingChannel}</Label>
+            <NativeSelect id={`${ids}-recover-source`} value={recoverableSourceId} onChange={(e) => setRecoverableSourceId(e.target.value)}>
+              {channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.kindName}</option>)}
+            </NativeSelect>
+          </div>
+          <ul className="space-y-2">
+            {recoverableIncome.map((income) => (
+              <li key={income.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-rule pt-2">
+                <span className="text-sm">
+                  {formatMoney(income.amount, lang)}
+                  {income.merchantNorm || income.note ? ` · ${income.merchantNorm || income.note}` : ""}
+                </span>
+                <Button type="button" variant="outline" className="h-11" onClick={() => void recoverIncome(income.id)}>{t.assignIncomeSource}</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <ChannelTree
+        t={t}
+        lang={lang}
+        channels={channels}
+        transfers={transfers}
+        incomeReceivingChannelId={incomeReceivingChannelId}
+        sourceRetained={sourceRetained}
+      />
 
       <form onSubmit={(event) => void addTransfer(event)} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-2">

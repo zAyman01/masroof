@@ -12,8 +12,10 @@ export type User = {
   language: Language;
   salary: Piasters;
   payDay: number;
+  incomeReceivingChannelId: number | null;
 };
-export type NewUser = Omit<User, "id">;
+export type NewUser = Omit<User, "id" | "incomeReceivingChannelId"> & { incomeReceivingChannelId?: number | null };
+export type UpdateUser = Partial<Omit<User, "id">>;
 
 export type NewTxn = {
   date: string;
@@ -171,7 +173,7 @@ export interface Db {
   /** Creates the user for this auth id, or returns the existing one. Never creates a second row. */
   createUserForAuth(authId: string, u: NewUser): Promise<number>;
   getUser(id: number): Promise<User | null>;
-  updateUser(id: number, u: NewUser): Promise<number>;
+  updateUser(id: number, u: UpdateUser): Promise<number>;
   close(): Promise<void>;
 
   txnExists(userId: number, id: number): Promise<boolean>;

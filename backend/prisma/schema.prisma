@@ -61,6 +61,8 @@ model User {
   payDay          Int               @map("pay_day")
   createdAt       Int               @default(0) @map("created_at")
   authId          String?           @unique @map("auth_id") @db.Uuid
+  incomeReceivingChannelId Int? @map("income_receiving_channel_id")
+  incomeReceivingChannel SpendingChannel? @relation("IncomeReceivingChannel", fields: [incomeReceivingChannelId], references: [id], onDelete: Restrict)
   channelLinks    ChannelLink[]
   fixedItems      FixedItem[]
   transactions    Transaction[]
@@ -107,6 +109,7 @@ model SpendingChannel {
   normalizedKindName String   @map("normalized_kind_name")
   archived           Boolean  @default(false)
   createdAt          Int      @default(0) @map("created_at")
+  incomeReceivingFor User[]   @relation("IncomeReceivingChannel")
   transactions       Transaction[]
   transfersFrom      ChannelTransfer[] @relation("ChannelTransferFrom")
   transfersTo        ChannelTransfer[] @relation("ChannelTransferTo")

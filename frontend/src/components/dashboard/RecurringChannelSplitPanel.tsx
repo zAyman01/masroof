@@ -2,15 +2,15 @@
 
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { IncomeSplitEditor, type IncomeSplitMode } from "@/components/IncomeSplitEditor";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
-import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
+import { type SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { apiFetch } from "@/lib/api";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import type { Dict } from "@/lib/i18n";
 
-type SplitMode = "percentage" | "flat_amount";
+type SplitMode = IncomeSplitMode;
 type DestinationDraft = { channelId: number; value: string };
 type SavedSplit = {
   sourceChannelId: number;
@@ -27,8 +27,6 @@ export function RecurringChannelSplitPanel({ t, channels, today, onChanged }: { 
   const [cycleAmounts, setCycleAmounts] = useState<Array<{ channelId: number; value: string }>>([]);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const destinationOptions = channels.filter((channel) => channel.id !== sourceChannelId);
 
   useEffect(() => {
     if (!sourceChannelId) return;
@@ -135,45 +133,20 @@ export function RecurringChannelSplitPanel({ t, channels, today, onChanged }: { 
   return (
     <details className="rounded-lg border border-rule p-3">
       <summary className="cursor-pointer text-sm font-semibold">{t.recurringSplit}</summary>
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`${ids}-source`}>{t.transferFrom}</Label>
-          <NativeSelect id={`${ids}-source`} value={sourceChannelId} onChange={(e) => { setSourceChannelId(Number(e.target.value)); setDestinations([]); }}>
-            {channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.kindName}</option>)}
-          </NativeSelect>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${ids}-mode`}>{t.recurringSplitMode}</Label>
-          <NativeSelect id={`${ids}-mode`} value={mode} onChange={(e) => setMode(e.target.value as SplitMode)}>
-            <option value="percentage">{t.percentageMode}</option>
-            <option value="flat_amount">{t.flatAmountMode}</option>
-          </NativeSelect>
-        </div>
-      </div>
-
-      <div className="mt-4 space-y-2">
-        {destinationOptions.map((channel) => {
-          const row = destinations.find((destination) => destination.channelId === channel.id);
-          return (
-            <div key={channel.id} className="grid grid-cols-[1fr_8rem] items-end gap-2">
-              <Label htmlFor={`${ids}-destination-${channel.id}`}>{channel.kindName}</Label>
-              <Input
-                id={`${ids}-destination-${channel.id}`}
-                className="num h-11"
-                inputMode="decimal"
-                placeholder={mode === "percentage" ? "25" : t.placeholderAmount}
-                value={row?.value ?? ""}
-                onChange={(e) => updateDestination(channel.id, e.target.value)}
-              />
-            </div>
-          );
-        })}
-      </div>
-      <p className="mt-2 text-xs text-ink-2">{mode === "percentage" ? t.percentageHint : t.flatAmountHint}</p>
-
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="button" variant="outline" className="h-11" onClick={() => void saveRecurring()}>{t.saveRecurring}</Button>
-        <Button type="button" variant="outline" className="h-11" disabled={!sourceChannelId} onClick={() => void loadProposal()}>{t.reviewThisCycle}</Button>
+      <div className="mt-4">
+        <IncomeSplitEditor
+          t={t}
+          channels={channels.map((channel) => ({ key: String(channel.id), kindName: channel.kindName }))}
+          sourceKey={String(sourceChannelId)}
+          mode={mode}
+          destinations={destinations.map((destination) => ({ key: String(destination.channelId), value: destination.value }))}
+          error={error}
+          onSourceChange={(key) => { setSourceChannelId(Number(key)); setDestinations([]); }}
+          onModeChange={setMode}
+          onDestinationChange={(key, value) => updateDestination(Number(key), value)}
+          onSave={() => void saveRecurring()}
+          onReview={() => void loadProposal()}
+        />
       </div>
 
       {cycleAmounts.length > 0 && (
@@ -197,7 +170,6 @@ export function RecurringChannelSplitPanel({ t, channels, today, onChanged }: { 
           </div>
         </div>
       )}
-      {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
     </details>
   );
 }
