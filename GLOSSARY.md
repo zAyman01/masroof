@@ -41,23 +41,27 @@ The amount recorded for a **Spending Channel** within one **Pay Cycle**, not a v
 _Avoid_: Bank balance, credit limit, opening balance
 
 **Income Receiving Channel**:
-An optional active **Spending Channel** receiving regular income, independently of an enabled **Income Split**; custom kinds include `Payroll Visa`.
+The active **Spending Channel** where regular income lands first (default `Payroll card`, renameable); required once any channel exists, and the root of the **Channel Tree** and **Income Split**.
 _Avoid_: Bank, provider, card number, default source
 
 **Income Split**:
-An enabled **Recurring Channel Split** for income in a **Pay Cycle**, with percentage shares or flat amounts; generated **Channel Transfers** still require Confirm.
-_Avoid_: Extra income, automatic bank transfer
+The allocation rule applied automatically to the current **Pay Cycle**, splitting the **Income Receiving Channel**'s income into destination **Spending Channels** by percentage shares or flat amounts (applied proportionally when it exceeds income). It creates no **Channel Transfers**; each cycle's result is frozen in a **Channel Allocation** snapshot.
+_Avoid_: Extra income, automatic bank transfer, recurring transfer
 
 **Channel Transfer**:
 A separate movement of positive amount between two **Spending Channels** in one **Pay Cycle**, excluded from income, expense, category, **Fixed Commitment**, and **Safe-to-Spend** totals.
 _Avoid_: Income, expense, Savings Goal contribution
+
+**Channel Allocation**:
+A per-**Pay Cycle** snapshot of an applied **Income Split** destination, storing the rule used and its requested + applied amounts. Past cycles read only their frozen rows; the current cycle is re-derived when its income or split changes.
+_Avoid_: Transfer, shadow balance, opening balance
 
 **Unassigned**:
 A recorded income or expense without a **Spending Channel**, or a report bucket for such records; currently unassigned income in current **Pay Cycle** can be recovered.
 _Avoid_: Unknown channel, default channel
 
 **Channel Tree**:
-A handwritten view of confirmed **Channel Transfers** from income to source + destination **Spending Channels**, with retained source amount; not a real bank transfer.
+The primary hand-drawn view on `/channels`: one trunk for the **Income Receiving Channel**, a branch per split destination with its applied amount, the retained remainder on the trunk tip, and manual **Channel Transfers** as offshoots. Derived from the split, not a bank network.
 _Avoid_: Bank network, automatic fund movement
 
 **Spending Channel Summary**:
@@ -65,8 +69,20 @@ One optional home-dashboard card for per-channel + **Unassigned** activity with 
 _Avoid_: Per-channel dashboard cards, bank balance
 
 **Recurring Channel Split**:
-An optional per-**Pay Cycle** template that prefills proposed **Channel Transfers** from a source **Spending Channel**, using percentage shares or flat amounts; Confirm records them.
-_Avoid_: Automatic income, recurring bank transfer
+The stored **Income Split** rule for a source **Income Receiving Channel** (percentage shares or flat amounts), edited from `/setup` or `/channels`; the same rule drives every current **Pay Cycle**'s **Channel Allocation**.
+_Avoid_: Recurring bank transfer, pre-filled transfer
+
+**Savings Channel**:
+The single shared **Spending Channel** a **User Profile**'s goals claim saved money from. A goal's `saved` amount is a claim against that channel's recorded money, not a second pot.
+_Avoid_: Per-goal account, wallet, piggy bank
+
+**Contribute**:
+The explicit action on a goal that claims money already sitting in its **Savings Channel** and transfers only the shortfall from the **Income Receiving Channel**, then raises the goal's `saved` in one atomic step.
+_Avoid_: Auto-transfer, double deduction
+
+**Opening Entry**:
+A labelled, non-income/non-expense balance converted into a **Savings Channel** the first time a legacy goal's existing `saved` is claimed after channels ship. Excluded from income, expense, and **Safe-to-Spend** totals.
+_Avoid_: Income, expense, transfer
 
 **Fixed Commitment**:
 A recurring obligation (such as rent, utilities, or an installment) reserved from **Pay Cycle** income before calculating daily spending room.

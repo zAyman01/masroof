@@ -63,6 +63,10 @@ model User {
   authId          String?           @unique @map("auth_id") @db.Uuid
   incomeReceivingChannelId Int? @map("income_receiving_channel_id")
   incomeReceivingChannel SpendingChannel? @relation("IncomeReceivingChannel", fields: [incomeReceivingChannelId], references: [id], onDelete: Restrict)
+  lastSpendingChannelId Int? @map("last_spending_channel_id")
+  lastSpendingChannel SpendingChannel? @relation("LastSpendingChannel", fields: [lastSpendingChannelId], references: [id], onDelete: SetNull)
+  /// Set once the pre-contribution goal balances have been converted to Savings channel opening entries.
+  legacyGoalsConvertedAt Int? @map("legacy_goals_converted_at")
   channelLinks    ChannelLink[]
   fixedItems      FixedItem[]
   transactions    Transaction[]
@@ -75,6 +79,8 @@ model User {
   spendingChannels SpendingChannel[]
   channelTransfers ChannelTransfer[]
   recurringChannelSplits RecurringChannelSplit[]
+  channelAllocations ChannelAllocation[]
+  channelOpenings ChannelOpeningEntry[]
   conversation    Conversation?
   telegramLinkTokens TelegramLinkToken[]
   pendingDrafts   PendingDraft[]
@@ -110,11 +116,16 @@ model SpendingChannel {
   archived           Boolean  @default(false)
   createdAt          Int      @default(0) @map("created_at")
   incomeReceivingFor User[]   @relation("IncomeReceivingChannel")
+  lastUsedFor        User[]   @relation("LastSpendingChannel")
   transactions       Transaction[]
   transfersFrom      ChannelTransfer[] @relation("ChannelTransferFrom")
   transfersTo        ChannelTransfer[] @relation("ChannelTransferTo")
   recurringSplitsSource RecurringChannelSplit[] @relation("RecurringSplitSource")
   recurringSplitDestinations RecurringChannelSplitDestination[]
+  allocationsFrom    ChannelAllocation[] @relation("ChannelAllocationSource")
+  allocationsTo      ChannelAllocation[] @relation("ChannelAllocationDestination")
+  openingEntries     ChannelOpeningEntry[]
+  goals              Goal[]
 
   @@unique([userId, normalizedKindName], name: "spending_channels_user_kind_uq")
   @@index([userId], name: "spending_channels_user_idx")
@@ -172,6 +183,44 @@ model RecurringChannelSplitDestination {
 
   @@unique([splitId, channelId], name: "recurring_split_destinations_split_channel_uq")
   @@map("recurring_channel_split_destinations")
+}
+
+/// One frozen application of the Income Split for a Pay Cycle: what the rule asked for and what was applied.
+model ChannelAllocation {
+  id              Int      @id @default(autoincrement())
+  userId          Int      @map("user_id")
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payCycleStart   String   @map("pay_cycle_start")
+  sourceChannelId Int      @map("source_channel_id")
+  sourceChannel   SpendingChannel @relation("ChannelAllocationSource", fields: [sourceChannelId], references: [id], onDelete: Restrict)
+  channelId       Int      @map("channel_id")
+  channel         SpendingChannel @relation("ChannelAllocationDestination", fields: [channelId], references: [id], onDelete: Restrict)
+  mode            RecurringSplitMode
+  requestedAmount Int      @map("requested_amount")
+  appliedAmount   Int      @map("applied_amount")
+  createdAt       Int      @default(0) @map("created_at")
+
+  @@unique([userId, payCycleStart, channelId], name: "channel_allocations_user_cycle_channel_uq")
+  @@index([userId, payCycleStart], name: "channel_allocations_user_cycle_idx")
+  @@index([channelId], name: "channel_allocations_channel_idx")
+  @@map("channel_allocations")
+}
+
+/// A labelled one-time balance moved into a Spending Channel (legacy goal savings). Never income.
+model ChannelOpeningEntry {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channelId Int      @map("channel_id")
+  channel   SpendingChannel @relation(fields: [channelId], references: [id], onDelete: Restrict)
+  date      String
+  amount    Int
+  label     String
+  createdAt Int      @default(0) @map("created_at")
+
+  @@index([userId], name: "channel_opening_entries_user_idx")
+  @@index([channelId], name: "channel_opening_entries_channel_idx")
+  @@map("channel_opening_entries")
 }
 
 model Category {
@@ -279,8 +328,13 @@ model Goal {
   saved               Int      @default(0)
   deadline            String?
   monthlyContribution Int      @default(0) @map("monthly_contribution")
+  savingsChannelId    Int?     @map("savings_channel_id")
+  savingsChannel      SpendingChannel? @relation(fields: [savingsChannelId], references: [id], onDelete: SetNull)
+  /// Set once this goal's saved amount has been recorded as a Savings channel opening entry.
+  savingsConvertedAt  Int?     @map("savings_converted_at")
 
   @@index([userId], name: "goals_user_idx")
+  @@index([savingsChannelId], name: "goals_savings_channel_idx")
   @@map("goals")
 }
 

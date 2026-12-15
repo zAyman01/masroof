@@ -1,40 +1,62 @@
 export type ChannelSplitMode = "percentage" | "flat_amount";
 export type ChannelSplitDestination = { channelId: number; shareBasisPoints?: number; flatAmount?: number };
-export type ChannelSplitProposal = {
-  transfers: { channelId: number; amount: number }[];
+
+/** One destination's share of a cycle's income: what the rule asked for, and what was actually applied. */
+export type ChannelAllocationShare = { channelId: number; requested: number; applied: number };
+
+export type ChannelAllocation = {
+  allocations: ChannelAllocationShare[];
+  allocated: number;
   sourceRetained: number;
+  /** Flat amounts the cycle could not fund; zero for percentage splits. */
   shortfall: number;
 };
 
 const TOTAL_BASIS_POINTS = 10_000;
 
-export function buildChannelSplitProposal(input: {
+/**
+ * The applied allocation for a cycle. Unlike a proposal, flat amounts larger than the
+ * income are applied proportionally instead of being left unfunded, so every configured
+ * destination still receives money and the source never goes negative.
+ */
+export function buildChannelAllocation(input: {
   mode: ChannelSplitMode;
   income: number;
   destinations: ChannelSplitDestination[];
-}): ChannelSplitProposal {
+}): ChannelAllocation {
   assertPositiveOrZeroInteger(input.income);
-  if (input.mode === "percentage") return percentageSplit(input.income, input.destinations);
-  return flatSplit(input.income, input.destinations);
+  const shares = input.mode === "percentage" ? percentageShares(input.income, input.destinations) : flatShares(input.income, input.destinations);
+  const applied = shares.map((share) => share.applied);
+  const allocated = sum(applied);
+  const requested = sum(shares.map((share) => share.requested));
+  return {
+    allocations: shares,
+    allocated,
+    sourceRetained: input.income - allocated,
+    shortfall: Math.max(0, requested - allocated),
+  };
 }
 
-function percentageSplit(income: number, destinations: ChannelSplitDestination[]): ChannelSplitProposal {
+function percentageShares(income: number, destinations: ChannelSplitDestination[]): ChannelAllocationShare[] {
   const shares = destinations.map((destination) => positiveShare(destination.shareBasisPoints));
   if (sum(shares) > TOTAL_BASIS_POINTS) throw new Error("percentage shares exceed 100%");
-  const transfers = destinations
-    .map((destination, index) => ({ channelId: destination.channelId, amount: Math.floor((income * shares[index]!) / TOTAL_BASIS_POINTS) }))
-    .filter((transfer) => transfer.amount > 0);
-  return output(income, transfers);
+  return destinations.map((destination, index) => {
+    const amount = Math.floor((income * shares[index]!) / TOTAL_BASIS_POINTS);
+    return { channelId: destination.channelId, requested: amount, applied: amount };
+  });
 }
 
-function flatSplit(income: number, destinations: ChannelSplitDestination[]): ChannelSplitProposal {
-  const transfers = destinations.map((destination) => ({ channelId: destination.channelId, amount: positiveInteger(destination.flatAmount) }));
-  return output(income, transfers);
-}
-
-function output(income: number, transfers: ChannelSplitProposal["transfers"]): ChannelSplitProposal {
-  const allocated = sum(transfers.map((transfer) => transfer.amount));
-  return { transfers, sourceRetained: Math.max(0, income - allocated), shortfall: Math.max(0, allocated - income) };
+function flatShares(income: number, destinations: ChannelSplitDestination[]): ChannelAllocationShare[] {
+  const requested = destinations.map((destination) => positiveInteger(destination.flatAmount));
+  const total = sum(requested);
+  if (total <= income) {
+    return destinations.map((destination, index) => ({ channelId: destination.channelId, requested: requested[index]!, applied: requested[index]! }));
+  }
+  // Proportional fallback, floored per destination; the flooring remainder stays in the source.
+  return destinations.map((destination, index) => {
+    const applied = Math.floor((income * requested[index]!) / total);
+    return { channelId: destination.channelId, requested: requested[index]!, applied };
+  });
 }
 
 function positiveShare(share: number | undefined): number {

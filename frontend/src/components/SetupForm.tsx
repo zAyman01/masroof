@@ -16,7 +16,9 @@ import { egpTextToPiasters } from "@/lib/drafts";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { foldText, normalizeDigits } from "@masroof/domain/text";
 
-const CHANNEL_KIND_PRESETS = ["Cash", "Spending", "Savings"] as const;
+const CHANNEL_KIND_PRESETS = ["Payroll card", "Cash", "Spending", "Savings"] as const;
+/** Every user has a source: the card/cash their salary lands on. New setups start here. */
+const DEFAULT_SOURCE_KIND = "Payroll card";
 
 function setLangCookie(l: Lang) {
   document.cookie = `masroof-lang=${l}; path=/; max-age=31536000; samesite=lax`;
@@ -61,7 +63,10 @@ export function SetupForm({
   const [language, setLanguage] = useState<Lang>(initial?.language ?? lang);
   const [salary, setSalary] = useState(initial?.salary ?? "");
   const [payDay, setPayDay] = useState(initial?.payDay ?? "");
-  const [channelKinds, setChannelKinds] = useState<string[]>(() => initial?.spendingChannels?.map((channel) => channel.kindName) ?? []);
+  const [channelKinds, setChannelKinds] = useState<string[]>(() => {
+    const saved = initial?.spendingChannels?.map((channel) => channel.kindName) ?? [];
+    return saved.length > 0 ? saved : [DEFAULT_SOURCE_KIND];
+  });
   const [customKind, setCustomKind] = useState("");
   const [otherOpen, setOtherOpen] = useState(false);
   const [incomeSplitEnabled, setIncomeSplitEnabled] = useState(Boolean(initial?.incomeSplit));
@@ -112,6 +117,8 @@ export function SetupForm({
   function toggleChannelKind(kindName: string) {
     const normalized = foldText(kindName);
     const removing = channelKinds.some((kind) => foldText(kind) === normalized);
+    // One channel is the minimum: it is where the salary lands.
+    if (removing && channelKinds.length <= 1) return;
     setChannelKinds((kinds) => (kinds.some((kind) => foldText(kind) === normalized) ? kinds.filter((kind) => foldText(kind) !== normalized) : [...kinds, kindName]));
     if (removing) setIncomeSplitDestinations((rows) => rows.filter((row) => row.key !== normalized));
   }
@@ -193,7 +200,7 @@ export function SetupForm({
         }),
       });
       if (!res.ok) throw new Error(String(res.status));
-      const incomeReceivingChannelKindName = kindNameForKey(effectiveIncomeSourceKey) || null;
+      const incomeReceivingChannelKindName = kindNameForKey(effectiveIncomeSourceKey) || DEFAULT_SOURCE_KIND;
       const channelsRes = await apiFetch("/api/spending-channels/setup", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -369,45 +376,49 @@ export function SetupForm({
           </ul>
         )}
 
-        {channelKinds.length > 0 && (
-          <div className="space-y-4 border-t border-dashed border-rule pt-4">
-            {!incomeSplitEnabled && (
-              <div className="max-w-md space-y-2">
-                <Label htmlFor={fieldId("income-receiving-channel")}>{t.incomeReceivingChannel}</Label>
-                <NativeSelect id={fieldId("income-receiving-channel")} value={effectiveIncomeSourceKey} onChange={(e) => setIncomeSourceKey(e.target.value)}>
-                  {incomeSourceOptions.map((channel) => <option key={channel.key} value={channel.key}>{channel.kindName}</option>)}
-                </NativeSelect>
-              </div>
-            )}
-
-            {channelKinds.length >= 2 && (
-              <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
-                <input type="checkbox" checked={incomeSplitEnabled} onChange={(e) => setIncomeSplitEnabled(e.target.checked)} />
-                {t.incomeSplit}
-              </label>
-            )}
-            {channelKinds.length >= 2 && <p className="text-xs text-ink-2">{t.incomeSplitHint}</p>}
-
-            {incomeSplitEnabled && channelKinds.length >= 2 && (
-              <IncomeSplitEditor
-                t={t}
-                channels={incomeSourceOptions}
-                sourceKey={effectiveIncomeSourceKey}
-                mode={incomeSplitMode}
-                destinations={incomeSplitDestinations}
-                onSourceChange={(key) => { setIncomeSourceKey(key); setIncomeSplitDestinations([]); }}
-                onModeChange={setIncomeSplitMode}
-                onDestinationChange={(key, value) =>
-                  setIncomeSplitDestinations((rows) => {
-                    const existing = rows.find((row) => row.key === key);
-                    return existing ? rows.map((row) => (row.key === key ? { ...row, value } : row)) : [...rows, { key, value }];
-                  })
-                }
-                showActions={false}
-              />
-            )}
+        <div className="space-y-4 border-t border-dashed border-rule pt-4">
+          <div className="max-w-md space-y-2">
+            <Label htmlFor={fieldId("income-receiving-channel")}>{t.incomeReceivingChannel}</Label>
+            <NativeSelect
+              id={fieldId("income-receiving-channel")}
+              value={effectiveIncomeSourceKey}
+              onChange={(e) => {
+                setIncomeSourceKey(e.target.value);
+                setIncomeSplitDestinations([]);
+              }}
+            >
+              {incomeSourceOptions.map((channel) => <option key={channel.key} value={channel.key}>{channel.kindName}</option>)}
+            </NativeSelect>
+            <p className="text-xs text-ink-2">{t.incomeReceivingChannelHint}</p>
           </div>
-        )}
+
+          {channelKinds.length >= 2 && (
+            <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+              <input type="checkbox" checked={incomeSplitEnabled} onChange={(e) => setIncomeSplitEnabled(e.target.checked)} />
+              {t.incomeSplit}
+            </label>
+          )}
+          {channelKinds.length >= 2 && <p className="text-xs text-ink-2">{t.incomeSplitHint}</p>}
+
+          {incomeSplitEnabled && channelKinds.length >= 2 && (
+            <IncomeSplitEditor
+              t={t}
+              channels={incomeSourceOptions}
+              sourceKey={effectiveIncomeSourceKey}
+              mode={incomeSplitMode}
+              destinations={incomeSplitDestinations}
+              onSourceChange={(key) => { setIncomeSourceKey(key); setIncomeSplitDestinations([]); }}
+              onModeChange={setIncomeSplitMode}
+              onDestinationChange={(key, value) =>
+                setIncomeSplitDestinations((rows) => {
+                  const existing = rows.find((row) => row.key === key);
+                  return existing ? rows.map((row) => (row.key === key ? { ...row, value } : row)) : [...rows, { key, value }];
+                })
+              }
+              showActions={false}
+            />
+          )}
+        </div>
       </section>
 
       <section className="space-y-4" aria-labelledby={fieldId("fixed")}>
