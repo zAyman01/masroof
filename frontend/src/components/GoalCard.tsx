@@ -1,10 +1,12 @@
 import { CalendarIcon } from "lucide-react";
 import { formatMoney } from "@masroof/domain/money";
+import { ContributeForm } from "@/components/goals/ContributeForm";
 import { catName } from "@/lib/category-options";
 import { monthsToTarget, progressPct } from "@/lib/goals";
 import { fill } from "@/lib/insights";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import type { ChannelOverviewGoal } from "@/lib/channels";
 import type { GoalView } from "@/services/goals";
 
 /** D/M/YYYY in the language's digits. */
@@ -17,12 +19,29 @@ function longDate(date: string, lang: Lang): string {
  * One goal: saved vs target, then the SPEC §8 plan (required per month, feasibility against the mean
  * surplus, and the options when it does not fit). Feasibility `unknown` says there is not enough
  * history yet. A goal without a date shows how long its monthly amount takes instead.
+ *
+ * `need` is the same goal as the channels aggregate sees it: what is still needed each month and
+ * the Savings channel its saved amount is claimed from.
  */
-export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lang }) {
+export function GoalCard({
+  goal,
+  need,
+  unattributed,
+  t,
+  lang,
+}: {
+  goal: GoalView;
+  need?: ChannelOverviewGoal;
+  unattributed: number;
+  t: Dict;
+  lang: Lang;
+}) {
   const money = (p: number) => formatMoney(p, lang);
   const pct = progressPct(goal.saved, goal.target);
   const plan = goal.plan;
   const reached = goal.saved >= goal.target;
+  const remaining = need?.remaining ?? Math.max(0, goal.target - goal.saved);
+  const neededPerMonth = need?.neededPerMonth ?? plan?.required ?? goal.monthlyContribution;
 
   let verdict: { tone: "ok" | "no" | "unknown"; text: string } | null = null;
   if (plan && !reached) {
@@ -59,14 +78,27 @@ export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lan
         <span>{fill(t.goalSavedOf, { saved: "", target: money(goal.target) }).trim()}</span>
       </p>
 
+      <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+        <div className="grid gap-0.5">
+          <span className="text-sm text-ink-2">{t.goalRemainingLabel}</span>
+          <span className="num font-display text-2xl font-bold">{money(remaining)}</span>
+        </div>
+        <div className="grid gap-0.5">
+          <span className="text-sm text-ink-2">{t.goalNeedPerMonth}</span>
+          <span className="num font-hand text-2xl text-green">{money(neededPerMonth)}</span>
+        </div>
+      </div>
+
+      {need?.savingsChannelName && (
+        <p className="font-hand text-lg text-ink-2">
+          {t.goalFundingChannel}: <bdi>{need.savingsChannelName}</bdi>
+          {need.savingsChannelArchived && <span className="ms-2 font-sans text-sm font-medium text-destructive">{t.goalArchivedChannel}</span>}
+        </p>
+      )}
+
       {plan && !reached && (
-        <div className="grid gap-4 sm:grid-cols-[auto_1fr] sm:items-start sm:gap-8">
-          <div className="grid gap-0.5">
-            <span className="text-sm text-ink-2">{t.goalRequired}</span>
-            <span className="num font-display text-3xl font-bold">{money(plan.required)}</span>
-          </div>
-          <div className="space-y-3">
-            {verdict && verdict.text && (
+        <div className="space-y-3">
+          {verdict && verdict.text && (
               <p
                 className={cn(
                   "font-hand text-xl leading-snug",
@@ -91,7 +123,6 @@ export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lan
                 </ul>
               </div>
             )}
-          </div>
         </div>
       )}
 
@@ -101,6 +132,19 @@ export function GoalCard({ goal, t, lang }: { goal: GoalView; t: Dict; lang: Lan
             ? fill(t.goalNoDeadlineEta, { amount: money(goal.monthlyContribution), n: localDigits(eta, lang) })
             : t.goalNoDeadlineNoEta}
         </p>
+      )}
+
+      {need && need.savingsChannelId !== null && (
+        <ContributeForm
+          t={t}
+          lang={lang}
+          goalId={goal.id}
+          goalName={goal.name}
+          remaining={remaining}
+          savingsChannelName={need.savingsChannelName}
+          archived={need.savingsChannelArchived}
+          unattributed={unattributed}
+        />
       )}
     </article>
   );

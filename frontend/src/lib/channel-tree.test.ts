@@ -1,74 +1,128 @@
-import { formatMoney } from "@masroof/domain/money";
 import { renderToString } from "react-dom/server";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { ChannelTree } from "@/components/dashboard/ChannelTree";
+import { buildChannelTree, treeGeometry, type ChannelOverview } from "@/lib/channels";
 import type { Dict } from "@/lib/i18n";
 
 const t = {
   channelTree: "Channel Tree",
+  channelTreeHint: "One source feeds every channel.",
+  channelTreeLabel: "Channel tree",
   channelIncome: "Income",
   sourceRetained: "Source retained",
-  noConfirmedSplits: "No confirmed distribution",
-  actualTransfersOnly: "Actual transfers only",
-  recurringSplit: "Recurring Channel Split",
-  confirm: "Confirm",
-  notBankTransfer: "No real bank transfer",
+  noIncomeSourceYet: "Set your Income Receiving Channel",
+  otherTransfers: "Other transfers",
+  transferOffshoot: "transfer",
+  requestedAmount: "requested",
+  treeNotes: "Solid line = the source.",
 } as unknown as Dict;
 
-const channels = [
-  { id: 1, kindName: "Payroll Visa" },
-  { id: 2, kindName: "Cash" },
-  { id: 3, kindName: "Savings" },
-];
+const overview: ChannelOverview = {
+  today: "2026-12-14",
+  payCycle: { start: "2026-12-01", end: "2026-12-31", lengthDays: 31 },
+  isCurrent: true,
+  incomeReceivingChannelId: 1,
+  channels: [
+    { channelId: 1, kindName: "Payroll Visa", archived: false, incomeReceived: 500, openingBalance: 0, transfersIn: 0, transfersOut: 0, expenses: 0, remaining: 500, requested: 0, applied: 0, mode: null, goalClaims: 0 },
+    { channelId: 2, kindName: "Cash", archived: false, incomeReceived: 0, openingBalance: 0, transfersIn: 300, transfersOut: 0, expenses: 0, remaining: 300, requested: 300, applied: 300, mode: "percentage", goalClaims: 0 },
+    { channelId: 3, kindName: "Savings", archived: false, incomeReceived: 0, openingBalance: 0, transfersIn: 200, transfersOut: 0, expenses: 0, remaining: 200, requested: 250, applied: 200, mode: "percentage", goalClaims: 0 },
+  ],
+  unassigned: { income: 0, expenses: 0, remaining: 0 },
+  totals: { income: 1000, expenses: 0, remaining: 1000 },
+  allocation: { allocated: 500, requested: 550, sourceRetained: 500 },
+  transfers: [
+    { id: 1, date: "2026-12-02", amount: 300, fromChannelId: 1, toChannelId: 2, note: "" },
+    { id: 2, date: "2026-12-03", amount: 50, fromChannelId: 3, toChannelId: 1, note: "" },
+  ],
+  openingEntries: [],
+  unassignedRecords: [],
+  incomeSplit: null,
+  goals: [],
+  goalNeed: { totalMonthly: 0, monthlyAvailable: 0, warning: false },
+  savings: { channelIds: [], actual: 0, claimed: 0, unattributed: 0, spentThisCycle: 0 },
+  cycles: [{ start: "2026-12-01", end: "2026-12-31" }],
+};
+
+describe("buildChannelTree", () => {
+  it("roots one source, orders branches by applied amount, and keeps the remainder on the tip", () => {
+    const tree = buildChannelTree(overview)!;
+
+    expect(tree.source).toMatchObject({ channelId: 1, kindName: "Payroll Visa", income: 500 });
+    expect(tree.branches.map((branch) => [branch.kindName, branch.amount])).toEqual([
+      ["Cash", 300],
+      ["Savings", 200],
+      ["", 500],
+    ]);
+    expect(tree.branches.at(-1)).toMatchObject({ channelId: null, amount: 500 });
+  });
+
+  it("shows the requested amount only when the cycle could not fund it", () => {
+    const tree = buildChannelTree(overview)!;
+    const byName = new Map(tree.branches.map((branch) => [branch.kindName, branch]));
+    expect(byName.get("Cash")?.requested).toBeNull();
+    expect(byName.get("Savings")?.requested).toBe(250);
+  });
+
+  it("nests manual transfers under their from-channel and labels the rest", () => {
+    const tree = buildChannelTree(overview)!;
+    expect(tree.source.transfers).toMatchObject([{ id: 1, amount: 300 }]);
+    expect(tree.branches.find((branch) => branch.kindName === "Savings")?.transfers).toMatchObject([{ id: 2, amount: 50 }]);
+    expect(tree.otherTransfers).toEqual([]);
+  });
+
+  it("groups transfers whose from-channel is not in the split", () => {
+    const tree = buildChannelTree({
+      ...overview,
+      channels: overview.channels.map((channel) =>
+        channel.channelId === 3 ? { ...channel, applied: 0, requested: 0, archived: true } : channel,
+      ),
+    })!;
+    expect(tree.branches.some((branch) => branch.channelId === 3)).toBe(false);
+    expect(tree.otherTransfers).toMatchObject([{ id: 2, fromKindName: "Savings" }]);
+  });
+
+  it("has no tree without an Income Receiving Channel", () => {
+    expect(buildChannelTree({ ...overview, incomeReceivingChannelId: null })).toBeNull();
+  });
+});
+
+describe("treeGeometry", () => {
+  it("grows branches to the right in LTR and mirrors them in RTL", () => {
+    const ltr = treeGeometry(2, "ltr");
+    const rtl = treeGeometry(2, "rtl");
+    expect(ltr.sign).toBe(1);
+    expect(rtl.sign).toBe(-1);
+    expect(ltr.trunkX).toBeLessThan(ltr.rows[0]!.tipX);
+    expect(rtl.trunkX).toBeGreaterThan(rtl.rows[0]!.tipX);
+    expect(rtl.rows[0]!.labelX).toBeLessThan(rtl.rows[0]!.tipX);
+  });
+
+  it("keeps every branch inside the drawing area", () => {
+    const geometry = treeGeometry(6, "rtl");
+    for (const row of geometry.rows) {
+      expect(row.tipX).toBeGreaterThan(0);
+      expect(row.tipX).toBeLessThan(geometry.width);
+      expect(row.y).toBeLessThan(geometry.height);
+    }
+  });
+});
 
 describe("ChannelTree", () => {
-  it("renders one confirmed income source, destination branches, and source retained", () => {
-    const html = renderToString(
-      createElement(ChannelTree, {
-        t,
-        lang: "en",
-        channels,
-        incomeReceivingChannelId: 1,
-        sourceRetained: 500,
-        transfers: [
-          { id: 1, amount: 300, fromChannelId: 1, toChannelId: 2 },
-          { id: 2, amount: 200, fromChannelId: 1, toChannelId: 3 },
-        ],
-      }),
-    );
-
+  it("renders the source, branches, retained tip, and the requested-amount note", () => {
+    const html = renderToString(createElement(ChannelTree, { t, lang: "en", overview }));
     expect(html).toContain("Payroll Visa");
     expect(html).toContain("Cash");
     expect(html).toContain("Savings");
     expect(html).toContain("Source retained");
-    expect(html).toContain(formatMoney(500, "en"));
-    expect(html).toContain("No real bank transfer");
+    expect(html).toContain("requested");
+    expect(html).toContain("Solid line = the source.");
+    expect(html).toContain("<svg");
   });
 
-  it("renders transfers from non-source channels alongside income-source branches", () => {
-    const html = renderToString(
-      createElement(ChannelTree, {
-        t,
-        lang: "en",
-        channels,
-        incomeReceivingChannelId: 1,
-        sourceRetained: 0,
-        transfers: [
-          { id: 1, amount: 300, fromChannelId: 1, toChannelId: 2 },
-          { id: 2, amount: 100, fromChannelId: 3, toChannelId: 1 },
-        ],
-      }),
-    );
-
-    expect(html).toContain("Savings");
-    expect(html).toContain(formatMoney(100, "en"));
-    expect(html).toContain(formatMoney(300, "en"));
-  });
-
-  it("renders an empty confirmed-distribution state without inventing branches", () => {
-    const html = renderToString(createElement(ChannelTree, { t, lang: "en", channels, incomeReceivingChannelId: null, sourceRetained: 0, transfers: [] }));
-    expect(html).toContain("No confirmed distribution");
-    expect(html).not.toContain("Cash");
+  it("asks for an income source instead of inventing a root", () => {
+    const html = renderToString(createElement(ChannelTree, { t, lang: "en", overview: { ...overview, incomeReceivingChannelId: null } }));
+    expect(html).toContain("Set your Income Receiving Channel");
+    expect(html).not.toContain("<svg");
   });
 });

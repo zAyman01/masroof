@@ -26,6 +26,7 @@ export function ManualEntrySheet({
   lang,
   categories,
   spendingChannels = [],
+  defaultChannelId = null,
   today,
   open,
   onClose,
@@ -35,6 +36,8 @@ export function ManualEntrySheet({
   lang: Lang;
   categories: CategoryOption[];
   spendingChannels?: SpendingChannelOption[];
+  /** The channel the user used last; new drafts start there instead of unassigned. */
+  defaultChannelId?: number | null;
   today: string;
   open: boolean;
   onClose: () => void;
@@ -44,7 +47,7 @@ export function ManualEntrySheet({
   const ref = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const firstOf = (kind: FormFields["type"]) => categories.find((c) => c.kind === kind)?.key ?? "";
-  const blank = (): FormFields => ({ amount: "", type: "expense", categoryKey: firstOf("expense"), spendingChannelId: null, date: today, note: "" });
+  const blank = (): FormFields => ({ amount: "", type: "expense", categoryKey: firstOf("expense"), spendingChannelId: defaultChannelId, date: today, note: "" });
   const [form, setForm] = useState<FormFields>(blank);
   const [error, setError] = useState<string | null>(null);
   const [receipts, setReceipts] = useState<PendingReceipt[]>([]);

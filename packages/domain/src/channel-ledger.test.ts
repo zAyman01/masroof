@@ -19,9 +19,9 @@ describe("projectChannelCycle", () => {
     );
 
     expect(projection.channels).toEqual([
-      { channelId: 1, incomeReceived: 0, transfersIn: 1000, transfersOut: 0, expenses: 200, remaining: 800 },
-      { channelId: 2, incomeReceived: 3000, transfersIn: 0, transfersOut: 1500, expenses: 400, remaining: 1100 },
-      { channelId: 3, incomeReceived: 0, transfersIn: 500, transfersOut: 0, expenses: 0, remaining: 500 },
+      { channelId: 1, incomeReceived: 0, openingBalance: 0, transfersIn: 1000, transfersOut: 0, expenses: 200, remaining: 800 },
+      { channelId: 2, incomeReceived: 3000, openingBalance: 0, transfersIn: 0, transfersOut: 1500, expenses: 400, remaining: 1100 },
+      { channelId: 3, incomeReceived: 0, openingBalance: 0, transfersIn: 500, transfersOut: 0, expenses: 0, remaining: 500 },
     ]);
     expect(projection.unassigned).toEqual({ income: 50, expenses: 25, remaining: 25 });
     expect(projection.totalIncome).toBe(3050);
@@ -36,6 +36,48 @@ describe("projectChannelCycle", () => {
       totalRemaining: 100,
       unassigned: { income: 100, expenses: 0, remaining: 100 },
     });
+  });
+
+  it("moves allocated income without changing total income", () => {
+    const projection = projectChannelCycle(
+      [1, 2, 3],
+      [{ id: 1, amount: 18000, type: "income", spendingChannelId: 1 }],
+      [],
+      [
+        { fromChannelId: 1, channelId: 2, amount: 5000 },
+        { fromChannelId: 1, channelId: 3, amount: 4000 },
+      ],
+    );
+
+    expect(projection.channels.map((channel) => channel.incomeReceived)).toEqual([9000, 5000, 4000]);
+    expect(projection.totalIncome).toBe(18000);
+    expect(projection.channels.map((channel) => channel.remaining)).toEqual([9000, 5000, 4000]);
+  });
+
+  it("adds a converted opening balance to the channel without counting it as income", () => {
+    const projection = projectChannelCycle(
+      [1, 2],
+      [{ id: 1, amount: 1000, type: "income", spendingChannelId: 1 }],
+      [],
+      [],
+      [{ channelId: 2, amount: 2000 }],
+    );
+
+    expect(projection.channels[1]).toMatchObject({ openingBalance: 2000, incomeReceived: 0, remaining: 2000 });
+    expect(projection.totalIncome).toBe(1000);
+    expect(projection.totalRemaining).toBe(1000);
+  });
+
+  it("never moves more income than the source actually holds", () => {
+    const projection = projectChannelCycle(
+      [1, 2],
+      [{ id: 1, amount: 1000, type: "income", spendingChannelId: 1 }],
+      [],
+      [{ fromChannelId: 1, channelId: 2, amount: 5000 }],
+    );
+
+    expect(projection.channels.map((channel) => channel.remaining)).toEqual([0, 1000]);
+    expect(projection.totalIncome).toBe(1000);
   });
 });
 
@@ -57,6 +99,12 @@ describe("findNegativeChannelBalances", () => {
     ] as const;
 
     expect(findNegativeChannelBalances([1], [...transactions], [])).toEqual([]);
+  });
+
+  it("accepts spending covered by a converted opening balance", () => {
+    expect(
+      findNegativeChannelBalances([1], [{ id: 3, amount: 900, type: "expense", spendingChannelId: 1 }], [], [], [{ channelId: 1, amount: 1000 }]),
+    ).toEqual([]);
   });
 });
 

@@ -1,10 +1,9 @@
-import { projectChannelCycle } from "@masroof/domain/channel-ledger";
-import { cycleFor } from "@masroof/domain/cycle";
 import { z } from "zod";
 import type { Db } from "@/db/client";
-import { getUser, listTxns } from "@/db/repo";
+import { getUser } from "@/db/repo";
 import { isRealDate, todayCairo } from "@/lib/today";
 import {
+  channelOverview,
   findRecoverableIncome,
   isChannelLedgerConflict,
   isChannelTransferValidationError,
@@ -24,7 +23,7 @@ const splitDestination = z.strictObject({
 });
 const setupBody = z.strictObject({
   kindNames: z.array(kindName).max(50),
-  incomeReceivingChannelKindName: kindName.nullable(),
+  incomeReceivingChannelKindName: kindName,
   incomeSplit: z
     .strictObject({ mode: z.enum(["percentage", "flat_amount"]), destinations: z.array(splitDestination).min(1).max(50) })
     .nullable(),
@@ -37,7 +36,11 @@ function error(status: number, message: string): Response {
 export async function handleListSpendingChannels(userId: number | null, db: Db, includeArchived = false): Promise<Response> {
   if (userId === null) return error(409, "no profile");
   const profile = await getUser(db, userId);
-  return Response.json({ spendingChannels: await listSpendingChannels(db, userId, includeArchived), incomeReceivingChannelId: profile.incomeReceivingChannelId });
+  return Response.json({
+    spendingChannels: await listSpendingChannels(db, userId, includeArchived),
+    incomeReceivingChannelId: profile.incomeReceivingChannelId,
+    lastUsedChannelId: profile.lastSpendingChannelId,
+  });
 }
 
 export async function handleListRecoverableIncome(userId: number | null, db: Db, date = todayCairo()): Promise<Response> {
@@ -90,31 +93,27 @@ export async function handleSaveChannelSetup(req: Request, userId: number | null
 export async function handleChannelCycle(userId: number | null, db: Db, date = todayCairo()): Promise<Response> {
   if (userId === null) return error(409, "no profile");
   if (!isRealDate(date)) return error(400, "invalid date");
-  const user = await getUser(db, userId);
-  const payCycle = cycleFor(date, user.payDay);
-  const [transactions, transfers, channels] = await Promise.all([
-    listTxns(db, userId, payCycle.start, payCycle.end),
-    db.listChannelTransfers(userId, payCycle.start, payCycle.end),
-    db.listSpendingChannels(userId, true),
-  ]);
-  const kindByChannel = new Map(channels.map((channel) => [channel.id, channel.kindName]));
-  const projection = projectChannelCycle(
-    channels.map((channel) => channel.id),
-    transactions,
-    transfers.map((transfer) => ({
-      id: transfer.id,
-      amount: transfer.amount,
-      fromChannelId: transfer.fromChannelId,
-      toChannelId: transfer.toChannelId,
-    })),
-  );
-
+  const overview = await channelOverview(db, userId, date);
   return Response.json({
-    payCycle,
-    channels: projection.channels.map((channel) => ({ ...channel, kindName: kindByChannel.get(channel.channelId) ?? "" })),
-    unassigned: projection.unassigned,
-    totals: { income: projection.totalIncome, expenses: projection.totalExpenses, remaining: projection.totalRemaining },
+    payCycle: overview.payCycle,
+    channels: overview.channels,
+    unassigned: overview.unassigned,
+    totals: overview.totals,
+    allocation: overview.allocation,
   });
+}
+
+/** GET /api/spending-channels/overview?date= -> everything /channels renders, in one response. */
+export async function handleChannelOverview(userId: number | null, db: Db, date = todayCairo()): Promise<Response> {
+  if (userId === null) return error(409, "no profile");
+  if (!isRealDate(date)) return error(400, "invalid date");
+  try {
+    return Response.json(await channelOverview(db, userId, date));
+  } catch (e) {
+    if (isChannelLedgerConflict(e)) return channelConflictResponse(e);
+    console.error("channel overview failed", e instanceof Error ? e.name : typeof e);
+    return error(500, "could not read channels");
+  }
 }
 
 export async function handleReplaceSpendingChannels(req: Request, userId: number | null, db: Db): Promise<Response> {

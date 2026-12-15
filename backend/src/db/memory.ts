@@ -17,6 +17,9 @@ import type {
   ChannelTransfer,
   ChannelTransferPatch,
   NewChannelTransfer,
+  ChannelAllocationRow,
+  ChannelOpeningEntry,
+  NewChannelOpeningEntry,
   RecurringChannelSplit,
   SpendingChannel,
   RecentTxnRow,
@@ -51,6 +54,8 @@ type Data = {
   spendingChannels: (SpendingChannel & { userId: number })[];
   channelTransfers: (ChannelTransfer & { userId: number })[];
   recurringChannelSplits: (RecurringChannelSplit & { userId: number; createdAt: number })[];
+  channelAllocations: (ChannelAllocationRow & { userId: number; payCycleStart: string })[];
+  channelOpenings: (ChannelOpeningEntry & { userId: number })[];
   transactionEvidence: Evidence[];
   usageCounters: CounterRow[];
   merchantMemory: MerchantMemoryRow[];
@@ -75,6 +80,8 @@ export class MemoryDb implements Db {
     spendingChannels: [],
     channelTransfers: [],
     recurringChannelSplits: [],
+    channelAllocations: [],
+    channelOpenings: [],
     transactionEvidence: [],
     usageCounters: [],
     merchantMemory: [],
@@ -116,7 +123,15 @@ export class MemoryDb implements Db {
 
   async createUser(u: NewUser): Promise<number> {
     const id = nextId(this.data.users);
-    this.data.users.push({ ...u, incomeReceivingChannelId: u.incomeReceivingChannelId ?? null, id, createdAt: nowSec(), authId: null });
+    this.data.users.push({
+      ...u,
+      incomeReceivingChannelId: u.incomeReceivingChannelId ?? null,
+      lastSpendingChannelId: u.lastSpendingChannelId ?? null,
+      legacyGoalsConvertedAt: u.legacyGoalsConvertedAt ?? null,
+      id,
+      createdAt: nowSec(),
+      authId: null,
+    });
     return id;
   }
 
@@ -129,14 +144,31 @@ export class MemoryDb implements Db {
     const existing = this.data.users.find((x) => x.authId === authId);
     if (existing) return existing.id;
     const id = nextId(this.data.users);
-    this.data.users.push({ ...u, incomeReceivingChannelId: u.incomeReceivingChannelId ?? null, id, createdAt: nowSec(), authId });
+    this.data.users.push({
+      ...u,
+      incomeReceivingChannelId: u.incomeReceivingChannelId ?? null,
+      lastSpendingChannelId: u.lastSpendingChannelId ?? null,
+      legacyGoalsConvertedAt: u.legacyGoalsConvertedAt ?? null,
+      id,
+      createdAt: nowSec(),
+      authId,
+    });
     return id;
   }
 
   async getUser(id: number): Promise<User | null> {
     const row = this.data.users.find((u) => u.id === id);
     return row
-      ? clone({ id: row.id, name: row.name, language: row.language, salary: row.salary, payDay: row.payDay, incomeReceivingChannelId: row.incomeReceivingChannelId ?? null })
+      ? clone({
+          id: row.id,
+          name: row.name,
+          language: row.language,
+          salary: row.salary,
+          payDay: row.payDay,
+          incomeReceivingChannelId: row.incomeReceivingChannelId ?? null,
+          lastSpendingChannelId: row.lastSpendingChannelId ?? null,
+          legacyGoalsConvertedAt: row.legacyGoalsConvertedAt ?? null,
+        })
       : null;
   }
 
@@ -307,7 +339,12 @@ export class MemoryDb implements Db {
     const recurringReferences = this.data.recurringChannelSplits.filter(
       (split) => split.userId === userId && (split.sourceChannelId === id || split.destinations.some((destination) => destination.channelId === id)),
     ).length;
-    return incomeReceivingReferences + transactionReferences + transferReferences + recurringReferences;
+    const allocationReferences = this.data.channelAllocations.filter(
+      (row) => row.userId === userId && (row.sourceChannelId === id || row.channelId === id),
+    ).length;
+    const goalReferences = this.data.goals.filter((goal) => goal.userId === userId && goal.savingsChannelId === id).length;
+    const openingReferences = this.data.channelOpenings.filter((entry) => entry.userId === userId && entry.channelId === id).length;
+    return incomeReceivingReferences + transactionReferences + transferReferences + recurringReferences + allocationReferences + goalReferences + openingReferences;
   }
 
   async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
@@ -424,6 +461,46 @@ export class MemoryDb implements Db {
     return this.data.recurringChannelSplits.length < before;
   }
 
+  async listChannelAllocations(userId: number, payCycleStart: string): Promise<ChannelAllocationRow[]> {
+    return clone(
+      this.data.channelAllocations
+        .filter((row) => row.userId === userId && row.payCycleStart === payCycleStart)
+        .sort((a, b) => a.channelId - b.channelId)
+        .map(({ userId: _userId, payCycleStart: _payCycleStart, ...row }) => row),
+    );
+  }
+
+  async listAllChannelAllocations(userId: number): Promise<Array<ChannelAllocationRow & { payCycleStart: string }>> {
+    return clone(
+      this.data.channelAllocations
+        .filter((row) => row.userId === userId)
+        .sort((a, b) => a.payCycleStart.localeCompare(b.payCycleStart) || a.channelId - b.channelId)
+        .map(({ userId: _userId, ...row }) => row),
+    );
+  }
+
+  async replaceChannelAllocations(userId: number, payCycleStart: string, rows: ChannelAllocationRow[]): Promise<void> {
+    this.data.channelAllocations = this.data.channelAllocations.filter(
+      (row) => !(row.userId === userId && row.payCycleStart === payCycleStart),
+    );
+    for (const row of rows) this.data.channelAllocations.push({ ...clone(row), userId, payCycleStart });
+  }
+
+  async listChannelOpenings(userId: number): Promise<ChannelOpeningEntry[]> {
+    return clone(
+      this.data.channelOpenings
+        .filter((entry) => entry.userId === userId)
+        .sort((a, b) => a.id - b.id)
+        .map(({ userId: _userId, ...entry }) => entry),
+    );
+  }
+
+  async insertChannelOpeningEntry(userId: number, entry: NewChannelOpeningEntry): Promise<number> {
+    const id = nextId(this.data.channelOpenings);
+    this.data.channelOpenings.push({ id, userId, ...clone(entry), createdAt: nowSec() });
+    return id;
+  }
+
   async insertEvidence(userId: number, rows: NewEvidence[]): Promise<Evidence[]> {
     return rows.map((r) => {
       const id = nextId(this.data.transactionEvidence);
@@ -530,15 +607,29 @@ export class MemoryDb implements Db {
   }
 
   async upsertGoal(userId: number, goal: GoalInput): Promise<number> {
+    const normalized = { ...clone(goal), savingsChannelId: goal.savingsChannelId ?? null, savingsConvertedAt: goal.savingsConvertedAt ?? null };
     if (goal.id === undefined) {
       const id = nextId(this.data.goals);
-      this.data.goals.push({ ...clone(goal), id, userId });
+      this.data.goals.push({ ...normalized, id, userId });
       return id;
     }
     const row = this.data.goals.find((g) => g.id === goal.id && g.userId === userId);
     if (!row) throw new Error(`Goal not found: ${goal.id}`);
-    Object.assign(row, clone(goal));
+    Object.assign(row, normalized);
     return goal.id;
+  }
+
+  async updateGoalSavings(
+    userId: number,
+    id: number,
+    patch: { saved?: Piasters; savingsChannelId?: number | null; savingsConvertedAt?: number | null },
+  ): Promise<boolean> {
+    const row = this.data.goals.find((g) => g.id === id && g.userId === userId);
+    if (!row) return false;
+    if (patch.saved !== undefined) row.saved = patch.saved;
+    if (patch.savingsChannelId !== undefined) row.savingsChannelId = patch.savingsChannelId;
+    if (patch.savingsConvertedAt !== undefined) row.savingsConvertedAt = patch.savingsConvertedAt;
+    return true;
   }
 
   async deleteGoal(userId: number, id: number): Promise<boolean> {

@@ -230,7 +230,16 @@ describe("fixed items and goals", () => {
     const id = await upsertGoal(db, u1, { name: "Laptop", target: 3_000_000, saved: 0, deadline: "2026-12-01", monthlyContribution: 200_000 });
     await upsertGoal(db, u1, { id, name: "Laptop", target: 3_000_000, saved: 500_000, deadline: "2026-12-01", monthlyContribution: 200_000 });
     expect(await listGoals(db, u1)).toEqual([
-      { id, name: "Laptop", target: 3_000_000, saved: 500_000, deadline: "2026-12-01", monthlyContribution: 200_000 },
+      {
+        id,
+        name: "Laptop",
+        target: 3_000_000,
+        saved: 500_000,
+        deadline: "2026-12-01",
+        monthlyContribution: 200_000,
+        savingsChannelId: null,
+        savingsConvertedAt: null,
+      },
     ]);
     expect(await listGoals(db, u2)).toEqual([]);
   });

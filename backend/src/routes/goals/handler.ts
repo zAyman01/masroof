@@ -2,7 +2,9 @@ import { z } from "zod";
 import { getDb, type Db } from "@/db/client";
 import { toPiasters } from "@masroof/domain/money";
 import { todayCairo } from "@/lib/today";
-import { createGoal, deleteGoalById, GoalValidationError, listGoalViews, updateGoal } from "@/services/goals";
+import { contributeToGoal, createGoal, deleteGoalById, GoalValidationError, listGoalViews, updateGoal } from "@/services/goals";
+import { isChannelLedgerConflict } from "@/services/channel-ledger";
+import { channelConflictResponse } from "@/routes/channel-conflict";
 
 export type GoalsDeps = { getDb: () => Db | Promise<Db>; today: () => string };
 
@@ -35,6 +37,7 @@ const bodySchema = z
     saved: egp.default(0),
     deadline: z.string().refine(isRealDate, "deadline must be a real YYYY-MM-DD date"),
     monthlyContribution: egp.default(0),
+    savingsChannelId: z.number().int().positive().nullable().optional(),
   })
   .refine((b) => b.saved <= b.target, { path: ["saved"], message: "saved cannot exceed target" });
 
@@ -92,6 +95,7 @@ const patchSchema = z
     saved: egp.optional(),
     deadline: z.union([z.string().refine(isRealDate, "deadline must be a real YYYY-MM-DD date"), z.null()]).optional(),
     monthlyContribution: egp.optional(),
+    savingsChannelId: z.number().int().positive().nullable().optional(),
   })
   .refine((b) => Object.values(b).some((v) => v !== undefined), "at least one field required");
 
@@ -147,6 +151,47 @@ export async function handleDeleteGoal(
     if (!ok) return error(404, "not found");
     return Response.json({ id });
   } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+const contributeSchema = z.strictObject({
+  amount: egp.refine((p) => p > 0, "amount must be positive"),
+  batchId: z.string().min(1).max(100).optional(),
+});
+
+/**
+ * POST /api/goals/:id/contribute `{ amount (EGP), batchId? }` -> `{ id, goal, claimed, transferred }`.
+ * Claims money already in the goal's Savings channel, transfers only the shortfall from the income
+ * source, then raises `saved`. Errors: 400 invalid body/over target, 404, 409 no profile or channel funds.
+ */
+export async function handleContributeGoal(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: GoalsDeps = defaultDeps,
+): Promise<Response> {
+  if (!/^\d{1,15}$/.test(rawId)) return error(404, "not found");
+  const id = Number(rawId);
+  if (userId === null) return error(409, "no profile");
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return error(400, "invalid JSON");
+  }
+  const parsed = contributeSchema.safeParse(json);
+  if (!parsed.success) return error(400, "invalid contribution");
+  const today = deps.today();
+  try {
+    const db = await deps.getDb();
+    const result = await contributeToGoal(db, userId, today, id, parsed.data.amount, parsed.data.batchId ?? `goal-contribution:${id}:${crypto.randomUUID()}`);
+    const goal = (await listGoalViews(db, userId, today)).find((candidate) => candidate.id === id);
+    if (!goal) return error(404, "not found");
+    return Response.json({ id, goal, claimed: result.claimed, transferred: result.transferred, replayed: result.replayed });
+  } catch (e) {
+    if (e instanceof GoalValidationError) return error(400, e.message);
+    if (isChannelLedgerConflict(e)) return channelConflictResponse(e);
     return failure(e, "save");
   }
 }

@@ -16,9 +16,9 @@ export default async function AskPage({
 }) {
   const profile = await loadProfile();
   if (!profile) redirect("/setup");
-  const [{ categories }, { spendingChannels }, { chat }] = await Promise.all([
+  const [{ categories }, { spendingChannels, lastUsedChannelId }, { chat }] = await Promise.all([
     backendFetch<{ categories: CategoryOption[] }>("/api/categories"),
-    backendFetch<{ spendingChannels: SpendingChannelOption[] }>("/api/spending-channels"),
+    backendFetch<{ spendingChannels: SpendingChannelOption[]; lastUsedChannelId: number | null }>("/api/spending-channels"),
     searchParams,
   ]);
   return (
@@ -27,6 +27,7 @@ export default async function AskPage({
       lang={profile.language}
       categories={categories}
       spendingChannels={spendingChannels}
+      defaultChannelId={lastUsedChannelId}
       today={todayCairo()}
       userId={profile.id}
       initialChatId={chat ?? null}

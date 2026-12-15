@@ -63,6 +63,7 @@ export function AskView({
   lang,
   categories,
   spendingChannels = [],
+  defaultChannelId = null,
   today,
   userId,
   initialChatId = null,
@@ -71,6 +72,8 @@ export function AskView({
   lang: Lang;
   categories: CategoryOption[];
   spendingChannels?: SpendingChannelOption[];
+  /** The channel the user used last; drafts that name none start there instead of unassigned. */
+  defaultChannelId?: number | null;
   today: string;
   userId?: number;
   initialChatId?: string | null;
@@ -456,6 +459,7 @@ export function AskView({
                   source={sources[m.id] ?? "text"}
                   categories={categories}
                   spendingChannels={spendingChannels}
+                  defaultChannelId={defaultChannelId ?? null}
                   today={today}
                   evidenceIds={m.receiptIds ?? pendingEvidenceIds}
                   initialSavedIds={m.savedIds}
@@ -543,6 +547,7 @@ export function AskView({
           lang={lang}
           categories={categories}
           spendingChannels={spendingChannels}
+          defaultChannelId={defaultChannelId ?? null}
           today={today}
           open
           onClose={() => setManual(false)}

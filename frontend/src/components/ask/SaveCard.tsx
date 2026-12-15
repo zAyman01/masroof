@@ -27,6 +27,7 @@ export function SaveCard({
   source,
   categories,
   spendingChannels = [],
+  defaultChannelId = null,
   today,
   evidenceIds = [],
   initialSavedIds,
@@ -41,6 +42,8 @@ export function SaveCard({
   source: EntrySource;
   categories: CategoryOption[];
   spendingChannels?: SpendingChannelOption[];
+  /** The channel the user used last; drafts that name none start there instead of unassigned. */
+  defaultChannelId?: number | null;
   today: string;
   evidenceIds?: number[];
   initialSavedIds?: number[];
@@ -121,6 +124,7 @@ export function SaveCard({
         source={source}
         categories={categories}
         spendingChannels={spendingChannels}
+        defaultChannelId={defaultChannelId}
         today={today}
         evidenceIds={evidenceIds}
         compact

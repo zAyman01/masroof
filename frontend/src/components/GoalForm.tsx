@@ -9,16 +9,18 @@ import { FieldError } from "@/components/FieldError";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import type { Dict, DictKey } from "@/lib/i18n";
 
-type Fields = { name: string; target: string; saved: string; deadline: string; monthly: string };
+type Fields = { name: string; target: string; saved: string; deadline: string; monthly: string; savingsChannel: string };
 type Errors = Partial<Record<keyof Fields, DictKey>>;
 
 /** Blank or a zero amount ("0", "٠", "0.00"), which egpTextToPiasters rejects as not positive. */
 const isZero = (s: string) => /^[0٠]*([.٫][0٠]*)?$/.test(s.trim());
 
-const EMPTY: Fields = { name: "", target: "", saved: "", deadline: "", monthly: "" };
+const EMPTY: Fields = { name: "", target: "", saved: "", deadline: "", monthly: "", savingsChannel: "" };
 
 /** Normalized EGP text ("1250.5") for the API, or 0. Call only after validate() passed. */
 const egpOut = (s: string): string | number => (isZero(s) ? 0 : piastersToEgpText(egpTextToPiasters(s) ?? 0));
@@ -29,7 +31,7 @@ function nextDay(date: string): string {
 }
 
 /** Client-side checks mirroring /api/goals, so errors show inline before a round trip. */
-function validate(f: Fields, today: string): Errors {
+function validate(f: Fields, today: string, channelCount: number): Errors {
   const e: Errors = {};
   if (!f.name.trim()) e.name = "goalErrName";
   const target = egpTextToPiasters(f.target);
@@ -40,14 +42,19 @@ function validate(f: Fields, today: string): Errors {
   }
   if (!f.deadline || f.deadline <= today) e.deadline = "goalErrDeadline";
   if (!isZero(f.monthly) && egpTextToPiasters(f.monthly) === null) e.monthly = "errAmount";
+  // One channel is picked for the user; several means the user must choose where this goal saves.
+  if (channelCount > 1 && !f.savingsChannel) e.savingsChannel = "goalChooseChannel";
   return e;
 }
 
 /** Create-goal form. POSTs EGP text to /api/goals (the server converts to piasters), then refreshes the list. */
-export function GoalForm({ t, today }: { t: Dict; today: string }) {
+export function GoalForm({ t, today, savingsChannels = [] }: { t: Dict; today: string; savingsChannels?: SpendingChannelOption[] }) {
   const router = useRouter();
   const ids = useId();
-  const [f, setF] = useState<Fields>(EMPTY);
+  const [f, setF] = useState<Fields>(() => ({
+    ...EMPTY,
+    savingsChannel: savingsChannels.length === 1 ? String(savingsChannels[0]!.id) : "",
+  }));
   const [errors, setErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +67,7 @@ export function GoalForm({ t, today }: { t: Dict; today: string }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (inFlight.current) return;
-    const found = validate(f, today);
+    const found = validate(f, today, savingsChannels.length);
     setErrors(found);
     const first = Object.keys(found)[0];
     if (first) {
@@ -80,6 +87,7 @@ export function GoalForm({ t, today }: { t: Dict; today: string }) {
           saved: egpOut(f.saved),
           deadline: f.deadline,
           monthlyContribution: egpOut(f.monthly),
+          ...(f.savingsChannel ? { savingsChannelId: Number(f.savingsChannel) } : {}),
         }),
       });
       if (res.status === 409) {
@@ -88,7 +96,7 @@ export function GoalForm({ t, today }: { t: Dict; today: string }) {
       }
       if (!res.ok) throw new Error(String(res.status));
       toast.success(t.goalCreated);
-      setF(EMPTY);
+      setF({ ...EMPTY, savingsChannel: savingsChannels.length === 1 ? String(savingsChannels[0]!.id) : "" });
       router.refresh();
     } catch {
       setError(t.goalErrFailed);
@@ -132,6 +140,31 @@ export function GoalForm({ t, today }: { t: Dict; today: string }) {
         {field("deadline", t.goalDeadline, { type: "date", min: nextDay(today), className: "num h-11" })}
         {field("saved", t.goalSaved, { inputMode: "decimal", placeholder: t.placeholderZero, className: "num h-11" })}
         {field("monthly", t.goalMonthly, { inputMode: "decimal", placeholder: t.placeholderGoalMonthly, className: "num h-11" }, t.goalMonthlyHint)}
+        {savingsChannels.length > 0 && (
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor={fid("savingsChannel")}>{t.goalFundingChannel}</Label>
+            <NativeSelect
+              id={fid("savingsChannel")}
+              className="h-11"
+              value={f.savingsChannel}
+              onChange={(e) => setF((x) => ({ ...x, savingsChannel: e.target.value }))}
+              disabled={submitting}
+              aria-invalid={errors.savingsChannel ? true : undefined}
+              aria-describedby={errors.savingsChannel ? `${fid("savingsChannel")}-err` : `${fid("savingsChannel")}-hint`}
+            >
+              {savingsChannels.length > 1 && <option value="">{t.goalChooseChannel}</option>}
+              {savingsChannels.map((channel) => (
+                <option key={channel.id} value={channel.id}>
+                  {channel.kindName}
+                </option>
+              ))}
+            </NativeSelect>
+            <p id={`${fid("savingsChannel")}-hint`} className="text-xs text-ink-2">
+              {t.goalFundingChannelHint}
+            </p>
+            <FieldError id={`${fid("savingsChannel")}-err`} text={errors.savingsChannel ? t[errors.savingsChannel] : undefined} />
+          </div>
+        )}
         {error && (
           <p role="alert" className="text-sm font-medium text-destructive sm:col-span-2">
             {error}

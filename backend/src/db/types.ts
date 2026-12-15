@@ -13,8 +13,14 @@ export type User = {
   salary: Piasters;
   payDay: number;
   incomeReceivingChannelId: number | null;
+  lastSpendingChannelId: number | null;
+  legacyGoalsConvertedAt: number | null;
 };
-export type NewUser = Omit<User, "id" | "incomeReceivingChannelId"> & { incomeReceivingChannelId?: number | null };
+export type NewUser = Omit<User, "id" | "incomeReceivingChannelId" | "lastSpendingChannelId" | "legacyGoalsConvertedAt"> & {
+  incomeReceivingChannelId?: number | null;
+  lastSpendingChannelId?: number | null;
+  legacyGoalsConvertedAt?: number | null;
+};
 export type UpdateUser = Partial<Omit<User, "id">>;
 
 export type NewTxn = {
@@ -92,6 +98,26 @@ export type RecurringChannelSplit = {
   destinations: RecurringSplitDestination[];
 };
 
+/** A frozen per-cycle application of an Income Split: what was asked for and what was applied. */
+export type ChannelAllocationRow = {
+  sourceChannelId: number;
+  channelId: number;
+  mode: RecurringSplitMode;
+  requestedAmount: Piasters;
+  appliedAmount: Piasters;
+};
+
+/** A one-time conversion of a legacy goal balance into a Savings channel; never income, never a transfer. */
+export type ChannelOpeningEntry = {
+  id: number;
+  channelId: number;
+  date: string;
+  amount: Piasters;
+  label: string;
+  createdAt: number;
+};
+export type NewChannelOpeningEntry = Omit<ChannelOpeningEntry, "id" | "createdAt">;
+
 export type FixedItem = { id: number; name: string; categoryId: number; expectedAmount: Piasters };
 export type FixedItemInput = Omit<FixedItem, "id"> & { id?: number };
 
@@ -102,8 +128,14 @@ export type Goal = {
   saved: Piasters;
   deadline: string | null;
   monthlyContribution: Piasters;
+  savingsChannelId: number | null;
+  savingsConvertedAt: number | null;
 };
-export type GoalInput = Omit<Goal, "id"> & { id?: number };
+export type GoalInput = Omit<Goal, "id" | "savingsChannelId" | "savingsConvertedAt"> & {
+  id?: number;
+  savingsChannelId?: number | null;
+  savingsConvertedAt?: number | null;
+};
 
 export type Target = {
   id: number;
@@ -216,6 +248,15 @@ export interface Db {
   upsertRecurringChannelSplit(userId: number, split: Omit<RecurringChannelSplit, "id">): Promise<RecurringChannelSplit>;
   deleteRecurringChannelSplit(userId: number, sourceChannelId: number): Promise<boolean>;
 
+  /** Frozen allocation rows for one Pay Cycle. Empty before the cycle was ever applied. */
+  listChannelAllocations(userId: number, payCycleStart: string): Promise<ChannelAllocationRow[]>;
+  /** Every frozen allocation row, for lifetime per-channel totals. */
+  listAllChannelAllocations(userId: number): Promise<Array<ChannelAllocationRow & { payCycleStart: string }>>;
+  /** Replaces this cycle's rows; past cycles are never written. */
+  replaceChannelAllocations(userId: number, payCycleStart: string, rows: ChannelAllocationRow[]): Promise<void>;
+  listChannelOpenings(userId: number): Promise<ChannelOpeningEntry[]>;
+  insertChannelOpeningEntry(userId: number, entry: NewChannelOpeningEntry): Promise<number>;
+
   insertEvidence(userId: number, rows: NewEvidence[]): Promise<Evidence[]>;
   deletePendingEvidence(userId: number, ids: number[]): Promise<void>;
   getEvidence(userId: number, ids: number[]): Promise<Evidence[]>;
@@ -231,6 +272,11 @@ export interface Db {
   deleteFixedItem(userId: number, id: number): Promise<boolean>;
   listGoals(userId: number): Promise<Goal[]>;
   upsertGoal(userId: number, goal: GoalInput): Promise<number>;
+  updateGoalSavings(
+    userId: number,
+    id: number,
+    patch: { saved?: Piasters; savingsChannelId?: number | null; savingsConvertedAt?: number | null },
+  ): Promise<boolean>;
   deleteGoal(userId: number, id: number): Promise<boolean>;
 
   getMerchantMemory(userId: number, merchantNorm: string): Promise<number | null>;

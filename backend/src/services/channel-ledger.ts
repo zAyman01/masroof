@@ -1,10 +1,20 @@
-import { findNegativeChannelBalances, projectChannelCycle, type ChannelConflict } from "@masroof/domain/channel-ledger";
-import { buildChannelSplitProposal } from "@masroof/domain/channel-split";
-import { cycleFor } from "@masroof/domain/cycle";
+import { findNegativeChannelBalances, projectChannelCycle, type ChannelAllocationFlow, type ChannelConflict, type ChannelOpeningBalance } from "@masroof/domain/channel-ledger";
+import { buildChannelAllocation, type ChannelSplitMode } from "@masroof/domain/channel-split";
+import { completedCycles, cycleFor, monthsBetween } from "@masroof/domain/cycle";
 import { foldText } from "@masroof/domain/text";
 import type { Db } from "../db/client";
-import { batchExists, getUser, insertTxns, listTxns, type NewTxn, type TxnPatch } from "../db/repo";
-import type { ChannelTransferPatch, NewChannelTransfer, RecurringChannelSplit, RecurringSplitDestination, RecurringSplitMode, SpendingChannel } from "../db/types";
+import { batchExists, getUser, insertTxns, listFixedItems, listGoals, listTxns, type NewTxn, type TxnPatch } from "../db/repo";
+import type {
+  ChannelAllocationRow,
+  ChannelOpeningEntry,
+  ChannelTransferPatch,
+  NewChannelTransfer,
+  RecurringChannelSplit,
+  RecurringSplitDestination,
+  RecurringSplitMode,
+  SpendingChannel,
+} from "../db/types";
+import { todayCairo } from "../lib/today";
 
 export type ChannelConflictReason =
   | "insufficient_channel_funds"
@@ -54,9 +64,27 @@ export async function insertChannelAwareTxnsInTransaction(tx: Db, userId: number
   if (rows.length === 0) return [];
   if (await batchExists(tx, userId, batchId)) return insertTxns(tx, userId, batchId, rows);
 
-  for (const row of rows) await assertChannelCanReceiveNewRecord(tx, userId, row.spendingChannelId ?? null);
-  const saved = await insertTxns(tx, userId, batchId, rows);
-  await validateAffectedPayCycles(tx, userId, rows.map((row) => row.date), "insufficient_channel_funds");
+  let fallbackResolved = false;
+  let fallback: number | null = null;
+  const resolved: NewTxn[] = [];
+  for (const row of rows) {
+    const channelId = row.spendingChannelId ?? null;
+    if (channelId !== null) {
+      await assertChannelCanReceiveNewRecord(tx, userId, channelId);
+      resolved.push(row);
+      continue;
+    }
+    if (!fallbackResolved) {
+      fallback = await resolveDefaultChannel(tx, userId);
+      fallbackResolved = true;
+    }
+    resolved.push(fallback === null ? row : { ...row, spendingChannelId: fallback });
+  }
+
+  const saved = await insertTxns(tx, userId, batchId, resolved);
+  const lastChannel = [...resolved].reverse().find((row) => row.spendingChannelId != null)?.spendingChannelId;
+  if (lastChannel != null) await tx.updateUser(userId, { lastSpendingChannelId: lastChannel });
+  await validateAffectedPayCycles(tx, userId, resolved.map((row) => row.date), "insufficient_channel_funds");
   return saved;
 }
 
@@ -74,14 +102,20 @@ export async function updateChannelAwareTxnInTransaction(tx: Db, userId: number,
   const affectedDates = [existing.date];
   if (patch.date !== undefined) affectedDates.push(patch.date);
 
-  if (patch.spendingChannelId !== undefined && patch.spendingChannelId !== null && patch.spendingChannelId !== existing.spendingChannelId) {
-    await assertChannelCanReceiveNewRecord(tx, userId, patch.spendingChannelId);
+  if (patch.spendingChannelId !== undefined) {
+    if (patch.spendingChannelId === null) {
+      const fallback = await resolveDefaultChannel(tx, userId);
+      if (fallback !== null) patch = { ...patch, spendingChannelId: fallback };
+    } else {
+      await assertChannelCanReceiveNewRecord(tx, userId, patch.spendingChannelId);
+    }
   }
 
   const { expectedRevision: _expectedRevision, ...transactionPatch } = patch;
   if (Object.keys(transactionPatch).length === 0) return true;
   const updated = await tx.updateTxn(userId, id, transactionPatch);
   if (!updated) return false;
+  if (patch.spendingChannelId != null) await tx.updateUser(userId, { lastSpendingChannelId: patch.spendingChannelId });
   await validateAffectedPayCycles(tx, userId, affectedDates);
   return true;
 }
@@ -266,112 +300,24 @@ export type RecurringChannelSplitInput = {
   destinations: RecurringSplitDestination[];
 };
 
-export async function saveRecurringChannelSplit(db: Db, userId: number, input: RecurringChannelSplitInput): Promise<RecurringChannelSplit> {
-  return runChannelLedgerTransaction(db, userId, (tx) => validateAndSaveRecurringSplitInTransaction(tx, userId, input));
+export async function saveRecurringChannelSplit(db: Db, userId: number, input: RecurringChannelSplitInput, today: string = todayCairo()): Promise<RecurringChannelSplit> {
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    const saved = await validateAndSaveRecurringSplitInTransaction(tx, userId, input);
+    await validateAffectedPayCycles(tx, userId, [today], "insufficient_channel_funds", today);
+    return saved;
+  });
 }
 
 export async function listRecurringChannelSplits(db: Db, userId: number): Promise<RecurringChannelSplit[]> {
   return db.listRecurringChannelSplits(userId);
 }
 
-export async function deleteRecurringChannelSplit(db: Db, userId: number, sourceChannelId: number): Promise<boolean> {
-  return runChannelLedgerTransaction(db, userId, (tx) => tx.deleteRecurringChannelSplit(userId, sourceChannelId));
-}
-
-export async function recurringChannelSplitProposal(db: Db, userId: number, sourceChannelId: number, payCycleStart: string) {
-  return runChannelLedgerTransaction(db, userId, (tx) => recurringChannelSplitProposalInTransaction(tx, userId, sourceChannelId, payCycleStart));
-}
-
-export type ConfirmRecurringChannelSplitInput = {
-  sourceChannelId: number;
-  payCycleStart: string;
-  amounts?: { channelId: number; amount: number }[];
-};
-
-export async function confirmRecurringChannelSplit(db: Db, userId: number, input: ConfirmRecurringChannelSplitInput): Promise<number[]> {
+export async function deleteRecurringChannelSplit(db: Db, userId: number, sourceChannelId: number, today: string = todayCairo()): Promise<boolean> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
-    const { sourceChannelId, payCycleStart, amounts } = input;
-    const split = await requireRecurringSplit(tx, userId, sourceChannelId);
-    const user = await getUser(tx, userId);
-    const payCycle = cycleFor(payCycleStart, user.payDay);
-    const keyFor = (channelId: number) => recurringTransferKey(split.id, payCycle.start, channelId);
-    const savedFor = async (keys: string[]) => Promise.all(keys.map((key) => tx.findChannelTransferByRecurringKey(userId, key)));
-    const proposal = await recurringChannelSplitProposalInTransaction(tx, userId, sourceChannelId, payCycle.start);
-    const requestedAmounts = validatePerCycleAmounts(split, amounts ?? proposal.transfers);
-    const requestedKeys = requestedAmounts.map((transfer) => keyFor(transfer.channelId));
-    const existingRequested = await savedFor(requestedKeys);
-    const alreadySaved = existingRequested.filter((transfer) => transfer !== null);
-    const missingAmounts = requestedAmounts.filter((_, index) => existingRequested[index] === null);
-    if (missingAmounts.length === 0) return sortedIds(alreadySaved.map((transfer) => transfer.id));
-
-    await assertChannelCanReceiveNewRecord(tx, userId, sourceChannelId);
-    for (const transfer of missingAmounts) await assertChannelCanReceiveNewRecord(tx, userId, transfer.channelId);
-    const createdIds: number[] = [];
-
-    for (const transfer of missingAmounts) {
-      const key = keyFor(transfer.channelId);
-      const id = await tx.insertChannelTransfer(userId, {
-        date: payCycle.start,
-        amount: transfer.amount,
-        fromChannelId: sourceChannelId,
-        toChannelId: transfer.channelId,
-        note: "Recurring Channel Split",
-        batchId: key,
-        recurringKey: key,
-      });
-      createdIds.push(id);
-    }
-
-    await validateAffectedPayCycles(tx, userId, [payCycle.start], "insufficient_channel_funds");
-    return sortedIds([...alreadySaved.map((transfer) => transfer.id), ...createdIds]);
+    const removed = await tx.deleteRecurringChannelSplit(userId, sourceChannelId);
+    await validateAffectedPayCycles(tx, userId, [today], "retroactive_channel_conflict", today);
+    return removed;
   });
-}
-
-function sortedIds(ids: number[]): number[] {
-  return [...new Set(ids)].sort((a, b) => a - b);
-}
-
-async function recurringChannelSplitProposalInTransaction(tx: Db, userId: number, sourceChannelId: number, payCycleStart: string) {
-  const split = await requireRecurringSplit(tx, userId, sourceChannelId);
-  const user = await getUser(tx, userId);
-  const payCycle = cycleFor(payCycleStart, user.payDay);
-  const [transactions, transfers, channels] = await Promise.all([
-    listTxns(tx, userId, payCycle.start, payCycle.end),
-    tx.listChannelTransfers(userId, payCycle.start, payCycle.end),
-    tx.listSpendingChannels(userId, true),
-  ]);
-  const projection = projectChannelCycle(
-    channels.map((channel) => channel.id),
-    transactions,
-    transfers.map((transfer) => ({ id: transfer.id, amount: transfer.amount, fromChannelId: transfer.fromChannelId, toChannelId: transfer.toChannelId })),
-  );
-  const source = projection.channels.find((channel) => channel.channelId === sourceChannelId)!;
-  const income = source.incomeReceived;
-  const built = buildChannelSplitProposal({
-    mode: split.mode,
-    income,
-    destinations: split.destinations.map((destination) => ({
-      channelId: destination.channelId,
-      ...(split.mode === "percentage" ? { shareBasisPoints: destination.shareBasisPoints ?? 0 } : { flatAmount: destination.flatAmount ?? 0 }),
-    })),
-  });
-  const allocated = sumAmounts(built.transfers.map((transfer) => transfer.amount));
-  const sourceRemaining = source.remaining;
-
-  return {
-    payCycle,
-    mode: split.mode,
-    income,
-    transfers: built.transfers,
-    sourceRetained: Math.max(0, sourceRemaining - allocated),
-    shortfall: Math.max(0, allocated - sourceRemaining),
-  };
-}
-
-async function requireRecurringSplit(tx: Db, userId: number, sourceChannelId: number) {
-  const split = await tx.getRecurringChannelSplit(userId, sourceChannelId);
-  if (!split) throw new ChannelTransferValidationError("recurring split not found");
-  return split;
 }
 
 async function validateRecurringSplit(tx: Db, userId: number, input: RecurringChannelSplitInput): Promise<RecurringSplitDestination[]> {
@@ -405,25 +351,6 @@ async function validateRecurringSplit(tx: Db, userId: number, input: RecurringCh
     throw new ChannelTransferValidationError("percentage shares exceed 100%");
   }
   return input.destinations;
-}
-
-function validatePerCycleAmounts(
-  split: { destinations: RecurringSplitDestination[] },
-  amounts: { channelId: number; amount: number }[],
-): { channelId: number; amount: number }[] {
-  const destinationIds = new Set(split.destinations.map((destination) => destination.channelId));
-  const seen = new Set<number>();
-  for (const transfer of amounts) {
-    if (!destinationIds.has(transfer.channelId)) throw new ChannelTransferValidationError("unknown recurring destination");
-    if (seen.has(transfer.channelId)) throw new ChannelTransferValidationError("duplicate recurring destination");
-    if (!Number.isSafeInteger(transfer.amount) || transfer.amount <= 0) throw new ChannelTransferValidationError("invalid recurring amount");
-    seen.add(transfer.channelId);
-  }
-  return [...amounts].sort((a, b) => a.channelId - b.channelId);
-}
-
-function recurringTransferKey(splitId: number, payCycleStart: string, channelId: number): string {
-  return `recurring:${splitId}:${payCycleStart}:${channelId}`;
 }
 
 function sumAmounts(values: number[]): number {
@@ -500,31 +427,31 @@ export type SaveChannelSetupInput = {
   incomeSplit: ChannelSetupSplit | null;
 };
 
-export async function saveChannelSetup(db: Db, userId: number, input: SaveChannelSetupInput) {
+export async function saveChannelSetup(db: Db, userId: number, input: SaveChannelSetupInput, today: string = todayCairo()) {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
     const { incomeSplit } = input;
     const currentIncomeReceivingChannelId = (await getUser(tx, userId)).incomeReceivingChannelId;
-    const receivingKindName = incomeSplit ? requireKindName(input.incomeReceivingChannelKindName, "income receiving channel") : optionalKindName(input.incomeReceivingChannelKindName);
+    const receivingKindName = requireKindName(input.incomeReceivingChannelKindName, "income receiving channel");
 
-    if (receivingKindName && !hasKindName(input.kindNames, receivingKindName)) throw new ChannelTransferValidationError("income receiving channel is not selected");
-    if (incomeSplit === null && currentIncomeReceivingChannelId !== null) await tx.deleteRecurringChannelSplit(userId, currentIncomeReceivingChannelId);
-    if (incomeSplit !== null && currentIncomeReceivingChannelId !== null) await tx.deleteRecurringChannelSplit(userId, currentIncomeReceivingChannelId);
+    if (!hasKindName(input.kindNames, receivingKindName)) throw new ChannelTransferValidationError("income receiving channel is not selected");
+    if (currentIncomeReceivingChannelId !== null) await tx.deleteRecurringChannelSplit(userId, currentIncomeReceivingChannelId);
 
     await tx.updateUser(userId, { incomeReceivingChannelId: null });
     await replaceSpendingChannelsInTransaction(tx, userId, input.kindNames);
 
     const channels = await tx.listSpendingChannels(userId, true);
-    const source = receivingKindName ? findChannelByKindName(channels, receivingKindName) : null;
-    if (receivingKindName && !source) throw new ChannelTransferValidationError("unknown income receiving channel");
-    if (source?.archived) throw new ChannelTransferValidationError("archived income receiving channel");
+    const source = findChannelByKindName(channels, receivingKindName);
+    if (!source) throw new ChannelTransferValidationError("unknown income receiving channel");
+    if (source.archived) throw new ChannelTransferValidationError("archived income receiving channel");
 
-    await tx.updateUser(userId, { incomeReceivingChannelId: source?.id ?? null });
+    await tx.updateUser(userId, { incomeReceivingChannelId: source.id, lastSpendingChannelId: source.id });
+    await adoptCurrentCycleIncome(tx, userId, source.id, today);
 
     if (incomeSplit === null) {
-      if (source) await tx.deleteRecurringChannelSplit(userId, source.id);
-      return { spendingChannels: await tx.listSpendingChannels(userId), incomeReceivingChannelId: source?.id ?? null, recurringChannelSplit: null };
+      await tx.deleteRecurringChannelSplit(userId, source.id);
+      await validateAffectedPayCycles(tx, userId, [today], "insufficient_channel_funds", today);
+      return { spendingChannels: await tx.listSpendingChannels(userId), incomeReceivingChannelId: source.id, recurringChannelSplit: null };
     }
-    if (!source) throw new ChannelTransferValidationError("income receiving channel is required");
     if (incomeSplit.destinations.length === 0) throw new ChannelTransferValidationError("at least one destination is required");
 
     const destinationIds = incomeSplit.destinations.map((destination) => {
@@ -540,8 +467,20 @@ export async function saveChannelSetup(db: Db, userId: number, input: SaveChanne
         : incomeSplit.destinations.map((destination, index) => ({ channelId: destinationIds[index]!, flatAmount: destination.flatAmount }));
 
     const recurringChannelSplit = await validateAndSaveRecurringSplitInTransaction(tx, userId, { sourceChannelId: source.id, mode: incomeSplit.mode, destinations });
+    await validateAffectedPayCycles(tx, userId, [today], "insufficient_channel_funds", today);
     return { spendingChannels: await tx.listSpendingChannels(userId), incomeReceivingChannelId: source.id, recurringChannelSplit };
   });
+}
+
+/** Assigns this cycle's still-unassigned income to the chosen source, without touching past cycles. */
+async function adoptCurrentCycleIncome(tx: Db, userId: number, sourceChannelId: number, today: string): Promise<void> {
+  const user = await getUser(tx, userId);
+  const cycle = cycleFor(today, user.payDay);
+  const transactions = await listTxns(tx, userId, cycle.start, cycle.end);
+  for (const transaction of transactions) {
+    if (transaction.type !== "income" || (transaction.spendingChannelId ?? null) !== null) continue;
+    await tx.updateTxn(userId, transaction.id, { spendingChannelId: sourceChannelId });
+  }
 }
 
 async function validateAndSaveRecurringSplitInTransaction(tx: Db, userId: number, input: RecurringChannelSplitInput) {
@@ -578,12 +517,22 @@ function normalizedKindName(kindName: string): string {
   return foldText(kindName);
 }
 
-async function assertChannelCanReceiveNewRecord(tx: Db, userId: number, channelId: number | null): Promise<void> {
-  if (channelId === null) return;
+async function assertChannelCanReceiveNewRecord(tx: Db, userId: number, channelId: number): Promise<void> {
   if (!Number.isInteger(channelId) || channelId <= 0) throw channelConflict("unknown_channel", channelId);
   const channel = await tx.findSpendingChannel(userId, channelId);
   if (!channel) throw channelConflict("unknown_channel", channelId);
   if (channel.archived) throw channelConflict("archived_channel", channelId);
+}
+
+/** The channel a record falls back to when it names none: the last-used one, else the income source. */
+async function resolveDefaultChannel(tx: Db, userId: number): Promise<number | null> {
+  const channels = await tx.listSpendingChannels(userId);
+  if (channels.length === 0) return null;
+  const user = await getUser(tx, userId);
+  const preferred = [user.lastSpendingChannelId, user.incomeReceivingChannelId].find(
+    (candidate): candidate is number => candidate !== null && channels.some((channel) => channel.id === candidate),
+  );
+  return preferred ?? channels[0]!.id;
 }
 
 function channelConflict(reason: "unknown_channel" | "archived_channel", channelId: number): ChannelLedgerConflict {
@@ -592,11 +541,102 @@ function channelConflict(reason: "unknown_channel" | "archived_channel", channel
   });
 }
 
+type CycleContext = {
+  cycle: ReturnType<typeof cycleFor>;
+  transactions: Awaited<ReturnType<typeof listTxns>>;
+  transfers: Awaited<ReturnType<Db["listChannelTransfers"]>>;
+  channels: SpendingChannel[];
+  openings: ChannelOpeningEntry[];
+};
+
+async function loadCycleContext(tx: Db, userId: number, cycle: ReturnType<typeof cycleFor>): Promise<CycleContext> {
+  const [transactions, transfers, channels, openings] = await Promise.all([
+    listTxns(tx, userId, cycle.start, cycle.end),
+    tx.listChannelTransfers(userId, cycle.start, cycle.end),
+    tx.listSpendingChannels(userId, true),
+    tx.listChannelOpenings(userId),
+  ]);
+  return { cycle, transactions, transfers, channels, openings };
+}
+
+function transferFlows(transfers: CycleContext["transfers"]): { id: number; amount: number; fromChannelId: number; toChannelId: number }[] {
+  return transfers.map((transfer) => ({ id: transfer.id, amount: transfer.amount, fromChannelId: transfer.fromChannelId, toChannelId: transfer.toChannelId }));
+}
+
+function allocationFlows(rows: ChannelAllocationRow[]): ChannelAllocationFlow[] {
+  return rows.filter((row) => row.appliedAmount > 0).map((row) => ({ fromChannelId: row.sourceChannelId, channelId: row.channelId, amount: row.appliedAmount }));
+}
+
+function cycleOpenings(openings: ChannelOpeningEntry[], cycle: ReturnType<typeof cycleFor>): ChannelOpeningBalance[] {
+  return openings
+    .filter((opening) => opening.date >= cycle.start && opening.date <= cycle.end)
+    .map((opening) => ({ channelId: opening.channelId, amount: opening.amount }));
+}
+
+/**
+ * The Income Split as applied to one Pay Cycle. While the cycle is current the rows are re-derived
+ * from the split and this cycle's income; afterwards the frozen snapshot is read verbatim.
+ */
+async function loadOrDeriveAllocations(
+  tx: Db,
+  userId: number,
+  cycle: ReturnType<typeof cycleFor>,
+  today: string,
+  context?: CycleContext,
+): Promise<ChannelAllocationRow[]> {
+  if (today < cycle.start || today > cycle.end) return tx.listChannelAllocations(userId, cycle.start);
+
+  const splits = await tx.listRecurringChannelSplits(userId);
+  if (splits.length === 0) {
+    await tx.replaceChannelAllocations(userId, cycle.start, []);
+    return [];
+  }
+
+  const ctx = context ?? (await loadCycleContext(tx, userId, cycle));
+  const raw = projectChannelCycle(
+    ctx.channels.map((channel) => channel.id),
+    ctx.transactions,
+    transferFlows(ctx.transfers),
+  );
+  const rows: ChannelAllocationRow[] = [];
+  const seenDestinations = new Set<number>();
+
+  for (const split of splits) {
+    const source = raw.channels.find((channel) => channel.channelId === split.sourceChannelId);
+    if (!source) continue;
+    const built = buildChannelAllocation({
+      mode: split.mode,
+      income: source.incomeReceived,
+      destinations: split.destinations.map((destination) => ({
+        channelId: destination.channelId,
+        ...(split.mode === "percentage" ? { shareBasisPoints: destination.shareBasisPoints ?? 0 } : { flatAmount: destination.flatAmount ?? 0 }),
+      })),
+    });
+    for (const share of built.allocations) {
+      if (share.channelId === split.sourceChannelId) throw new ChannelTransferValidationError("source cannot also be destination");
+      if (seenDestinations.has(share.channelId)) throw new ChannelTransferValidationError("a channel is the destination of more than one split");
+      seenDestinations.add(share.channelId);
+      if (share.requested === 0 && share.applied === 0) continue;
+      rows.push({
+        sourceChannelId: split.sourceChannelId,
+        channelId: share.channelId,
+        mode: split.mode,
+        requestedAmount: share.requested,
+        appliedAmount: share.applied,
+      });
+    }
+  }
+
+  await tx.replaceChannelAllocations(userId, cycle.start, rows);
+  return rows;
+}
+
 async function validateAffectedPayCycles(
   tx: Db,
   userId: number,
   dates: string[],
   reason: "insufficient_channel_funds" | "retroactive_channel_conflict" = "retroactive_channel_conflict",
+  today: string = todayCairo(),
 ): Promise<void> {
   if (dates.length === 0) return;
   const user = await getUser(tx, userId);
@@ -604,20 +644,258 @@ async function validateAffectedPayCycles(
 
   for (const payCycle of cycleStarts) {
     const cycle = cycleFor(payCycle, user.payDay);
-    const [transactions, transfers, channels] = await Promise.all([
-      listTxns(tx, userId, payCycle, cycle.end),
-      tx.listChannelTransfers(userId, payCycle, cycle.end),
-      tx.listSpendingChannels(userId, true),
-    ]);
+    const context = await loadCycleContext(tx, userId, cycle);
+    const allocations = await loadOrDeriveAllocations(tx, userId, cycle, today, context);
     const conflicts = findNegativeChannelBalances(
-      channels.map((channel) => channel.id),
-      transactions,
-      transfers.map((transfer) => ({ id: transfer.id, amount: transfer.amount, fromChannelId: transfer.fromChannelId, toChannelId: transfer.toChannelId })),
+      context.channels.map((channel) => channel.id),
+      context.transactions,
+      transferFlows(context.transfers),
+      allocationFlows(allocations),
+      cycleOpenings(context.openings, cycle),
     );
     if (conflicts.length > 0) {
       throw new ChannelLedgerConflict(reason, "channel Pay Cycle would contain negative remaining", { payCycle, conflicts });
     }
   }
+}
+
+/** Re-runs the ledger check for the given dates; used by goal contributions after their transfer. */
+export async function assertNonNegativeCycles(tx: Db, userId: number, dates: string[], today: string = todayCairo()): Promise<void> {
+  await validateAffectedPayCycles(tx, userId, dates, "insufficient_channel_funds", today);
+}
+
+export type ChannelOverviewGoal = {
+  id: number;
+  name: string;
+  target: number;
+  saved: number;
+  remaining: number;
+  deadline: string | null;
+  monthlyContribution: number;
+  neededPerMonth: number;
+  savingsChannelId: number | null;
+  savingsChannelName: string | null;
+  savingsChannelArchived: boolean;
+};
+
+export type ChannelOverview = {
+  today: string;
+  payCycle: ReturnType<typeof cycleFor>;
+  isCurrent: boolean;
+  incomeReceivingChannelId: number | null;
+  channels: Array<{
+    channelId: number;
+    kindName: string;
+    archived: boolean;
+    incomeReceived: number;
+    openingBalance: number;
+    transfersIn: number;
+    transfersOut: number;
+    expenses: number;
+    remaining: number;
+    requested: number;
+    applied: number;
+    mode: ChannelSplitMode | null;
+    goalClaims: number;
+  }>;
+  unassigned: { income: number; expenses: number; remaining: number };
+  totals: { income: number; expenses: number; remaining: number };
+  allocation: { allocated: number; requested: number; sourceRetained: number };
+  transfers: Array<{ id: number; date: string; amount: number; fromChannelId: number; toChannelId: number; note: string }>;
+  openingEntries: ChannelOpeningEntry[];
+  /** Recorded income or spending in this cycle that still has no channel (legacy records). */
+  unassignedRecords: Array<{ id: number; date: string; amount: number; type: "income" | "expense"; merchantNorm: string; note: string }>;
+  /** The Income Split rule itself, so /channels can edit what /setup saved. */
+  incomeSplit: { sourceChannelId: number; mode: ChannelSplitMode; destinations: Array<{ channelId: number; kindName: string; shareBasisPoints?: number; flatAmount?: number }> } | null;
+  goals: ChannelOverviewGoal[];
+  goalNeed: { totalMonthly: number; monthlyAvailable: number; warning: boolean };
+  savings: { channelIds: number[]; actual: number; claimed: number; unattributed: number; spentThisCycle: number };
+  cycles: Array<{ start: string; end: string }>;
+};
+
+const ALL_DATES = { from: "0000-01-01", to: "9999-12-31" } as const;
+
+/**
+ * Everything the /channels page needs for one Pay Cycle in a single call: the frozen allocation,
+ * the projection, manual transfers, goal claims and the savings view.
+ */
+export async function channelOverview(db: Db, userId: number, date: string = todayCairo(), today: string = todayCairo()): Promise<ChannelOverview> {
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    const user = await getUser(tx, userId);
+    const cycle = cycleFor(date, user.payDay);
+    const context = await loadCycleContext(tx, userId, cycle);
+    const allocations = await loadOrDeriveAllocations(tx, userId, cycle, today, context);
+    const projection = projectChannelCycle(
+      context.channels.map((channel) => channel.id),
+      context.transactions,
+      transferFlows(context.transfers),
+      allocationFlows(allocations),
+      cycleOpenings(context.openings, cycle),
+    );
+
+    let goals = await listGoals(tx, userId);
+    if (goals.some((goal) => goal.savingsConvertedAt === null && goal.saved > 0 && goal.savingsChannelId !== null)) {
+      await convertLegacyGoalSavings(tx, userId, goals, today);
+      goals = await listGoals(tx, userId);
+    }
+
+    const [lifetimeTxns, lifetimeTransfers, lifetimeAllocations] = await Promise.all([
+      listTxns(tx, userId, ALL_DATES.from, ALL_DATES.to),
+      tx.listChannelTransfers(userId, ALL_DATES.from, ALL_DATES.to),
+      tx.listAllChannelAllocations(userId),
+    ]);
+    const lifetime = projectChannelCycle(
+      context.channels.map((channel) => channel.id),
+      lifetimeTxns,
+      transferFlows(lifetimeTransfers),
+      allocationFlows(lifetimeAllocations),
+      context.openings.map((opening) => ({ channelId: opening.channelId, amount: opening.amount })),
+    );
+    const lifetimeByChannel = new Map(lifetime.channels.map((channel) => [channel.channelId, channel]));
+
+    const channelById = new Map(context.channels.map((channel) => [channel.id, channel]));
+    const allocationByChannel = new Map(allocations.map((row) => [row.channelId, row]));
+    const claimsByChannel = new Map<number, number>();
+    for (const goal of goals) {
+      if (goal.savingsChannelId === null) continue;
+      claimsByChannel.set(goal.savingsChannelId, (claimsByChannel.get(goal.savingsChannelId) ?? 0) + goal.saved);
+    }
+
+    const projectionByChannel = new Map(projection.channels.map((channel) => [channel.channelId, channel]));
+    const channels = context.channels
+      .filter((channel) => !channel.archived || projectionByChannel.has(channel.id) || allocationByChannel.has(channel.id))
+      .map((channel) => {
+        const row = projectionByChannel.get(channel.id)!;
+        const allocation = allocationByChannel.get(channel.id);
+        return {
+          channelId: channel.id,
+          kindName: channel.kindName,
+          archived: channel.archived,
+          incomeReceived: row.incomeReceived,
+          openingBalance: row.openingBalance,
+          transfersIn: row.transfersIn,
+          transfersOut: row.transfersOut,
+          expenses: row.expenses,
+          remaining: row.remaining,
+          requested: allocation?.requestedAmount ?? 0,
+          applied: allocation?.appliedAmount ?? 0,
+          mode: allocation?.mode ?? null,
+          goalClaims: claimsByChannel.get(channel.id) ?? 0,
+        };
+      });
+
+    const fundingChannelIds = [...new Set(goals.map((goal) => goal.savingsChannelId).filter((id): id is number => id !== null))];
+    const goalViews: ChannelOverviewGoal[] = goals.map((goal) => {
+      const remaining = Math.max(0, goal.target - goal.saved);
+      const channel = goal.savingsChannelId === null ? null : channelById.get(goal.savingsChannelId) ?? null;
+      return {
+        id: goal.id,
+        name: goal.name,
+        target: goal.target,
+        saved: goal.saved,
+        remaining,
+        deadline: goal.deadline,
+        monthlyContribution: goal.monthlyContribution,
+        neededPerMonth: remaining === 0 ? 0 : goal.deadline === null ? goal.monthlyContribution : Math.ceil(remaining / monthsBetween(today, goal.deadline)),
+        savingsChannelId: goal.savingsChannelId,
+        savingsChannelName: channel?.kindName ?? null,
+        savingsChannelArchived: channel?.archived ?? false,
+      };
+    });
+
+    const fixedTotal = (await listFixedItems(tx, userId)).reduce((total, item) => total + item.expectedAmount, 0);
+    const allocatedToNonGoal = allocations.reduce(
+      (total, row) => total + (fundingChannelIds.includes(row.channelId) ? 0 : row.appliedAmount),
+      0,
+    );
+    const totalMonthly = goalViews.reduce((total, goal) => total + goal.neededPerMonth, 0);
+    const monthlyAvailable = Math.max(0, projection.totalIncome - fixedTotal - allocatedToNonGoal);
+
+    let actual = 0;
+    let unattributed = 0;
+    for (const channelId of fundingChannelIds) {
+      const money = lifetimeByChannel.get(channelId)?.remaining ?? 0;
+      actual += money;
+      unattributed += Math.max(0, money - (claimsByChannel.get(channelId) ?? 0));
+    }
+    const claimed = fundingChannelIds.reduce((total, channelId) => total + (claimsByChannel.get(channelId) ?? 0), 0);
+    const spentThisCycle = projection.channels
+      .filter((channel) => fundingChannelIds.includes(channel.channelId))
+      .reduce((total, channel) => total + channel.expenses, 0);
+
+    const current = cycleFor(today, user.payDay);
+    const cycles = [current, ...completedCycles(today, user.payDay, 11)].map((c) => ({ start: c.start, end: c.end }));
+
+    const allocatedTotal = allocations.reduce((total, row) => total + row.appliedAmount, 0);
+    const splits = await tx.listRecurringChannelSplits(userId);
+    const splitView = splits
+      .map((split) => ({
+        sourceChannelId: split.sourceChannelId,
+        mode: split.mode as ChannelSplitMode,
+        destinations: split.destinations.map((destination) => ({
+          channelId: destination.channelId,
+          kindName: channelById.get(destination.channelId)?.kindName ?? `#${destination.channelId}`,
+          ...(destination.shareBasisPoints === null ? {} : { shareBasisPoints: destination.shareBasisPoints }),
+          ...(destination.flatAmount === null ? {} : { flatAmount: destination.flatAmount }),
+        })),
+      }))
+      .find((split) => split.sourceChannelId === user.incomeReceivingChannelId) ?? null;
+
+    return {
+      today,
+      payCycle: cycle,
+      isCurrent: today >= cycle.start && today <= cycle.end,
+      incomeReceivingChannelId: user.incomeReceivingChannelId,
+      channels,
+      unassigned: projection.unassigned,
+      totals: { income: projection.totalIncome, expenses: projection.totalExpenses, remaining: projection.totalRemaining },
+      allocation: {
+        allocated: allocatedTotal,
+        requested: allocations.reduce((total, row) => total + row.requestedAmount, 0),
+        sourceRetained: Math.max(0, projectionByChannel.get(user.incomeReceivingChannelId ?? -1)?.incomeReceived ?? 0),
+      },
+      transfers: context.transfers.map((transfer) => ({
+        id: transfer.id,
+        date: transfer.date,
+        amount: transfer.amount,
+        fromChannelId: transfer.fromChannelId,
+        toChannelId: transfer.toChannelId,
+        note: transfer.note,
+      })),
+      openingEntries: context.openings,
+      unassignedRecords: context.transactions
+        .filter((transaction) => (transaction.spendingChannelId ?? null) === null)
+        .map((transaction) => ({
+          id: transaction.id,
+          date: transaction.date,
+          amount: transaction.amount,
+          type: transaction.type,
+          merchantNorm: transaction.merchantNorm,
+          note: transaction.note,
+        })),
+      incomeSplit: splitView,
+      goals: goalViews,
+      goalNeed: { totalMonthly, monthlyAvailable, warning: totalMonthly > monthlyAvailable },
+      savings: { channelIds: fundingChannelIds, actual, claimed, unattributed, spentThisCycle },
+      cycles,
+    };
+  });
+}
+
+/** Converts pre-contribution goal balances into labelled opening entries, once per goal. */
+export async function convertLegacyGoalSavings(tx: Db, userId: number, goals: Awaited<ReturnType<typeof listGoals>>, today: string): Promise<void> {
+  for (const goal of goals) {
+    if (goal.savingsChannelId === null || goal.savingsConvertedAt !== null || goal.saved <= 0) continue;
+    await tx.insertChannelOpeningEntry(userId, {
+      channelId: goal.savingsChannelId,
+      date: today,
+      amount: goal.saved,
+      label: `Converted goal savings · ${goal.name}`,
+    });
+    await tx.updateGoalSavings(userId, goal.id, { savingsConvertedAt: Math.floor(Date.now() / 1000) });
+  }
+  const user = await getUser(tx, userId);
+  if (user.legacyGoalsConvertedAt === null) await tx.updateUser(userId, { legacyGoalsConvertedAt: Math.floor(Date.now() / 1000) });
 }
 
 export type { ChannelConflict };

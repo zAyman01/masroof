@@ -6,11 +6,12 @@ import {
   type FindingStatus,
   type Language,
   type Nature,
+  type RecurringSplitMode,
   type TargetKind,
   type TxnSource,
   type TxnType,
 } from "../../generated/prisma/client";
-import type { Category, Txn } from "@masroof/domain/types";
+import type { Category, Piasters, Txn } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
 import { PrismaTelegramStore } from "../telegram/prisma-store";
 import type { TelegramStore } from "../telegram/store";
@@ -19,6 +20,9 @@ import type {
   Evidence,
   ChannelTransfer,
   ChannelTransferPatch,
+  ChannelAllocationRow,
+  ChannelOpeningEntry,
+  NewChannelOpeningEntry,
   FindingStateInput,
   FindingStateRow,
   FixedItem,
@@ -138,6 +142,8 @@ export class PrismaDb implements Db {
           salary: row.salary,
           payDay: row.payDay,
           incomeReceivingChannelId: row.incomeReceivingChannelId,
+          lastSpendingChannelId: row.lastSpendingChannelId,
+          legacyGoalsConvertedAt: row.legacyGoalsConvertedAt,
         }
       : null;
   }
@@ -323,7 +329,7 @@ export class PrismaDb implements Db {
   }
 
   async spendingChannelReferences(userId: number, id: number): Promise<number> {
-    const [incomeReceiving, transactions, transfers, recurringSources, recurringDestinations] = await Promise.all([
+    const [incomeReceiving, transactions, transfers, recurringSources, recurringDestinations, allocations, openings, goals, lastUsed] = await Promise.all([
       this.client.user.count({ where: { id: userId, incomeReceivingChannelId: id } }),
       this.client.transaction.count({ where: { userId, spendingChannelId: id } }),
       this.client.channelTransfer.count({
@@ -333,8 +339,12 @@ export class PrismaDb implements Db {
       this.client.recurringChannelSplitDestination.count({
         where: { channelId: id, split: { userId } },
       }),
+      this.client.channelAllocation.count({ where: { userId, OR: [{ sourceChannelId: id }, { channelId: id }] } }),
+      this.client.channelOpeningEntry.count({ where: { userId, channelId: id } }),
+      this.client.goal.count({ where: { userId, savingsChannelId: id } }),
+      this.client.user.count({ where: { id: userId, lastSpendingChannelId: id } }),
     ]);
-    return incomeReceiving + transactions + transfers + recurringSources + recurringDestinations;
+    return incomeReceiving + transactions + transfers + recurringSources + recurringDestinations + allocations + openings + goals + lastUsed;
   }
 
   async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
@@ -435,6 +445,52 @@ export class PrismaDb implements Db {
   async deleteRecurringChannelSplit(userId: number, sourceChannelId: number): Promise<boolean> {
     const result = await this.client.recurringChannelSplit.deleteMany({ where: { userId, sourceChannelId } });
     return result.count > 0;
+  }
+
+  async listChannelAllocations(userId: number, payCycleStart: string): Promise<ChannelAllocationRow[]> {
+    const rows = await this.client.channelAllocation.findMany({ where: { userId, payCycleStart }, orderBy: { channelId: "asc" } });
+    return rows.map(toChannelAllocation);
+  }
+
+  async listAllChannelAllocations(userId: number): Promise<Array<ChannelAllocationRow & { payCycleStart: string }>> {
+    const rows = await this.client.channelAllocation.findMany({
+      where: { userId },
+      orderBy: [{ payCycleStart: "asc" }, { channelId: "asc" }],
+    });
+    return rows.map((row) => ({ ...toChannelAllocation(row), payCycleStart: row.payCycleStart }));
+  }
+
+  async replaceChannelAllocations(userId: number, payCycleStart: string, rows: ChannelAllocationRow[]): Promise<void> {
+    await this.transaction(async (tx) => {
+      const client = (tx as PrismaDb).client;
+      await client.channelAllocation.deleteMany({ where: { userId, payCycleStart } });
+      if (rows.length === 0) return;
+      await client.channelAllocation.createMany({
+        data: rows.map((row) => ({
+          userId,
+          payCycleStart,
+          sourceChannelId: row.sourceChannelId,
+          channelId: row.channelId,
+          mode: row.mode as RecurringSplitMode,
+          requestedAmount: row.requestedAmount,
+          appliedAmount: row.appliedAmount,
+          createdAt: nowSec(),
+        })),
+      });
+    });
+  }
+
+  async listChannelOpenings(userId: number): Promise<ChannelOpeningEntry[]> {
+    const rows = await this.client.channelOpeningEntry.findMany({ where: { userId }, orderBy: { id: "asc" } });
+    return rows.map((row) => ({ id: row.id, channelId: row.channelId, date: row.date, amount: row.amount, label: row.label, createdAt: row.createdAt }));
+  }
+
+  async insertChannelOpeningEntry(userId: number, entry: NewChannelOpeningEntry): Promise<number> {
+    const row = await this.client.channelOpeningEntry.create({
+      data: { userId, channelId: entry.channelId, date: entry.date, amount: entry.amount, label: entry.label, createdAt: nowSec() },
+      select: { id: true },
+    });
+    return row.id;
   }
 
   async insertEvidence(userId: number, rows: NewEvidence[]): Promise<Evidence[]> {
@@ -549,6 +605,8 @@ export class PrismaDb implements Db {
       saved: g.saved,
       deadline: g.deadline,
       monthlyContribution: g.monthlyContribution,
+      savingsChannelId: g.savingsChannelId,
+      savingsConvertedAt: g.savingsConvertedAt,
     }));
   }
 
@@ -559,6 +617,8 @@ export class PrismaDb implements Db {
       saved: goal.saved,
       deadline: goal.deadline,
       monthlyContribution: goal.monthlyContribution,
+      savingsChannelId: goal.savingsChannelId ?? null,
+      savingsConvertedAt: goal.savingsConvertedAt ?? null,
     };
     if (goal.id === undefined) {
       const row = await this.client.goal.create({ data: { userId, ...data }, select: { id: true } });
@@ -567,6 +627,20 @@ export class PrismaDb implements Db {
     const result = await this.client.goal.updateMany({ where: { id: goal.id, userId }, data });
     if (result.count === 0) throw new Error(`Goal not found: ${goal.id}`);
     return goal.id;
+  }
+
+  async updateGoalSavings(
+    userId: number,
+    id: number,
+    patch: { saved?: Piasters; savingsChannelId?: number | null; savingsConvertedAt?: number | null },
+  ): Promise<boolean> {
+    const data: Prisma.GoalUncheckedUpdateManyInput = {};
+    if (patch.saved !== undefined) data.saved = patch.saved;
+    if (patch.savingsChannelId !== undefined) data.savingsChannelId = patch.savingsChannelId;
+    if (patch.savingsConvertedAt !== undefined) data.savingsConvertedAt = patch.savingsConvertedAt;
+    if (Object.keys(data).length === 0) return true;
+    const result = await this.client.goal.updateMany({ where: { id, userId }, data });
+    return result.count > 0;
   }
 
   async deleteGoal(userId: number, id: number): Promise<boolean> {
@@ -702,6 +776,22 @@ function toSpendingChannel(row: {
   createdAt: number;
 }): SpendingChannel {
   return { id: row.id, kindName: row.kindName, normalizedKindName: row.normalizedKindName, archived: row.archived, createdAt: row.createdAt };
+}
+
+function toChannelAllocation(row: {
+  sourceChannelId: number;
+  channelId: number;
+  mode: "percentage" | "flat_amount";
+  requestedAmount: number;
+  appliedAmount: number;
+}): ChannelAllocationRow {
+  return {
+    sourceChannelId: row.sourceChannelId,
+    channelId: row.channelId,
+    mode: row.mode,
+    requestedAmount: row.requestedAmount,
+    appliedAmount: row.appliedAmount,
+  };
 }
 
 function toRecurringChannelSplit(row: {

@@ -41,6 +41,7 @@ export function ConfirmCard({
   source,
   categories,
   spendingChannels = [],
+  defaultChannelId = null,
   today,
   evidenceIds = [],
   onCancel,
@@ -54,6 +55,8 @@ export function ConfirmCard({
   source: EntrySource;
   categories: CategoryOption[];
   spendingChannels?: SpendingChannelOption[];
+  /** The channel the user used last; drafts that name none start there instead of unassigned. */
+  defaultChannelId?: number | null;
   today: string;
   evidenceIds?: number[];
   onCancel: () => void;
@@ -68,7 +71,7 @@ export function ConfirmCard({
   const ids = useId();
   const [batchId] = useState(() => crypto.randomUUID());
   const [rows, setRows] = useState<Row[]>(() =>
-    drafts.map((d) => ({ draft: d, amountText: piastersToEgpText(d.amount) })),
+    drafts.map((d) => ({ draft: { ...d, spendingChannelId: d.spendingChannelId ?? defaultChannelId ?? null }, amountText: piastersToEgpText(d.amount) })),
   );
   const [submitting, setSubmitting] = useState(false);
   // Synchronous guard: two taps in the same frame both see submitting === false.
