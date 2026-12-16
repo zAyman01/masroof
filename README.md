@@ -250,6 +250,17 @@ Free web services have no pre-deploy command and cannot run one-off jobs, so app
 pnpm --filter masroof-backend exec prisma migrate deploy
 ```
 
+### Supabase authentication URLs
+
+Point Supabase at the deployed frontend, or every confirmation and recovery link falls back to the project's Site URL:
+
+| Supabase → Authentication → URL Configuration | Value |
+|---|---|
+| **Site URL** | `https://masroof-web.onrender.com` |
+| **Redirect URLs** | add `https://masroof-web.onrender.com/auth/confirm` and `https://masroof-web.onrender.com/**` |
+
+Confirm the *Confirm signup* and *Reset password* email templates link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup` (and `type=recovery`) so they follow the Site URL when it changes.
+
 ### Custom domains
 
 Put **both** services on the same registrable domain — for example `app.example.com` for the frontend and `api.example.com` for the API. `*.onrender.com` already satisfies this. If only the frontend moves to a custom domain, the session cookie becomes cross-site and browsers block it, which breaks sign-in in production.
