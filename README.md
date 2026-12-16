@@ -223,7 +223,7 @@ Set these in the Render Dashboard, not in a committed file.
 | Service | Variable | Required | Notes |
 |---|---|---|---|
 | `masroof-api` | `DATABASE_URL`, `DIRECT_URL` | yes | Supabase pooled / direct URLs. `DIRECT_URL` is only used by the Prisma CLI. |
-| `masroof-api` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | yes | `SUPABASE_SERVICE_ROLE_KEY` is a server-side secret. |
+| `masroof-api` | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | yes | `SUPABASE_SERVICE_ROLE_KEY` is a server-side secret. `SUPABASE_ANON_KEY` is the publishable key used for the auth endpoints. |
 | `masroof-api` | `SUPABASE_STORAGE_BUCKET` | no | Defaults to `bill-evidence`. |
 | `masroof-api` | `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `WHISPER_API_KEY` | yes | Model chain and speech. The API returns 503 without them. |
 | `masroof-api` | `FRONTEND_ORIGINS` | yes | Comma-separated CORS allowlist, e.g. `https://masroof-web.onrender.com`. |
@@ -277,6 +277,7 @@ Put **both** services on the same registrable domain — for example `app.exampl
 | `DATABASE_URL` | Required | Pooled (transaction) PostgreSQL/Supabase URL used at runtime. |
 | `DIRECT_URL` | Required (migrations) | Direct/session URL used by Prisma CLI (`backend/prisma7.config.ts`). |
 | `SUPABASE_URL` | Required | Project URL. Verifies JWTs via `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` and connects Storage. |
+| `SUPABASE_ANON_KEY` | Required | Publishable key. The API uses it for the public auth operations (sign in, sign up, recovery) so Supabase's own abuse protection applies on top of our rate limiter. |
 | `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | **Receipt** **Evidence** | Server-side secret only. Bucket defaults to `bill-evidence`. |
 | `OPENROUTER_API_KEY` | Parse & assistant | Without it `/api/parse` and `/api/agent` return HTTP 503. Optional: `OPENROUTER_MODELS`, `GUARD_MODEL`, `OPENROUTER_BASE_URL`, `OPENROUTER_APP_URL`, `OPENROUTER_APP_NAME`. |
 | `WHISPER_API_KEY`, `WHISPER_BASE_URL`, `WHISPER_MODEL` | Voice transcription | Uses Groq (`https://api.groq.com/openai/v1`, `whisper-large-v3-turbo`) by default; without `WHISPER_API_KEY` voice routes return HTTP 503. |
