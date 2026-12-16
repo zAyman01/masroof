@@ -168,7 +168,7 @@ cp frontend/.env.example frontend/.env
 
 Minimum variables to boot and sign in:
 - `backend/.env`: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `OPENROUTER_API_KEY`, `WHISPER_API_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` (required for **Receipt** uploads).
-- `frontend/.env`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `APP_ORIGIN` (defaults to `http://localhost:3000` in dev; required in production), and optional `BACKEND_ORIGIN` (default `http://127.0.0.1:3001`).
+- `frontend/.env`: `NEXT_PUBLIC_API_URL` (the API origin, default `http://127.0.0.1:3001`) and optional `NEXT_PUBLIC_APP_URL` (default `http://localhost:3000`). The frontend is a static site: every value is read at build time.
 
 ### 3. Set up the database
 
@@ -199,15 +199,19 @@ Open `http://localhost:3000`, create an account on `/signup` (or sign in at `/lo
 
 ## Deploying to Render
 
-Masroof deploys to Render as **two Web Services** built from this one repository: `masroof-api` (the Hono API, rooted at `backend/`) and `masroof-web` (the Next.js app, rooted at `frontend/`). Both use the native Node runtime and the pnpm workspace. See [ADR 0015](docs/adr/0015-migrate-hosting-to-render.md) for why the frontend is a Web Service and not a Render Static Site.
+Masroof deploys to Render as **one Web Service and one Static Site** built from this one repository: `masroof-api` (the Hono API, rooted at `backend/`) and `masroof-web` (the Next.js static export, rooted at `frontend/`). The frontend has no server: it is built to static files and published to Render's CDN, and the browser calls the API directly. See [ADR 0015](docs/adr/0015-migrate-hosting-to-render.md) for the hosting move and [ADR 0017](docs/adr/0017-static-frontend-api-owned-session.md) for the static frontend.
 
-| | `masroof-api` | `masroof-web` |
+| | `masroof-api` (Web Service) | `masroof-web` (Static Site) |
 |---|---|---|
 | Root Directory | `backend` | `frontend` |
-| Build Command | `corepack enable && pnpm install --frozen-lockfile && pnpm --filter masroof-backend db:generate` | `corepack enable && pnpm install --frozen-lockfile && pnpm --filter masroof-frontend build` |
-| Start Command | `pnpm --filter masroof-backend start` | `pnpm --filter masroof-frontend start` |
-| Health Check Path | `/health` | `/` |
+| Build Command | `pnpm install --frozen-lockfile && pnpm --filter masroof-backend db:generate` | `pnpm install --frozen-lockfile && pnpm --filter masroof-frontend build` |
+| Start Command | `pnpm --filter masroof-backend start` | — (the build publishes `out/`) |
+| Publish Directory | — | `./out` |
+| Health Check Path | `/health` | — |
 | Node version | `NODE_VERSION=22.22.0` | `NODE_VERSION=22.22.0` |
+
+> Do **not** prefix the build command with `corepack enable`: Render's image already has pnpm on the
+> PATH and `corepack enable` fails there with a read-only filesystem error.
 
 Add a **Build Filter** to each service so it only rebuilds for its own changes. `packages/domain/**` must be included on **both** — it is the shared workspace package both apps compile from.
 
@@ -230,17 +234,15 @@ Set these in the Render Dashboard, not in a committed file.
 | `masroof-api` | `APP_ORIGIN` | yes | The frontend origin, used in Telegram replies. |
 | `masroof-api` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | yes | Bot credentials. |
 | `masroof-api` | `TELEGRAM_WEBHOOK_URL` | yes | e.g. `https://masroof-api.onrender.com/telegram/webhook`. **Set this in production** — without it the API falls back to long-polling, which stops working when a Free instance sleeps. |
-| `masroof-web` | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Inlined into the browser bundle at **build** time. |
+| `masroof-web` | `NEXT_PUBLIC_API_URL` | yes | The API origin the browser calls directly. Build-time: it is inlined into the bundle. |
 | `masroof-web` | `NEXT_PUBLIC_APP_URL` | yes | Build-time. `metadataBase` and Open Graph image URLs. |
-| `masroof-web` | `APP_ORIGIN` | yes | Build-time *and* runtime. **Mandatory** — the API throws in production without it, and the value must match `FRONTEND_ORIGINS` on the API. |
-| `masroof-web` | `BACKEND_ORIGIN` | yes | The public API origin, e.g. `https://masroof-api.onrender.com`. |
 
 Also set `COREPACK_ENABLE_DOWNLOAD_PROMPT=0` on both services so the pinned `pnpm` version downloads without prompting.
 
 ### Two traps
 
 - **Never set `NODE_ENV` yourself.** Render sets `NODE_ENV=production` at *runtime* only. If you also set it at build time, pnpm skips devDependencies, `tsx` and `prisma` disappear, and the API will not boot.
-- **Free instances sleep.** A Free web service spins down after 15 idle minutes and takes about a minute to wake. The first request after a sleep is slow; the frontend's `experimental.proxyTimeout` (120 s) covers the API's cold start.
+- **Free instances sleep.** The API spins down after 15 idle minutes and takes about a minute to wake. The static site is always up, so the first API call after a sleep is the slow one; the API's own health checks keep it warm while it is in use.
 
 ### Database migrations
 
@@ -288,9 +290,8 @@ Put **both** services on the same registrable domain — for example `app.exampl
 
 | Variable | Needed for | Notes |
 |---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Required | Project Settings -> API. Without them auth actions fail. |
-| `APP_ORIGIN` | Required in production | Canonical site origin (e.g. `https://masroof.app`) used to build email confirmation/recovery links. Defaults to `http://localhost:3000` in development. |
-| `BACKEND_ORIGIN` | Optional | Backend origin for `frontend/src/proxy.ts` and server fetches. Defaults to `http://127.0.0.1:3001`. |
+| `NEXT_PUBLIC_API_URL` | Required | The API origin the browser calls directly (e.g. `https://masroof-api.onrender.com`). Build-time: it is inlined into the bundle. Must be on the same registrable domain as the frontend, or the session cookie becomes cross-site and browsers block it. |
+| `NEXT_PUBLIC_APP_URL` | Optional | Public app URL used by `metadataBase` and Open Graph images. Defaults to `http://localhost:3000` in development. |
 
 > Never commit `.env` or `.env.local` files; they are gitignored.
 
@@ -391,7 +392,7 @@ Brand mark geometry is defined by [ADR 0008](docs/adr/0008-simplified-brand-mark
 | [docs/SPEC.md](docs/SPEC.md) | Original product, data, and AI specification (with update notes) |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | Sourced Egyptian market & API pricing research |
 | [docs/ROADMAP-platform.md](docs/ROADMAP-platform.md) | Multi-user auth, Telegram channel, scheduler, and PWA phases |
-| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0009`, `0011`–`0015`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, self-service email/password auth, Telegram channel actions, per-cycle allocation snapshots, shared savings channel, Render hosting) |
+| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0009`, `0011`–`0017`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, self-service email/password auth, Telegram channel actions, per-cycle allocation snapshots, shared savings channel, Render hosting, API-owned session cookie, static frontend) |
 | [docs/superpowers/](docs/superpowers) | Design specs and implementation plans for Phase 1 multi-user, frontend redesign, and Daftar visual system |
 | [docs/demo-script.md](docs/demo-script.md) | 3–5 minute live demo walkthrough |
 | [AGENTS.md](AGENTS.md) | Repository rules and quality gates |

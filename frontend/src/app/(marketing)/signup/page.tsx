@@ -1,13 +1,22 @@
-import { SignupForm } from "@/components/SignupForm";
-import { dict } from "@/lib/i18n";
-import { resolveLang } from "@/lib/lang";
+"use client";
 
-export default async function SignupPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const lang = await resolveLang();
-  const { next } = await searchParams;
-  return <SignupForm t={dict(lang)} lang={lang} next={typeof next === "string" ? next : undefined} />;
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { SignupForm } from "@/components/SignupForm";
+import { useDict, useLang } from "@/lib/use-dict";
+
+export default function SignupPage() {
+  // useSearchParams needs a Suspense boundary in a prerendered route.
+  return (
+    <Suspense fallback={null}>
+      <SignupInner />
+    </Suspense>
+  );
+}
+
+function SignupInner() {
+  const t = useDict();
+  const lang = useLang();
+  const searchParams = useSearchParams();
+  return <SignupForm t={t} lang={lang} next={searchParams.get("next") ?? undefined} />;
 }

@@ -1,10 +1,11 @@
-import { NotebookLoader } from "@/components/NotebookLoader";
-import { dict } from "@/lib/i18n";
-import { resolveLang } from "@/lib/lang";
+"use client";
 
-/** Shown only while a route's server data loads. */
-export default async function Loading() {
-  const t = dict(await resolveLang());
+import { NotebookLoader } from "@/components/NotebookLoader";
+import { useDict } from "@/lib/use-dict";
+
+/** Shown only while a route's data loads. */
+export default function Loading() {
+  const t = useDict();
   return (
     <div className="grid min-h-[60vh] place-items-center">
       <NotebookLoader label={t.loaderFetching} />

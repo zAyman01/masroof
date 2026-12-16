@@ -18,6 +18,9 @@ const immutableHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // The frontend is deployed as a static site: there is no server to run the auth proxy, the
+  // Server Actions or the route handlers. Everything dynamic lives in the API.
+  output: "export",
   transpilePackages: ["@masroof/domain"],
   images: {
     formats: ["image/avif", "image/webp"],

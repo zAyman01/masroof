@@ -1,17 +1,19 @@
+"use client";
+
 import Link from "next/link";
+import { LangToggle } from "@/components/LangToggle";
 import { Logo } from "@/components/Logo";
 import { ResetPasswordForm } from "@/components/ResetPasswordForm";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { dict } from "@/lib/i18n";
-import { resolveLang } from "@/lib/lang";
+import { useDict, useLang } from "@/lib/use-dict";
+import { useSignOutMutation } from "@/store/api";
 
-export const dynamic = "force-dynamic";
-
-export default async function ResetPasswordPage() {
-  const lang = await resolveLang();
-  const t = dict(lang);
+export default function ResetPasswordPage() {
+  const t = useDict();
+  const lang = useLang();
   const toggleTo = lang === "ar" ? "en" : "ar";
-  const toggleLabel = lang === "ar" ? "English" : "عربي";
+  const toggleLabel = lang === "ar" ? "English" : "العربية";
+  const [signOut] = useSignOutMutation();
 
   return (
     <div className="flex min-h-full flex-1 flex-col paper-stock">
@@ -21,20 +23,23 @@ export default async function ResetPasswordPage() {
             <Logo className="text-green" />
           </Link>
           <div className="flex items-center gap-2 sm:gap-3">
-            <a
-              href={`/lang?to=${toggleTo}&next=/reset-password`}
-              lang={toggleTo}
+            <LangToggle
+              to={toggleTo}
               className="inline-flex min-h-11 items-center px-2 text-xs sm:text-sm font-medium text-ink-2 underline decoration-transparent decoration-2 underline-offset-[7px] hover:text-ink hover:decoration-margin"
             >
               {toggleLabel}
-            </a>
+            </LangToggle>
             <ThemeToggle t={t} />
-            <a
-              href="/auth/signout"
+            <button
+              type="button"
+              onClick={() => {
+                void signOut();
+                window.location.assign("/login");
+              }}
               className="inline-flex min-h-11 items-center rounded-full border border-rule px-3 text-xs font-bold text-ink-2 transition-colors hover:border-ink hover:text-ink sm:px-4 sm:text-sm"
             >
               {t.signOut}
-            </a>
+            </button>
           </div>
         </div>
       </header>

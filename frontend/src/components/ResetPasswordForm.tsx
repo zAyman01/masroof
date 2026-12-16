@@ -8,7 +8,7 @@ import { PasswordInput } from "@/components/auth/PasswordInput";
 import { FieldError } from "@/components/FieldError";
 import { useReduced } from "@/components/motion/MotionRoot";
 import { NotebookLoader } from "@/components/NotebookLoader";
-import { completePasswordReset } from "@/lib/auth-actions";
+import { apiFailureReason, useCompleteResetMutation, useSignOutMutation } from "@/store/api";
 import type { Dict, Lang } from "@/lib/i18n";
 import { validateNewPassword } from "@/lib/password";
 
@@ -23,6 +23,8 @@ export function ResetPasswordForm({ t, lang }: { t: Dict; lang: Lang }) {
   const [busy, setBusy] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [completeReset] = useCompleteResetMutation();
+  const [signOut] = useSignOutMutation();
 
   function mapPasswordError(reason: "password_too_short" | "password_too_long" | "password_mismatch" | "same_password" | "weak_password"): string {
     if (reason === "password_too_short") return t.passwordTooShort;
@@ -41,19 +43,31 @@ export function ResetPasswordForm({ t, lang }: { t: Dict; lang: Lang }) {
     setError(undefined);
     setExpired(false);
 
-    const res = await completePasswordReset(password, confirmPassword);
-    if (!res.ok) {
+    try {
+      const res = await completeReset({ password, confirmPassword }).unwrap();
+      if (!res.ok) {
+        setBusy(false);
+        const reason = res.reason;
+        if (reason === "session_expired") {
+          setExpired(true);
+          return setError(t.resetSessionExpired);
+        }
+        if (reason === "rate_limit") return setError(t.loginRateLimited);
+        if (reason === "failed") return setError(t.resetError);
+        return setError(mapPasswordError(reason as Parameters<typeof mapPasswordError>[0]));
+      }
+      window.location.assign(res.redirectTo ?? "/dashboard");
+    } catch (e) {
       setBusy(false);
-      if (res.reason === "session_expired") {
+      const reason = apiFailureReason(e);
+      if (reason === "session_expired") {
         setExpired(true);
         return setError(t.resetSessionExpired);
       }
-      if (res.reason === "rate_limit") return setError(t.loginRateLimited);
-      if (res.reason === "failed") return setError(t.resetError);
-      return setError(mapPasswordError(res.reason));
+      if (reason === "rate_limit") return setError(t.loginRateLimited);
+      if (reason === "failed") return setError(t.resetError);
+      return setError(mapPasswordError(reason as Parameters<typeof mapPasswordError>[0]));
     }
-
-    window.location.assign(res.redirectTo);
   }
 
   const errId = `${ids}-err`;
@@ -132,9 +146,16 @@ export function ResetPasswordForm({ t, lang }: { t: Dict; lang: Lang }) {
         </button>
 
         <p className="text-center text-sm text-ink-2">
-          <a href="/auth/signout" className="font-bold text-ink-2 underline decoration-rule underline-offset-4 hover:text-ink">
+          <button
+            type="button"
+            onClick={() => {
+              void signOut();
+              window.location.assign("/login");
+            }}
+            className="font-bold text-ink-2 underline decoration-rule underline-offset-4 hover:text-ink"
+          >
             {t.cancelAndSignOut}
-          </a>
+          </button>
         </p>
       </m.form>
     </AuthShell>

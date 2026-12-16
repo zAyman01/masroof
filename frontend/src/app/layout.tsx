@@ -1,11 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Alexandria } from "next/font/google";
-import { InkCursor } from "@/components/InkCursor";
-import { MotionRoot } from "@/components/motion/MotionRoot";
-import { Toaster } from "@/components/ui/sonner";
-import { dict, dirOf } from "@/lib/i18n";
+import { RootChrome } from "@/components/RootChrome";
+import { Providers } from "@/store/providers";
 import { INTRO_INIT_SCRIPT } from "@/lib/intro";
-import { resolveLang } from "@/lib/lang";
+import { LANG_INIT_SCRIPT } from "@/lib/lang-client";
 import { marketingCopy } from "@/lib/marketing-copy";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
@@ -25,9 +23,10 @@ const alexandria = Alexandria({
 const NO_MOTION_CSS =
   "[data-m]{opacity:1!important;clip-path:none!important;transform:none!important;stroke-dasharray:none!important;stroke-dashoffset:0!important}[data-m=cover]{display:none!important}";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const lang = await resolveLang();
-  const c = marketingCopy(lang);
+export function generateMetadata(): Metadata {
+  // The static export bakes one language into the HTML, so the metadata is the Arabic one. Arabic
+  // is the default interface language.
+  const c = marketingCopy("ar");
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   return {
     metadataBase: new URL(appUrl),
@@ -47,21 +46,19 @@ export const viewport: Viewport = {
   ],
 };
 
-export default async function RootLayout({ children }: LayoutProps<"/">) {
-  // Language comes from the profile (signed in) or a cookie (signed out), so nothing is prerendered.
-  const lang = await resolveLang();
-  const t = dict(lang);
-  const dir = dirOf(lang);
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  // Arabic is the baked-in default; LANG_INIT_SCRIPT corrects it before the first paint.
   return (
-    <html lang={lang} dir={dir} className={`${alexandria.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="ar" dir="rtl" className={`${alexandria.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <link
           rel="preload"
-          href={lang === "ar" ? "/fonts/playpen-sans-arabic-arabic.woff2" : "/fonts/playpen-sans-arabic-latin.woff2"}
+          href="/fonts/playpen-sans-arabic-arabic.woff2"
           as="font"
           type="font/woff2"
           crossOrigin="anonymous"
         />
+        <script dangerouslySetInnerHTML={{ __html: LANG_INIT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: INTRO_INIT_SCRIPT }} />
         <noscript>
@@ -69,15 +66,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         </noscript>
       </head>
       <body className="flex min-h-dvh flex-col bg-desk text-foreground" suppressHydrationWarning>
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:ring-2 focus:ring-ring"
-        >
-          {t.skipToContent}
-        </a>
-        <InkCursor />
-        <MotionRoot dir={dir}>{children}</MotionRoot>
-        <Toaster dir={dir} position="bottom-center" mobileOffset={{ bottom: 84 }} />
+        <Providers>
+          <RootChrome>{children}</RootChrome>
+        </Providers>
       </body>
     </html>
   );

@@ -6,8 +6,10 @@ import { authInkButton } from "@/components/auth/AuthShell";
 import { Logo } from "@/components/Logo";
 import { NotebookLoader } from "@/components/NotebookLoader";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { confirmAuthLink } from "@/lib/auth-actions";
 import { dict, dirOf, type Lang } from "@/lib/i18n";
+import { useConfirmLinkMutation } from "@/store/api";
+
+type FailureReason = "invalid_link" | "expired_or_used" | "pkce_mismatch" | "rate_limit" | "failed";
 
 /**
  * Scanner-safe email confirmation and password recovery landing screen.
@@ -33,11 +35,12 @@ export function ConfirmAuthForm({
 }) {
   const [lang, setLang] = useState<Lang>(initialLang);
   const [busy, setBusy] = useState(false);
+  const [confirmLink] = useConfirmLinkMutation();
   const isRecovery = type === "recovery" || flow === "recovery";
   const hasParams = Boolean((tokenHash && type) || code);
-  const [failureReason, setFailureReason] = useState<
-    null | "invalid_link" | "expired_or_used" | "pkce_mismatch" | "rate_limit" | "failed"
-  >(initialError ? "expired_or_used" : hasParams ? null : "invalid_link");
+  const [failureReason, setFailureReason] = useState<FailureReason | null>(
+    initialError ? "expired_or_used" : hasParams ? null : "invalid_link",
+  );
 
   useEffect(() => {
     if (window.location.search) {
@@ -51,13 +54,19 @@ export function ConfirmAuthForm({
   async function confirm() {
     if (busy) return;
     setBusy(true);
-    const res = await confirmAuthLink({ tokenHash, type, code, flow, next });
-    if (!res.ok) {
+    try {
+      const res = await confirmLink({ tokenHash, type, code, flow, next }).unwrap();
+      if (!res.ok) {
+        setBusy(false);
+        setFailureReason(res.reason as FailureReason);
+        return;
+      }
+      window.location.assign(res.redirectTo);
+    } catch (e) {
       setBusy(false);
-      setFailureReason(res.reason);
-      return;
+      const reason = (e as { data?: { reason?: string } })?.data?.reason;
+      setFailureReason((reason as FailureReason | undefined) ?? "failed");
     }
-    window.location.assign(res.redirectTo);
   }
 
   function failureMessage(): string {

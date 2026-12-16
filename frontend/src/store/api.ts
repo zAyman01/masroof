@@ -1,0 +1,307 @@
+import { createApi, fetchBaseQuery, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
+import { API_URL } from "@/lib/api-url";
+import type { CategoryOption } from "@/lib/category-options";
+import type { DashboardDto, LedgerRow } from "@/lib/dashboard";
+import type { ChannelOverview } from "@/lib/channels";
+import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
+import type { GoalView } from "@/services/goals";
+import type { Category } from "@masroof/domain/types";
+import type { Finding } from "@masroof/domain/finding";
+import type { Target, TargetProgress } from "@/services/coach";
+
+/**
+ * The API origin. It is a build-time variable because the browser calls the API directly - there
+ * is no server to read it at runtime. Both services must stay on one registrable domain so the
+ * session cookie keeps being same-site.
+ */
+export { API_URL };
+
+/** The typed failure reason from an API error, or a generic one. */
+export function apiFailureReason(error: unknown): string {
+  const reason = (error as { data?: { reason?: string } })?.data?.reason;
+  return typeof reason === "string" ? reason : "failed";
+}
+
+/** The retry delay from a rate-limited API error, in seconds. */
+export function apiRetryAfter(error: unknown): number | undefined {
+  const retry = (error as { data?: { retryAfterSec?: number } })?.data?.retryAfterSec;
+  return typeof retry === "number" ? retry : undefined;
+}
+
+export type ProfileDto = {
+  id: number;
+  name: string;
+  language: "ar" | "en";
+  salary: number;
+  payDay: number;
+};
+
+export type SettingsDto = {
+  name: string;
+  language: "ar" | "en";
+  salary: number;
+  payDay: number;
+  fixedItems: Array<{ name: string; categoryKey: string; expected: number }>;
+};
+
+export type ChannelSetupDto = {
+  spendingChannels: SpendingChannelOption[];
+  incomeReceivingChannelId: number | null;
+  lastUsedChannelId: number | null;
+};
+
+export type RecurringSplitDto = {
+  recurringChannelSplits: Array<{
+    sourceChannelId: number;
+    mode: "percentage" | "flat_amount";
+    destinations: Array<{ channelId: number; shareBasisPoints?: number; flatAmount?: number }>;
+  }>;
+};
+
+export type InsightsDto = {
+  suppressed: boolean;
+  findings: Finding[];
+  targets: Array<{ target: Target; progress: TargetProgress | null }>;
+  categories: Category[];
+  safePerDay: number;
+  recurring: Array<{
+    seriesKey: string;
+    merchantNorm: string;
+    amounts: number[];
+    lastAmount: number;
+    priceChangePct: number | null;
+    evidenceIds: number[];
+  }>;
+};
+
+export type TelegramStatusDto = {
+  configured: boolean;
+  botUsername: string | null;
+  botUrl: string | null;
+  linked: boolean;
+  linkedAt: string | null;
+};
+
+type ChannelRow = { channelId: number; kindName: string; incomeReceived: number; transfersIn: number; transfersOut: number; expenses: number; remaining: number };
+type UnassignedRow = { income: number; expenses: number; remaining: number };
+export type ChannelCycleReport = { channels: ChannelRow[]; unassigned: UnassignedRow };
+
+export type AuthFailure = {
+  ok: false;
+  reason: string;
+  retryAfterSec?: number;
+};
+
+export type AuthOk = { ok: true; confirmed?: boolean; redirectTo?: string };
+
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: `${API_URL}/api`,
+  // The session cookie lives on the API origin, so every call has to carry it.
+  credentials: "include",
+});
+
+/**
+ * A 401 means the session is gone (revoked, signed out elsewhere). Ask the API to drop its
+ * cookies and send the user to the sign-in page instead of showing a generic error.
+ */
+const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (args, api, extra) => {
+  const result = await rawBaseQuery(args, api, extra);
+  if (result.error?.status === 401 && typeof window !== "undefined") {
+    void rawBaseQuery({ url: "auth/signout", method: "POST" }, api, extra);
+    window.location.assign("/login");
+  }
+  return result;
+};
+
+export const apiSlice = createApi({
+  reducerPath: "api",
+  baseQuery,
+  tagTypes: ["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence"],
+  endpoints: (builder) => ({
+    // ---- reads -------------------------------------------------------------
+    profile: builder.query<{ profile: ProfileDto | null }, void>({
+      query: () => "profile",
+      providesTags: ["Profile"],
+    }),
+    categories: builder.query<{ categories: CategoryOption[] }, void>({
+      query: () => "categories",
+      providesTags: ["Categories"],
+    }),
+    settings: builder.query<SettingsDto, void>({
+      query: () => "settings",
+      providesTags: ["Settings", "Profile"],
+    }),
+    dashboard: builder.query<DashboardDto, { today: string }>({
+      query: ({ today }) => ({ url: "dashboard", params: { today } }),
+      providesTags: ["Dashboard"],
+    }),
+    insights: builder.query<InsightsDto, { today: string }>({
+      query: ({ today }) => ({ url: "insights", params: { today } }),
+      providesTags: ["Insights"],
+    }),
+    ledger: builder.query<{ rows: LedgerRow[] }, { today: string; year?: string; month?: string }>({
+      query: ({ today, year, month }) => ({ url: "ledger", params: { today, year, month } }),
+      providesTags: ["Ledger"],
+    }),
+    goals: builder.query<{ goals: GoalView[] }, { today: string }>({
+      query: ({ today }) => ({ url: "goals", params: { today } }),
+      providesTags: ["Goals"],
+    }),
+    channelOverview: builder.query<ChannelOverview, { date?: string }>({
+      query: ({ date }) => ({ url: "spending-channels/overview", params: date ? { date } : {} }),
+      providesTags: ["Channels"],
+    }),
+    channelCycle: builder.query<ChannelCycleReport, { date: string }>({
+      query: ({ date }) => ({ url: "spending-channels/cycle", params: { date } }),
+      providesTags: ["Channels"],
+    }),
+    spendingChannels: builder.query<ChannelSetupDto, void>({
+      query: () => "spending-channels",
+      providesTags: ["Channels"],
+    }),
+    recurringSplits: builder.query<RecurringSplitDto, void>({
+      query: () => "recurring-channel-splits",
+      providesTags: ["Splits"],
+    }),
+    telegramStatus: builder.query<TelegramStatusDto, void>({
+      query: () => "telegram/status",
+      providesTags: ["Telegram"],
+    }),
+    evidence: builder.query<{ evidence: Array<{ id: number; transactionId: number; url: string; mimeType: string }> }, { ids: number[] }>({
+      query: ({ ids }) => ({ url: "evidence", params: { ids: ids.join(",") } }),
+      providesTags: ["Evidence"],
+    }),
+
+    // ---- auth --------------------------------------------------------------
+    signIn: builder.mutation<AuthOk | AuthFailure, { email: string; password: string }>({
+      query: (body) => ({ url: "auth/signin", method: "POST", body }),
+    }),
+    signUp: builder.mutation<AuthOk | AuthFailure, { email: string; password: string; confirmPassword: string; next?: string }>({
+      query: (body) => ({ url: "auth/signup", method: "POST", body }),
+    }),
+    resendConfirmation: builder.mutation<AuthOk | AuthFailure, { email: string; next?: string }>({
+      query: (body) => ({ url: "auth/resend", method: "POST", body }),
+    }),
+    requestRecovery: builder.mutation<AuthOk | AuthFailure, { email: string }>({
+      query: (body) => ({ url: "auth/recovery", method: "POST", body }),
+    }),
+    confirmLink: builder.mutation<
+      (AuthOk & { redirectTo: string }) | (AuthFailure & { isRecovery: boolean }),
+      { tokenHash?: string; type?: string; code?: string; flow?: string; next?: string }
+    >({
+      query: (body) => ({ url: "auth/confirm", method: "POST", body }),
+    }),
+    completeReset: builder.mutation<AuthOk | AuthFailure, { password: string; confirmPassword: string }>({
+      query: (body) => ({ url: "auth/reset", method: "POST", body }),
+    }),
+    signOut: builder.mutation<{ ok: boolean }, void>({
+      query: () => ({ url: "auth/signout", method: "POST" }),
+      invalidatesTags: ["Profile"],
+    }),
+
+    // ---- writes ------------------------------------------------------------
+    updateProfileLanguage: builder.mutation<unknown, { language: "ar" | "en" }>({
+      query: (body) => ({ url: "profile", method: "PATCH", body }),
+      invalidatesTags: ["Profile", "Settings"],
+    }),
+    saveSettings: builder.mutation<unknown, Omit<SettingsDto, "fixedItems"> & { fixedItems: Array<{ name: string; categoryKey: string; expected: string }> }>({
+      query: (body) => ({ url: "settings", method: "POST", body }),
+      invalidatesTags: ["Settings", "Profile", "Dashboard", "Ledger", "Goals"],
+    }),
+    createSpendingChannels: builder.mutation<unknown, { kindNames: string[]; incomeReceivingChannelKindName: string; incomeSplit?: unknown }>({
+      query: (body) => ({ url: "spending-channels", method: "POST", body }),
+      invalidatesTags: ["Channels", "Splits", "Dashboard"],
+    }),
+    upsertRecurringSplit: builder.mutation<unknown, RecurringSplitDto["recurringChannelSplits"][number]>({
+      query: (body) => ({ url: "recurring-channel-splits", method: "PUT", body }),
+      invalidatesTags: ["Splits", "Channels", "Dashboard"],
+    }),
+    deleteRecurringSplit: builder.mutation<unknown, number>({
+      query: (sourceId) => ({ url: `recurring-channel-splits/${sourceId}`, method: "DELETE" }),
+      invalidatesTags: ["Splits", "Channels", "Dashboard"],
+    }),
+    createGoal: builder.mutation<unknown, { name: string; target: string; saved: string; deadline?: string | null; monthlyContribution: string; savingsChannelId?: number }>({
+      query: (body) => ({ url: "goals", method: "POST", body }),
+      invalidatesTags: ["Goals", "Dashboard", "Channels"],
+    }),
+    contributeGoal: builder.mutation<{ claimed: number; transferred: number }, { id: number; amount: number }>({
+      query: ({ id, amount }) => ({ url: `goals/${id}/contribute`, method: "POST", body: { amount } }),
+      invalidatesTags: ["Goals", "Dashboard", "Channels", "Ledger"],
+    }),
+    createChannelTransfer: builder.mutation<unknown, { date: string; amount: number; fromChannelId: number; toChannelId: number; note: string; batchId: string }>({
+      query: (body) => ({ url: "channel-transfers", method: "POST", body }),
+      invalidatesTags: ["Channels", "Dashboard", "Ledger"],
+    }),
+    assignEntryChannel: builder.mutation<unknown, { id: number; spendingChannelId: number }>({
+      query: ({ id, ...body }) => ({ url: `entries/${id}`, method: "PATCH", body }),
+      invalidatesTags: ["Ledger", "Channels"],
+    }),
+    restoreEntry: builder.mutation<unknown, { id: number }>({
+      query: ({ id }) => ({ url: `entries/${id}`, method: "PATCH", body: { restore: true } }),
+      invalidatesTags: ["Ledger"],
+    }),
+    deleteEntry: builder.mutation<unknown, { id: number }>({
+      query: ({ id }) => ({ url: `entries/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Ledger", "Dashboard"],
+    }),
+    createEntries: builder.mutation<unknown, unknown>({
+      query: (body) => ({ url: "entries", method: "POST", body }),
+      invalidatesTags: ["Ledger", "Dashboard", "Channels"],
+    }),
+    undoBatch: builder.mutation<unknown, { ids: number[] }>({
+      query: (body) => ({ url: "entries/undo-batch", method: "POST", body }),
+      invalidatesTags: ["Ledger", "Dashboard"],
+    }),
+    findingAction: builder.mutation<unknown, { key: string; action: string; target?: unknown }>({
+      query: (body) => ({ url: "findings", method: "POST", body }),
+      invalidatesTags: ["Insights", "Dashboard"],
+    }),
+    telegramLinkToken: builder.mutation<{ url: string }, void>({
+      query: () => ({ url: "telegram/link-token", method: "POST" }),
+      invalidatesTags: ["Telegram"],
+    }),
+    telegramUnlink: builder.mutation<{ ok: boolean }, void>({
+      query: () => ({ url: "telegram/link", method: "DELETE" }),
+      invalidatesTags: ["Telegram"],
+    }),
+  }),
+});
+
+export const {
+  useProfileQuery,
+  useCategoriesQuery,
+  useSettingsQuery,
+  useDashboardQuery,
+  useInsightsQuery,
+  useLedgerQuery,
+  useGoalsQuery,
+  useChannelOverviewQuery,
+  useChannelCycleQuery,
+  useSpendingChannelsQuery,
+  useRecurringSplitsQuery,
+  useTelegramStatusQuery,
+  useEvidenceQuery,
+  useSignInMutation,
+  useSignUpMutation,
+  useResendConfirmationMutation,
+  useRequestRecoveryMutation,
+  useConfirmLinkMutation,
+  useCompleteResetMutation,
+  useSignOutMutation,
+  useUpdateProfileLanguageMutation,
+  useSaveSettingsMutation,
+  useCreateSpendingChannelsMutation,
+  useUpsertRecurringSplitMutation,
+  useDeleteRecurringSplitMutation,
+  useCreateGoalMutation,
+  useContributeGoalMutation,
+  useCreateChannelTransferMutation,
+  useAssignEntryChannelMutation,
+  useRestoreEntryMutation,
+  useDeleteEntryMutation,
+  useCreateEntriesMutation,
+  useUndoBatchMutation,
+  useFindingActionMutation,
+  useTelegramLinkTokenMutation,
+  useTelegramUnlinkMutation,
+} = apiSlice;

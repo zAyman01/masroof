@@ -1,13 +1,22 @@
-import { ForgotPasswordForm } from "@/components/ForgotPasswordForm";
-import { dict } from "@/lib/i18n";
-import { resolveLang } from "@/lib/lang";
+"use client";
 
-export default async function ForgotPasswordPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const lang = await resolveLang();
-  const { expired } = await searchParams;
-  return <ForgotPasswordForm t={dict(lang)} lang={lang} expired={expired === "1"} />;
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { ForgotPasswordForm } from "@/components/ForgotPasswordForm";
+import { useDict, useLang } from "@/lib/use-dict";
+
+export default function ForgotPasswordPage() {
+  // useSearchParams needs a Suspense boundary in a prerendered route.
+  return (
+    <Suspense fallback={null}>
+      <ForgotPasswordInner />
+    </Suspense>
+  );
+}
+
+function ForgotPasswordInner() {
+  const t = useDict();
+  const lang = useLang();
+  const searchParams = useSearchParams();
+  return <ForgotPasswordForm t={t} lang={lang} expired={searchParams.get("expired") === "1"} />;
 }

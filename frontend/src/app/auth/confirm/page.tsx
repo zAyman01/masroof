@@ -1,35 +1,31 @@
+"use client";
+
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { ConfirmAuthForm } from "@/components/ConfirmAuthForm";
-import { resolveLang } from "@/lib/lang";
+import { useLang } from "@/lib/use-dict";
 
-export const dynamic = "force-dynamic";
-
-function firstString(v: string | string[] | undefined): string | undefined {
-  return typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined;
+export default function ConfirmAuthPage() {
+  // useSearchParams needs a Suspense boundary in a prerendered route.
+  return (
+    <Suspense fallback={null}>
+      <ConfirmInner />
+    </Suspense>
+  );
 }
 
-export default async function ConfirmAuthPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const lang = await resolveLang();
-  const params = await searchParams;
-  const tokenHash = firstString(params.token_hash);
-  const type = firstString(params.type);
-  const code = firstString(params.code);
-  const flow = firstString(params.flow);
-  const next = firstString(params.next);
-  const initialError = Boolean(firstString(params.error) || firstString(params.error_code));
-
+function ConfirmInner() {
+  const lang = useLang();
+  const params = useSearchParams();
   return (
     <ConfirmAuthForm
       initialLang={lang}
-      tokenHash={tokenHash}
-      type={type}
-      code={code}
-      flow={flow}
-      next={next}
-      initialError={initialError}
+      tokenHash={params.get("token_hash") ?? undefined}
+      type={params.get("type") ?? undefined}
+      code={params.get("code") ?? undefined}
+      flow={params.get("flow") ?? undefined}
+      next={params.get("next") ?? undefined}
+      initialError={Boolean(params.get("error") || params.get("error_code"))}
     />
   );
 }

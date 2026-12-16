@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { LangToggle } from "@/components/LangToggle";
 import { Logo } from "@/components/Logo";
-import type { Dict } from "@/lib/i18n";
+import type { Dict, Lang } from "@/lib/i18n";
 import type { MarketingCopy } from "@/lib/marketing-copy";
 
 /**
@@ -26,9 +27,9 @@ export function Footer({ c, t }: { c: MarketingCopy; t: Dict }) {
           <Link href="/#faq" className={link}>
             {c.navQuestions}
           </Link>
-          <a href={`/lang?to=${c.langToggleTo}`} lang={c.langToggleTo} className={link}>
+          <LangToggle to={c.langToggleTo as Lang} className={link}>
             {c.langToggle}
-          </a>
+          </LangToggle>
         </nav>
       </div>
       <p aria-hidden className="wrap mt-4 pb-6 text-center font-display text-[clamp(5rem,22vw,19rem)] leading-[1.3] font-bold whitespace-nowrap text-green select-none">

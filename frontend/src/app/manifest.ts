@@ -1,5 +1,8 @@
 import type { MetadataRoute } from "next";
 
+/** The manifest is a static file in a static export. */
+export const dynamic = "force-static";
+
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Masroof — مصروف",
