@@ -1,0 +1,95 @@
+# Render Blueprint for Masroof. The repository is the source of truth for the two
+# services: masroof-api (a web service that owns the data, the AI calls and the
+# session) and masroof-web (a static site: the browser talks to the API directly).
+#
+# `region` and `plan` are deliberately not declared. Render treats the region as
+# immutable once a service exists, so a sync would either fail or try to move the
+# service; the plan can also change without a code change. Both are recorded in
+# docs/adr/0015-migrate-hosting-to-render.md instead.
+#
+# Secrets are not declared either. The API's env vars are set in the Render
+# Dashboard; the Blueprint only manages the values below, so a sync never touches
+# a secret.
+services:
+  - type: web
+    name: masroof-api
+    runtime: node
+    branch: main
+    rootDir: backend
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter masroof-backend db:generate
+    startCommand: pnpm --filter masroof-backend start
+    healthCheckPath: /health
+    buildFilter:
+      paths:
+        - backend/**
+        - packages/domain/**
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - package.json
+
+  - type: web
+    name: masroof-web
+    runtime: static
+    branch: main
+    rootDir: frontend
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter masroof-frontend build
+    staticPublishPath: ./out
+    buildFilter:
+      paths:
+        - frontend/**
+        - packages/domain/**
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - package.json
+    envVars:
+      # Render installs dependencies itself unless this is set, and it would use npm,
+      # which cannot resolve the `workspace:*` protocol this monorepo uses.
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      - key: NODE_VERSION
+        value: 22.22.0
+      - key: COREPACK_ENABLE_DOWNLOAD_PROMPT
+        value: "0"
+      # The API origin the browser calls. It is inlined into the bundle at build time.
+      - key: NEXT_PUBLIC_API_URL
+        value: https://masroof-api.onrender.com
+      - key: NEXT_PUBLIC_APP_URL
+        value: https://masroof-web.onrender.com
+    # A static export drops the headers next.config.ts used to set, so they live here.
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(self), geolocation=(), microphone=(self)
+      - path: /auth/confirm
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /auth/confirm
+        name: Cache-Control
+        value: no-store
+      - path: /reset-password
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /reset-password
+        name: Cache-Control
+        value: no-store
+      - path: /cursors/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /textures/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /icons/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /fonts/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
