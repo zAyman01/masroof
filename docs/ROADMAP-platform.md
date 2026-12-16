@@ -45,7 +45,7 @@ Done when: two accounts can use the app at once and never see each other's data,
 ### Phase 4: Scheduler and notifications
 
 - Jobs: daily safe-to-spend nudge, payday check-in, and "new finding" alerts after detectors run.
-- Run them with `pg-boss` (decided) in the backend process on Railway. The job logic lives in `backend/src/jobs/`.
+- Run them with `pg-boss` (decided) in the backend process. The job logic lives in `backend/src/jobs/`.
 - `services/notify.ts`: `notify(userId, message)` sends to every linked channel of the user.
   - Telegram: `sendMessage` to the linked `chat_id`.
   - PWA: Web Push with VAPID keys (`web-push` package). On iOS, Web Push works only when the PWA is installed to the home screen (iOS 16.4+).
@@ -74,8 +74,7 @@ Done when: two accounts can use the app at once and never see each other's data,
 
 1. **Auth: Supabase Auth.** Same Supabase project as the database. Sign-in by email one-time code. The backend verifies Supabase JWTs against the project's JWKS and only ever reads `Authorization: Bearer`. The Next.js `proxy.ts` and `backendFetch` attach the token for web requests. Phase 1 design: `docs/superpowers/specs/2026-12-01-phase1-multi-user-design.md`.
 2. **Agent model layer: keep LangChain.** LangChain stays (`langchain`, `@langchain/core`, `@langchain/google`, `@langchain/openai`). Current split stays: parser on LangChain `ChatGoogle` structured output, chat on `@google/genai` behind our `AgentModel` interface. New providers (for example OpenRouter) come in through LangChain models wrapped as `AgentModel`. Moving chat to LangChain waits until thought signatures are proven to survive.
-3. **Hosting: Railway (backend) + Vercel (frontend) + `pg-boss` (scheduled jobs in our Supabase Postgres).** Start on free tiers. Limits to watch:
-   - Railway has no permanent free tier: trial credit, then a small monthly credit on the free plan; heavier use needs Hobby (about $5/month).
+3. **Hosting: Render (backend + frontend) + `pg-boss` (scheduled jobs in our Supabase Postgres).** This replaces the original Railway (backend) + Vercel (frontend) split — see [ADR 0015](adr/0015-migrate-hosting-to-render.md). Start on free tiers. Limits to watch:
    - A free Supabase project pauses after about a week without activity, which also stops `pg-boss` jobs.
-   - Vercel Hobby is free for non-commercial use only.
+   - Render free web services share one 750-instance-hour budget per workspace per month, spin down after 15 idle minutes, have no pre-deploy command (migrations run from a developer machine), and may be suspended if they generate unusually high outbound traffic.
 4. **Clients: PWA first.** Native app (Expo) only if PWA push proves insufficient. `channel_links` accepts an `expo` channel from day one, so adding it later needs no data migration.

@@ -138,6 +138,7 @@ await png(tileSvg(), 192, join(pub, "icons/icon-192.png"));
 await png(tileSvg(), 512, join(pub, "icons/icon-512.png"));
 await png(tileSvg({ rx: 0, scale: 0.8 }), 512, join(pub, "icons/maskable-512.png"));
 await png(tileSvg({ rx: 0 }), 180, join(pub, "icons/apple-touch-icon.png"));
+await png(tileSvg({ rx: 0 }), 180, join(appDir, "apple-icon.png"));
 
 const fav32Buf = await sharp(Buffer.from(tileSvg({ micro: true })), { density: 288 })
   .resize(32, 32)

@@ -14,7 +14,7 @@ Masroof is moving beyond a closed demo to a public product where anyone can crea
 - Enforce strict anti-enumeration across **Sign-In**, **Sign-Up** (`identities: []` and duplicate-email outcomes), **Password Recovery**, and confirmation resend, with an inline resend button when `signInWithPassword` returns `email_not_confirmed`.
 - Enforce 8–72 UTF-8 byte passwords on **Sign-Up** and **Password Recovery** while keeping **Sign-In** permissive at 1+ characters.
 - Isolate unfinished **Password Recovery** sessions via an `httpOnly` `masroof-recovery` cookie with a 7-day `Max-Age` and an embedded 30-minute logical expiry (`proxy.ts` blocks `/api/*` with `403`, restricts active recovery to `/reset-password` and sign-out/language routes, and fails closed to `/auth/signout` once expired). On password update, clear the cookie and revoke other sessions (`signOut({ scope: "others" })`, best-effort).
-- Build all email callback URLs and root link redirects from a normalized server-only `APP_ORIGIN` env var (falling back to `NEXT_PUBLIC_APP_URL` / `VERCEL_PROJECT_PRODUCTION_URL`, and `http://localhost:3000` only outside production) rather than trusting `Host` headers.
+- Build all email callback URLs and root link redirects from a normalized server-only `APP_ORIGIN` env var (falling back to `NEXT_PUBLIC_APP_URL`, and `http://localhost:3000` only outside production) rather than trusting `Host` headers. The platform-injected origin fallback was removed by [ADR 0015](0015-migrate-hosting-to-render.md).
 - Add in-process per-email (60s cooldown) and per-IP sliding-window throttling on auth Server Actions to mitigate Next.js server-IP aggregation against Supabase Auth.
 
 ## Considered Options
