@@ -13,6 +13,7 @@ export function staticLedgerYearParams(): Array<{ year: string }> {
 
 export function staticLedgerMonthParams(): Array<{ year: string; month: string }> {
   return STATIC_LEDGER_YEARS.flatMap((year) =>
-    STATIC_LEDGER_MONTHS.map((month) => ({ year: String(year), month: String(month) })),
+    // Zero-padded, the same shape the app links to (`groupByMonth` slices `MM` out of the date).
+    STATIC_LEDGER_MONTHS.map((month) => ({ year: String(year), month: String(month).padStart(2, "0") })),
   );
 }
