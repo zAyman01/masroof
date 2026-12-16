@@ -28,11 +28,7 @@ const NO_MOTION_CSS =
 export async function generateMetadata(): Promise<Metadata> {
   const lang = await resolveLang();
   const c = marketingCopy(lang);
-  const appUrl =
-    process.env.NEXT_PUBLIC_APP_URL ??
-    (process.env.VERCEL_PROJECT_PRODUCTION_URL
-      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-      : "http://localhost:3000");
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   return {
     metadataBase: new URL(appUrl),
     title: { default: "Masroof — مصروف", template: "%s" },

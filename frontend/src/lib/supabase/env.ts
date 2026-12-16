@@ -16,15 +16,11 @@ export const SESSION_COOKIE_OPTIONS: CookieOptions = {
 
 /**
  * Canonical origin used for auth email redirect URLs and root link forwards.
- * Requires APP_ORIGIN (or NEXT_PUBLIC_APP_URL / VERCEL_PROJECT_PRODUCTION_URL) in production;
+ * Requires APP_ORIGIN (or NEXT_PUBLIC_APP_URL) in production;
  * defaults to http://localhost:3000 in development/test.
  */
 export function appOrigin(): string {
-  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
-  const raw =
-    process.env.APP_ORIGIN?.trim() ||
-    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
-    (vercelProd ? `https://${vercelProd}` : "");
+  const raw = process.env.APP_ORIGIN?.trim() || process.env.NEXT_PUBLIC_APP_URL?.trim() || "";
 
   if (!raw) {
     if (process.env.NODE_ENV === "production") {

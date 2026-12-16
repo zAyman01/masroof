@@ -141,7 +141,7 @@ masroof/
 ├── frontend/             Next.js 16.4 app, Daftar design tokens, PWA shell, brand asset generator
 ├── backend/              Hono API, Prisma 7 schema & migrations, OpenRouter/Whisper AI, Telegram bot, evals
 ├── packages/domain/      @masroof/domain — pure money, cycle, formula, series, and 7-detector logic
-└── docs/                 ADR 0002–0009 & 0011, APP_CONTEXT, PRD, SPEC, RESEARCH, ROADMAP, Daftar assets
+└── docs/                 ADR 0002–0009 & 0011–0015, APP_CONTEXT, PRD, SPEC, RESEARCH, ROADMAP, Daftar assets
 ```
 
 <picture>
@@ -194,6 +194,65 @@ pnpm --filter masroof-frontend dev  # http://localhost:3000
 ```
 
 Open `http://localhost:3000`, create an account on `/signup` (or sign in at `/login`), complete `/setup`, and start on `/ask`.
+
+---
+
+## Deploying to Render
+
+Masroof deploys to Render as **two Web Services** built from this one repository: `masroof-api` (the Hono API, rooted at `backend/`) and `masroof-web` (the Next.js app, rooted at `frontend/`). Both use the native Node runtime and the pnpm workspace. See [ADR 0015](docs/adr/0015-migrate-hosting-to-render.md) for why the frontend is a Web Service and not a Render Static Site.
+
+| | `masroof-api` | `masroof-web` |
+|---|---|---|
+| Root Directory | `backend` | `frontend` |
+| Build Command | `corepack enable && pnpm install --frozen-lockfile && pnpm --filter masroof-backend db:generate` | `corepack enable && pnpm install --frozen-lockfile && pnpm --filter masroof-frontend build` |
+| Start Command | `pnpm --filter masroof-backend start` | `pnpm --filter masroof-frontend start` |
+| Health Check Path | `/health` | `/` |
+| Node version | `NODE_VERSION=22.22.0` | `NODE_VERSION=22.22.0` |
+
+Add a **Build Filter** to each service so it only rebuilds for its own changes. `packages/domain/**` must be included on **both** — it is the shared workspace package both apps compile from.
+
+| Service | Included Paths |
+|---|---|
+| `masroof-api` | `backend/**`, `packages/domain/**`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `package.json` |
+| `masroof-web` | `frontend/**`, `packages/domain/**`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `package.json` |
+
+### Environment variables
+
+Set these in the Render Dashboard, not in a committed file.
+
+| Service | Variable | Required | Notes |
+|---|---|---|---|
+| `masroof-api` | `DATABASE_URL`, `DIRECT_URL` | yes | Supabase pooled / direct URLs. `DIRECT_URL` is only used by the Prisma CLI. |
+| `masroof-api` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | yes | `SUPABASE_SERVICE_ROLE_KEY` is a server-side secret. |
+| `masroof-api` | `SUPABASE_STORAGE_BUCKET` | no | Defaults to `bill-evidence`. |
+| `masroof-api` | `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `WHISPER_API_KEY` | yes | Model chain and speech. The API returns 503 without them. |
+| `masroof-api` | `FRONTEND_ORIGINS` | yes | Comma-separated CORS allowlist, e.g. `https://masroof-web.onrender.com`. |
+| `masroof-api` | `APP_ORIGIN` | yes | The frontend origin, used in Telegram replies. |
+| `masroof-api` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | yes | Bot credentials. |
+| `masroof-api` | `TELEGRAM_WEBHOOK_URL` | yes | e.g. `https://masroof-api.onrender.com/telegram/webhook`. **Set this in production** — without it the API falls back to long-polling, which stops working when a Free instance sleeps. |
+| `masroof-web` | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Inlined into the browser bundle at **build** time. |
+| `masroof-web` | `NEXT_PUBLIC_APP_URL` | yes | Build-time. `metadataBase` and Open Graph image URLs. |
+| `masroof-web` | `APP_ORIGIN` | yes | Build-time *and* runtime. **Mandatory** — the API throws in production without it, and the value must match `FRONTEND_ORIGINS` on the API. |
+| `masroof-web` | `BACKEND_ORIGIN` | yes | The public API origin, e.g. `https://masroof-api.onrender.com`. |
+
+Also set `COREPACK_ENABLE_DOWNLOAD_PROMPT=0` on both services so the pinned `pnpm` version downloads without prompting.
+
+### Two traps
+
+- **Never set `NODE_ENV` yourself.** Render sets `NODE_ENV=production` at *runtime* only. If you also set it at build time, pnpm skips devDependencies, `tsx` and `prisma` disappear, and the API will not boot.
+- **Free instances sleep.** A Free web service spins down after 15 idle minutes and takes about a minute to wake. The first request after a sleep is slow; the frontend's `experimental.proxyTimeout` (120 s) covers the API's cold start.
+
+### Database migrations
+
+Free web services have no pre-deploy command and cannot run one-off jobs, so apply migrations from a developer machine:
+
+```bash
+pnpm --filter masroof-backend exec prisma migrate deploy
+```
+
+### Custom domains
+
+Put **both** services on the same registrable domain — for example `app.example.com` for the frontend and `api.example.com` for the API. `*.onrender.com` already satisfies this. If only the frontend moves to a custom domain, the session cookie becomes cross-site and browsers block it, which breaks sign-in in production.
 
 ---
 
@@ -320,7 +379,7 @@ Brand mark geometry is defined by [ADR 0008](docs/adr/0008-simplified-brand-mark
 | [docs/SPEC.md](docs/SPEC.md) | Original product, data, and AI specification (with update notes) |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | Sourced Egyptian market & API pricing research |
 | [docs/ROADMAP-platform.md](docs/ROADMAP-platform.md) | Multi-user auth, Telegram channel, scheduler, and PWA phases |
-| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0009`, `0011`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, self-service email/password auth) |
+| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0009`, `0011`–`0015`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, self-service email/password auth, Telegram channel actions, per-cycle allocation snapshots, shared savings channel, Render hosting) |
 | [docs/superpowers/](docs/superpowers) | Design specs and implementation plans for Phase 1 multi-user, frontend redesign, and Daftar visual system |
 | [docs/demo-script.md](docs/demo-script.md) | 3–5 minute live demo walkthrough |
 | [AGENTS.md](AGENTS.md) | Repository rules and quality gates |
