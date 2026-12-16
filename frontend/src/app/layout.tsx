@@ -38,7 +38,6 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: "Masroof — مصروف", template: "%s" },
     description: c.metaDescription,
     openGraph: { images: ["/og.png"] },
-    icons: { apple: "/icons/apple-touch-icon.png" },
   };
 }
 
