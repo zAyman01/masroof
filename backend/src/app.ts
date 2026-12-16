@@ -124,7 +124,10 @@ export function createApp(opts: AppOptions = {}) {
   app.onError((err, c) => {
     // A thrown HTTPException keeps its status; anything else is a genuine internal error.
     if (err instanceof HTTPException) return err.getResponse();
-    console.error("unhandled backend error", err instanceof Error ? err.name : typeof err);
+    console.error(
+      "unhandled backend error",
+      err instanceof Error ? `${err.name}: ${err.message}` : typeof err,
+    );
     return c.json({ error: "internal error" }, 500);
   });
   return app;
