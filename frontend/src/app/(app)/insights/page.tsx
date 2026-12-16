@@ -1,5 +1,6 @@
+"use client";
+
 import { Settle } from "@/components/motion/Settle";
-import { redirect } from "next/navigation";
 import { HourglassIcon, RepeatIcon } from "lucide-react";
 import { FindingCard, type FindingView } from "@/components/FindingCard";
 import type { TargetProgress } from "@/services/coach";
@@ -9,14 +10,13 @@ import type { Category } from "@masroof/domain/types";
 import type { Finding } from "@masroof/domain/finding";
 import { catName } from "@/lib/category-options";
 import { progressPct } from "@/lib/goals";
-import { localDigits, dict, type Dict, type Lang } from "@/lib/i18n";
+import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { acceptSpecFor, displayMerchant, fill, findingCopy, weeklySuggestion } from "@/lib/insights";
-import { loadProfile } from "@/lib/profile";
 import { todayCairo } from "@/lib/today";
 import { cn } from "@/lib/utils";
-import { backendFetch } from "@/lib/backend";
-
-export const dynamic = "force-dynamic";
+import { useDict, useLang } from "@/lib/use-dict";
+import { useRequireProfile } from "@/lib/use-profile";
+import { useInsightsQuery } from "@/store/api";
 
 type InsightsDto = {
   suppressed: boolean;
@@ -73,13 +73,13 @@ function TargetRow({ label, progress, t, lang }: { label: string; progress: Targ
   );
 }
 
-export default async function InsightsPage() {
-  const profile = await loadProfile();
-  if (!profile) redirect("/setup");
-  const lang = profile.language;
-  const t = dict(lang);
+export default function InsightsPage() {
+  const profile = useRequireProfile();
+  const lang = useLang();
+  const t = useDict();
   const today = todayCairo();
-  const coach = await backendFetch<InsightsDto>(`/api/insights?today=${today}`);
+  const { data: coach } = useInsightsQuery({ today }, { skip: !profile });
+  if (!profile || !coach) return null;
   const categories = coach.categories;
   const categoriesById = Object.fromEntries(categories.map((c) => [c.id, c]));
   const byKey = Object.fromEntries(categories.map((c) => [c.key, c]));

@@ -1,18 +1,17 @@
+"use client";
+
 import { RegisterSW } from "@/components/pwa/RegisterSW";
 import { AppShell } from "@/components/shell/AppShell";
-import { backendFetch } from "@/lib/backend";
-import { dict } from "@/lib/i18n";
-import { resolveLang } from "@/lib/lang";
-import { loadProfile } from "@/lib/profile";
+import { useDict } from "@/lib/use-dict";
+import { useProfile } from "@/lib/use-profile";
+import { useSpendingChannelsQuery } from "@/store/api";
 
-export default async function AppLayout({ children }: LayoutProps<"/">) {
-  const profile = await loadProfile();
-  const t = dict(await resolveLang());
-  const { spendingChannels } = profile
-    ? await backendFetch<{ spendingChannels: Array<{ id: number }> }>("/api/spending-channels")
-    : { spendingChannels: [] };
+export default function AppLayout({ children }: LayoutProps<"/">) {
+  const t = useDict();
+  const profile = useProfile();
+  const { data: channels } = useSpendingChannelsQuery(undefined, { skip: !profile });
   return (
-    <AppShell t={t} hasProfile={profile !== null} hasSpendingChannels={spendingChannels.length > 0}>
+    <AppShell t={t} hasProfile={profile !== null} hasSpendingChannels={(channels?.spendingChannels.length ?? 0) > 0}>
       <RegisterSW />
       {children}
     </AppShell>

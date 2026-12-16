@@ -1,23 +1,23 @@
-import { redirect } from "next/navigation";
+"use client";
+
 import { LedgerHeader, LedgerPeriods, LedgerSummaryStrip } from "@/components/LedgerPeriods";
 import { LedgerView } from "@/components/LedgerView";
-import { backendFetch } from "@/lib/backend";
-import type { LedgerRow } from "@/lib/dashboard";
-import { dict, localDigits } from "@/lib/i18n";
+import { localDigits } from "@/lib/i18n";
 import { groupByYear, summarizeRows } from "@/lib/ledger-groups";
-import { loadProfile } from "@/lib/profile";
 import { todayCairo } from "@/lib/today";
+import { useDict, useLang } from "@/lib/use-dict";
+import { useRequireProfile } from "@/lib/use-profile";
+import { useLedgerQuery } from "@/store/api";
 
-export const dynamic = "force-dynamic";
-
-export default async function LedgerPage() {
-  const profile = await loadProfile();
-  if (!profile) redirect("/setup");
-  const lang = profile.language;
-  const t = dict(lang);
-  const data = await backendFetch<{ rows: LedgerRow[] }>(`/api/ledger?today=${todayCairo()}`);
-  const summary = summarizeRows(data.rows);
-  const years = groupByYear(data.rows).map((y) => ({
+export default function LedgerPage() {
+  const profile = useRequireProfile();
+  const lang = useLang();
+  const t = useDict();
+  const { data } = useLedgerQuery({ today: todayCairo() }, { skip: !profile });
+  const rows = data?.rows ?? [];
+  if (!profile) return null;
+  const summary = summarizeRows(rows);
+  const years = groupByYear(rows).map((y) => ({
     key: y.key,
     label: localDigits(y.key, lang),
     href: `/ledger/${y.key}`,
@@ -40,7 +40,7 @@ export default async function LedgerPage() {
         />
       )}
       <LedgerView
-        rows={data.rows}
+        rows={rows}
         t={t}
         lang={lang}
         title={t.recordsTitle}

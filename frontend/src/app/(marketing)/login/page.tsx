@@ -1,18 +1,29 @@
-import { LoginForm } from "@/components/LoginForm";
-import { dict } from "@/lib/i18n";
-import { resolveLang } from "@/lib/lang";
+"use client";
 
-export default async function LoginPage({ searchParams }: PageProps<"/login">) {
-  // Signed out: the language is the marketing cookie, else Arabic.
-  const lang = await resolveLang();
-  // /auth/confirm sends a rejected or expired email link back here with ?link=failed.
-  const { link, next } = await searchParams;
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { LoginForm } from "@/components/LoginForm";
+import { useDict, useLang } from "@/lib/use-dict";
+
+export default function LoginPage() {
+  // useSearchParams needs a Suspense boundary in a prerendered route.
+  return (
+    <Suspense fallback={null}>
+      <LoginInner />
+    </Suspense>
+  );
+}
+
+function LoginInner() {
+  const t = useDict();
+  const lang = useLang();
+  const searchParams = useSearchParams();
   return (
     <LoginForm
-      t={dict(lang)}
+      t={t}
       lang={lang}
-      linkFailed={link === "failed"}
-      next={typeof next === "string" ? next : undefined}
+      linkFailed={searchParams.get("link") === "failed"}
+      next={searchParams.get("next") ?? undefined}
     />
   );
 }

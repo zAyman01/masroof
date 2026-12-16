@@ -8,7 +8,7 @@ import { useCooldown } from "@/components/auth/use-cooldown";
 import { FieldError } from "@/components/FieldError";
 import { useReduced } from "@/components/motion/MotionRoot";
 import { NotebookLoader } from "@/components/NotebookLoader";
-import { requestPasswordReset } from "@/lib/auth-actions";
+import { apiFailureReason, apiRetryAfter, useRequestRecoveryMutation } from "@/store/api";
 import type { Dict, Lang } from "@/lib/i18n";
 import { localDigits } from "@/lib/i18n";
 
@@ -31,6 +31,7 @@ export function ForgotPasswordForm({
   const [sentEmail, setSentEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | undefined>(expired ? t.forgotExpiredNotice : undefined);
   const cooldown = useCooldown();
+  const [requestRecovery] = useRequestRecoveryMutation();
 
   async function submit() {
     if (busy || cooldown.active) return;
@@ -39,18 +40,19 @@ export function ForgotPasswordForm({
 
     setBusy(true);
     setError(undefined);
-    const res = await requestPasswordReset(trimmed);
-    setBusy(false);
-
-    if (!res.ok) {
-      if (res.reason === "invalid_email") return setError(t.loginInvalidEmail);
-      if (res.reason === "rate_limit") {
-        cooldown.start(res.retryAfterSec ?? 60);
+    try {
+      await requestRecovery({ email: trimmed }).unwrap();
+    } catch (e) {
+      setBusy(false);
+      const reason = apiFailureReason(e);
+      if (reason === "invalid_email") return setError(t.loginInvalidEmail);
+      if (reason === "rate_limit") {
+        cooldown.start(apiRetryAfter(e) ?? 60);
         return setError(t.loginRateLimited);
       }
       return setError(t.forgotError);
     }
-
+    setBusy(false);
     setSentEmail(trimmed);
     cooldown.start(60);
   }
@@ -59,15 +61,18 @@ export function ForgotPasswordForm({
     if (!sentEmail || busy || cooldown.active) return;
     setBusy(true);
     setError(undefined);
-    const res = await requestPasswordReset(sentEmail);
-    setBusy(false);
-    if (!res.ok) {
-      if (res.reason === "rate_limit") {
-        cooldown.start(res.retryAfterSec ?? 60);
+    try {
+      await requestRecovery({ email: sentEmail }).unwrap();
+    } catch (e) {
+      setBusy(false);
+      const reason = apiFailureReason(e);
+      if (reason === "rate_limit") {
+        cooldown.start(apiRetryAfter(e) ?? 60);
         return setError(t.loginRateLimited);
       }
       return setError(t.forgotError);
     }
+    setBusy(false);
     cooldown.start(60);
   }
 

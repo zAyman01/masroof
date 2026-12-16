@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { LangToggle } from "@/components/LangToggle";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import type { Dict } from "@/lib/i18n";
+import type { Dict, Lang } from "@/lib/i18n";
 import type { MarketingCopy } from "@/lib/marketing-copy";
 
 const quiet =
@@ -32,10 +33,10 @@ export function Header({ t, c }: { t: Dict; c: MarketingCopy }) {
           <Link href="/#faq" className={`${quiet} hidden lg:inline-flex`}>
             {c.navQuestions}
           </Link>
-          {/* A route handler, not a page: a plain anchor so the cookie is set before the page reloads. */}
-          <a href={`/lang?to=${c.langToggleTo}`} lang={c.langToggleTo} className={`${quiet} inline-flex shrink-0`}>
+          {/* A client-side toggle: it writes the language cookie, so the next load paints in that language. */}
+          <LangToggle to={c.langToggleTo as Lang} className={`${quiet} inline-flex shrink-0`}>
             {c.langToggle}
-          </a>
+          </LangToggle>
           <ThemeToggle t={t} />
           <Link href="/login" className="ms-0.5 inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full border border-green px-3 text-xs font-bold text-green transition-colors hover:bg-green hover:text-paper sm:ms-1 sm:px-4 sm:text-sm">
             {t.signIn}

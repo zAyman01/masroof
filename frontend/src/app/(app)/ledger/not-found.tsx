@@ -1,10 +1,11 @@
+"use client";
+
 import Link from "next/link";
 import { NotebookArt } from "@/components/NotebookLoader";
-import { dict } from "@/lib/i18n";
-import { resolveLang } from "@/lib/lang";
+import { useDict } from "@/lib/use-dict";
 
-export default async function LedgerNotFound() {
-  const t = dict(await resolveLang());
+export default function LedgerNotFound() {
+  const t = useDict();
   return (
     <div className="mx-auto flex min-h-[45vh] max-w-md flex-col items-center justify-center gap-5 py-8 text-center">
       <div aria-hidden className="nb-loader nb-md nb-still">

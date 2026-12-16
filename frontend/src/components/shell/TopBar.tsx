@@ -6,7 +6,7 @@ import { EllipsisVerticalIcon, ListTreeIcon, LogOutIcon, SettingsIcon } from "lu
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Dict } from "@/lib/i18n";
-import { signOut } from "@/lib/sign-out";
+import { useSignOut } from "@/lib/use-sign-out";
 import { cn } from "@/lib/utils";
 
 const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -21,6 +21,7 @@ const menuItem = "flex h-12 w-full items-center gap-3 rounded-sm px-3 text-start
 export function TopBar({ t, hasProfile, hasSpendingChannels = false }: { t: Dict; hasProfile: boolean; hasSpendingChannels?: boolean }) {
   const menu = useRef<HTMLDivElement>(null);
   const close = () => menu.current?.hidePopover();
+  const signOut = useSignOut();
   return (
     <header className="paper-stock-2 sticky top-0 z-20 border-b border-rule pt-[env(safe-area-inset-top)] lg:hidden">
       <div className="mx-auto flex h-14 w-full max-w-3xl items-center gap-1 ps-4 pe-2 sm:px-6">

@@ -7,7 +7,7 @@ import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { isActive, navigationItems } from "@/lib/nav";
 import type { Dict } from "@/lib/i18n";
-import { signOut } from "@/lib/sign-out";
+import { useSignOut } from "@/lib/use-sign-out";
 import { cn } from "@/lib/utils";
 
 const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -18,6 +18,7 @@ const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
  */
 export function Sidebar({ t, hasSpendingChannels = false }: { t: Dict; hasSpendingChannels?: boolean }) {
   const pathname = usePathname();
+  const signOut = useSignOut();
   const items = navigationItems(hasSpendingChannels);
   return (
     <aside className="fixed inset-y-0 start-0 z-30 hidden w-60 flex-col border-e border-rule bg-paper-2 py-4 ps-3 shadow-[inset_-10px_0_18px_-16px_rgb(0_0_0/0.35)] lg:flex rtl:shadow-[inset_10px_0_18px_-16px_rgb(0_0_0/0.35)]">

@@ -9,13 +9,13 @@ import { useCooldown } from "@/components/auth/use-cooldown";
 import { FieldError } from "@/components/FieldError";
 import { useReduced } from "@/components/motion/MotionRoot";
 import { NotebookLoader } from "@/components/NotebookLoader";
-import { resendSignupConfirmation, signInWithPassword } from "@/lib/auth-actions";
+import { apiFailureReason, apiRetryAfter, useResendConfirmationMutation, useSignInMutation } from "@/store/api";
 import type { Dict, Lang } from "@/lib/i18n";
 import { localDigits } from "@/lib/i18n";
 import { safeNext } from "@/lib/safe-next";
 
 /**
- * Email + password sign-in form. Submits to a Server Action so session cookies stay httpOnly.
+ * Email + password sign-in form. The session cookie is set by the API, so it stays httpOnly.
  */
 export function LoginForm({
   t,
@@ -38,6 +38,8 @@ export function LoginForm({
   const [resendNotice, setResendNotice] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(linkFailed ? t.linkFailed : undefined);
   const cooldown = useCooldown();
+  const [signIn] = useSignInMutation();
+  const [resendConfirmation] = useResendConfirmationMutation();
 
   async function submit() {
     if (busy) return;
@@ -49,10 +51,12 @@ export function LoginForm({
     setUnconfirmed(false);
     setResendNotice(undefined);
 
-    const res = await signInWithPassword(email, password);
-    if (!res.ok) {
+    try {
+      await signIn({ email, password }).unwrap();
+    } catch (e) {
       setBusy(false);
-      if (res.reason === "email_not_confirmed") {
+      const reason = apiFailureReason(e);
+      if (reason === "email_not_confirmed") {
         setUnconfirmed(true);
         return setError(t.loginEmailNotConfirmed);
       }
@@ -63,7 +67,7 @@ export function LoginForm({
         rate_limit: t.loginRateLimited,
         failed: t.loginError,
       } as const;
-      return setError(messages[res.reason]);
+      return setError(messages[reason as keyof typeof messages] ?? t.loginError);
     }
 
     const target = next ? safeNext(next) : "/dashboard";
@@ -74,14 +78,16 @@ export function LoginForm({
     if (resending || cooldown.active) return;
     setResending(true);
     setResendNotice(undefined);
-    const res = await resendSignupConfirmation(email, next);
-    setResending(false);
-    if (!res.ok) {
-      if (res.reason === "rate_limit") {
-        cooldown.start(res.retryAfterSec ?? 60);
+    try {
+      await resendConfirmation({ email, next }).unwrap();
+    } catch (e) {
+      setResending(false);
+      const reason = apiFailureReason(e);
+      if (reason === "rate_limit") {
+        cooldown.start(apiRetryAfter(e) ?? 60);
         return setError(t.loginRateLimited);
       }
-      return setError(res.reason === "invalid_email" ? t.loginInvalidEmail : t.loginError);
+      return setError(reason === "invalid_email" ? t.loginInvalidEmail : t.loginError);
     }
     cooldown.start(60);
     setError(undefined);

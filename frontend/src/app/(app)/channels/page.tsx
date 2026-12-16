@@ -1,29 +1,41 @@
+"use client";
+
+import { Suspense } from "react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ChannelTree } from "@/components/dashboard/ChannelTree";
 import { ChannelTransferForm } from "@/components/channels/ChannelTransferForm";
 import { IncomeSplitPanel } from "@/components/channels/IncomeSplitPanel";
 import { LegacyChannelAssign } from "@/components/channels/LegacyChannelAssign";
-import { backendFetch } from "@/lib/backend";
-import { buildChannelTree, type ChannelOverview } from "@/lib/channels";
-import { dict, shortDate } from "@/lib/i18n";
+import { buildChannelTree } from "@/lib/channels";
+import { shortDate } from "@/lib/i18n";
 import { fill } from "@/lib/insights";
-import { loadProfile } from "@/lib/profile";
 import { formatMoney } from "@masroof/domain/money";
-
-export const dynamic = "force-dynamic";
+import { useDict, useLang } from "@/lib/use-dict";
+import { useRequireProfile } from "@/lib/use-profile";
+import { useChannelOverviewQuery } from "@/store/api";
 
 const isDate = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 
-export default async function ChannelsPage({ searchParams }: PageProps<"/channels">) {
-  const profile = await loadProfile();
-  if (!profile) redirect("/setup");
-  const { date } = await searchParams;
-  const requested = isDate(date) ? date : undefined;
-  const overview = await backendFetch<ChannelOverview>(`/api/spending-channels/overview${requested ? `?date=${requested}` : ""}`);
-  const lang = profile.language;
-  const t = dict(lang);
+export default function ChannelsPage() {
+  // useSearchParams needs a Suspense boundary in a prerendered route.
+  return (
+    <Suspense fallback={null}>
+      <ChannelsInner />
+    </Suspense>
+  );
+}
+
+function ChannelsInner() {
+  const profile = useRequireProfile();
+  const lang = useLang();
+  const t = useDict();
+  const searchParams = useSearchParams();
+  const raw = searchParams.get("date");
+  const requested = isDate(raw) ? raw : undefined;
+  const { data: overview } = useChannelOverviewQuery({ date: requested }, { skip: !profile });
+  if (!profile || !overview) return null;
   const money = (amount: number) => formatMoney(amount, lang);
   const sourceId = overview.incomeReceivingChannelId;
   const tree = buildChannelTree(overview);
@@ -72,7 +84,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/channel
               aria-current={selected ? "page" : undefined}
               className="num rounded-full border border-rule px-3 py-1 text-sm aria-[current=page]:border-green aria-[current=page]:bg-green-soft aria-[current=page]:text-green"
             >
-              {shortDate(cycle.start, lang)} — {shortDate(cycle.end, lang)}
+              {shortDate(cycle.start, lang)} – {shortDate(cycle.end, lang)}
             </Link>
           );
         })}
@@ -135,16 +147,16 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/channel
               <tr className="border-t border-rule">
                 <td className="p-2 font-medium">{t.unassigned}</td>
                 <td className="num p-2 text-end">{money(overview.unassigned.income)}</td>
-                <td className="p-2 text-end">—</td>
-                <td className="p-2 text-end">—</td>
+                <td className="p-2 text-end">–</td>
+                <td className="p-2 text-end">–</td>
                 <td className="num p-2 text-end">{money(overview.unassigned.expenses)}</td>
                 <td className="num p-2 text-end">{money(overview.unassigned.remaining)}</td>
               </tr>
               <tr className="border-t border-rule font-semibold">
                 <td className="p-2">{t.total}</td>
                 <td className="num p-2 text-end">{money(overview.totals.income)}</td>
-                <td className="p-2 text-end">—</td>
-                <td className="p-2 text-end">—</td>
+                <td className="p-2 text-end">–</td>
+                <td className="p-2 text-end">–</td>
                 <td className="num p-2 text-end">{money(overview.totals.expenses)}</td>
                 <td className="num p-2 text-end">{money(overview.totals.remaining)}</td>
               </tr>

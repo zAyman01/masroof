@@ -1,30 +1,25 @@
+"use client";
+
 import { Settle } from "@/components/motion/Settle";
-import { redirect } from "next/navigation";
 import { GoalCard } from "@/components/GoalCard";
 import { GoalForm } from "@/components/GoalForm";
-import { backendFetch } from "@/lib/backend";
-import type { ChannelOverview } from "@/lib/channels";
 import { fill } from "@/lib/insights";
-import { dict } from "@/lib/i18n";
-import { loadProfile } from "@/lib/profile";
 import { todayCairo } from "@/lib/today";
+import { useDict, useLang } from "@/lib/use-dict";
+import { useRequireProfile } from "@/lib/use-profile";
 import { formatMoney } from "@masroof/domain/money";
-import type { GoalView } from "@/services/goals";
+import { useChannelOverviewQuery, useGoalsQuery } from "@/store/api";
 
-export const dynamic = "force-dynamic";
-
-export default async function GoalsPage() {
-  const profile = await loadProfile();
-  if (!profile) redirect("/setup");
-  const lang = profile.language;
-  const t = dict(lang);
+export default function GoalsPage() {
+  const profile = useRequireProfile();
+  const lang = useLang();
+  const t = useDict();
   const today = todayCairo();
-  const [data, overview] = await Promise.all([
-    backendFetch<{ goals: GoalView[] }>(`/api/goals?today=${today}`),
-    backendFetch<ChannelOverview>("/api/spending-channels/overview"),
-  ]);
-  const money = (piasters: number) => formatMoney(piasters, lang);
-  const needById = new Map(overview.goals.map((goal) => [goal.id, goal]));
+  const { data } = useGoalsQuery({ today }, { skip: !profile });
+  const { data: overview } = useChannelOverviewQuery({}, { skip: !profile });
+  if (!profile || !overview) return null;
+  const goals = data?.goals ?? [];
+  const money = (piasters: number) => formatMoney(piasters, lang);  const needById = new Map(overview.goals.map((goal) => [goal.id, goal]));
   const savingsChannels = overview.channels
     .filter((channel) => !channel.archived)
     .map((channel) => ({ id: channel.channelId, kindName: channel.kindName }));
@@ -56,11 +51,11 @@ export default async function GoalsPage() {
         </div>
       )}
 
-      {data.goals.length === 0 ? (
+      {goals.length === 0 ? (
         <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.goalsEmpty}</p>
       ) : (
         <ul className="divide-y-2 divide-dashed divide-rule [&>li]:py-8 [&>li:first-child]:pt-2">
-          {data.goals.map((g, i) => (
+          {goals.map((g, i) => (
             <Settle as="li" inView i={i % 3} key={g.id}>
               <GoalCard goal={g} need={needById.get(g.id)} unattributed={overview.savings.unattributed} t={t} lang={lang} />
             </Settle>

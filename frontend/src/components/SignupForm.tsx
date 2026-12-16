@@ -9,7 +9,7 @@ import { useCooldown } from "@/components/auth/use-cooldown";
 import { FieldError } from "@/components/FieldError";
 import { useReduced } from "@/components/motion/MotionRoot";
 import { NotebookLoader } from "@/components/NotebookLoader";
-import { resendSignupConfirmation, signUpWithPassword } from "@/lib/auth-actions";
+import { apiFailureReason, apiRetryAfter, useResendConfirmationMutation, useSignUpMutation } from "@/store/api";
 import type { Dict, Lang } from "@/lib/i18n";
 import { localDigits } from "@/lib/i18n";
 import { validateNewPassword } from "@/lib/password";
@@ -38,6 +38,8 @@ export function SignupForm({
   const [resendNotice, setResendNotice] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const cooldown = useCooldown();
+  const [signUp] = useSignUpMutation();
+  const [resendConfirmation] = useResendConfirmationMutation();
 
   function mapPasswordError(reason: "password_too_short" | "password_too_long" | "password_mismatch" | "weak_password"): string {
     if (reason === "password_too_short") return t.passwordTooShort;
@@ -57,22 +59,23 @@ export function SignupForm({
     setBusy(true);
     setError(undefined);
 
-    const res = await signUpWithPassword(trimmed, password, confirmPassword, next);
-    if (!res.ok) {
+    try {
+      const res = await signUp({ email: trimmed, password, confirmPassword, next }).unwrap();
+      if (res.ok && res.confirmed) {
+        const target = next ? safeNext(next) : "/setup";
+        window.location.assign(target);
+        return;
+      }
+    } catch (e) {
       setBusy(false);
-      if (res.reason === "invalid_email") return setError(t.loginInvalidEmail);
-      if (res.reason === "rate_limit") {
-        if (res.retryAfterSec) cooldown.start(res.retryAfterSec);
+      const reason = apiFailureReason(e);
+      if (reason === "invalid_email") return setError(t.loginInvalidEmail);
+      if (reason === "rate_limit") {
+        cooldown.start(apiRetryAfter(e) ?? 60);
         return setError(t.loginRateLimited);
       }
-      if (res.reason === "failed") return setError(t.signupError);
-      return setError(mapPasswordError(res.reason));
-    }
-
-    if (res.confirmed) {
-      const target = next ? safeNext(next) : "/setup";
-      window.location.assign(target);
-      return;
+      if (reason === "failed") return setError(t.signupError);
+      return setError(mapPasswordError(reason as Parameters<typeof mapPasswordError>[0]));
     }
 
     setBusy(false);
@@ -85,15 +88,18 @@ export function SignupForm({
     setResending(true);
     setError(undefined);
     setResendNotice(undefined);
-    const res = await resendSignupConfirmation(submittedEmail, next);
-    setResending(false);
-    if (!res.ok) {
-      if (res.reason === "rate_limit") {
-        cooldown.start(res.retryAfterSec ?? 60);
+    try {
+      await resendConfirmation({ email: submittedEmail, next }).unwrap();
+    } catch (e) {
+      setResending(false);
+      const reason = apiFailureReason(e);
+      if (reason === "rate_limit") {
+        cooldown.start(apiRetryAfter(e) ?? 60);
         return setError(t.loginRateLimited);
       }
       return setError(t.signupError);
     }
+    setResending(false);
     cooldown.start(60);
     setResendNotice(t.resendSentNotice);
   }
