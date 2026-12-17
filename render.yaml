@@ -25,6 +25,10 @@ services:
       # behaviour is explicit rather than implied by the platform.
       - key: NODE_ENV
         value: production
+      # Pinned so the runtime does not drift with the platform's default. ADR 0015 asks for both
+      # services to be pinned.
+      - key: NODE_VERSION
+        value: 24.11.1
     buildFilter:
       paths:
         - backend/**
@@ -53,7 +57,7 @@ services:
       - key: SKIP_INSTALL_DEPS
         value: "true"
       - key: NODE_VERSION
-        value: 22.22.0
+        value: 24.11.1
       - key: COREPACK_ENABLE_DOWNLOAD_PROMPT
         value: "0"
       # The API origin the browser calls. It is inlined into the bundle at build time.
