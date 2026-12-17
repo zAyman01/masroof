@@ -13,6 +13,14 @@ export function supabaseUrl(): string {
 export function anonClient(): SupabaseClient {
   const key = process.env.SUPABASE_ANON_KEY?.trim();
   if (!key) throw new Error("SUPABASE_ANON_KEY must be set");
+  if (key.startsWith("eyJ")) {
+    // The legacy JWT keys are retired: Supabase has disabled them, so one of them fails at the
+    // first auth call with an unhelpful 401. Say so once, loudly, instead.
+    console.warn(
+      "SUPABASE_ANON_KEY looks like a legacy JWT key. Supabase has retired those; use the " +
+        "publishable key (sb_publishable_...) from Project Settings -> API Keys instead.",
+    );
+  }
   return createClient(supabaseUrl(), key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 

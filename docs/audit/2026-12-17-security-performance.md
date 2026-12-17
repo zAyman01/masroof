@@ -252,11 +252,11 @@ critical, eight high**. Every one of them is in a chain the running application 
 The production tree holds one high advisory, in Prisma's command line chain, which the API never
 loads at runtime. So the dependency scan and the dependency review both **report rather than
 block**: a gate that fails on every run over the development tree is a gate people learn to
-ignore. The gate that catches a new problem is the dependency review, which only looks at what a
-pull request changed - and it needs the repository's dependency graph enabled, which it is not.
+ignore.
 
-The two scanners are advisory for now, with the reasoning written down here. The secret scan, the
-policy check, the type, lint and test gate, and the byte budget all block.
+The secret scan, the policy check, the type, lint and test gate, and the byte budget all block.
+The dependency review was removed: it needs the repository's dependency graph enabled, and that
+setting was declined, so the job could only ever report that it could not run.
 
 ## What was already right
 
@@ -377,6 +377,26 @@ Everything else in this report ships with the code. These need an account:
    stays useful.
 4. **Buy the domain** and point both services at it, so "one registrable domain" is true by
    design rather than by accident.
-5. **Enable the repository's dependency graph** (Settings → Security → Dependency graph), so the
-   dependency review gate can run. It is the one that catches a new vulnerable dependency rather
-   than the ones already in the tree.
+
+## The key rotation, in order
+
+Supabase's API keys page now issues a **publishable** key (`sb_publishable_...`) and a **secret**
+key (`sb_secret_...`) alongside the legacy JWT keys, and the legacy ones can be switched off.
+This project is on the new keys.
+
+The order matters, because the API uses two of them:
+
+1. The API's storage key is the **secret** key. The backend now uses it, and the legacy
+   `service_role` key no longer authenticates: it cannot write to the bucket, and the object
+   listing that would have shown every stored receipt is refused.
+2. The API's public auth key - the one that signs users in - is the **publishable** key. The
+   legacy `anon` key was retired at the same time, so `SUPABASE_ANON_KEY` has to hold the
+   publishable key, not the old `eyJ...` one.
+
+The signing key was not rotated, so **every live session survived**: the JWKS is unchanged, and
+no one was signed out.
+
+The verification was end to end rather than by log-reading: a probe account was created through
+the admin API, signed in through the **deployed** API, and used to upload a receipt, which
+exercises the deployed service's own storage key. The probe account, its profile row and the
+uploaded image were all removed afterwards.

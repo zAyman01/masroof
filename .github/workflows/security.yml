@@ -57,21 +57,3 @@ jobs:
         continue-on-error: true
         with:
           config: p/security-audit
-
-  dependency-review:
-    name: dependency review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # Advisory until the repository's dependency graph is enabled: without it this action cannot
-    # run at all. It is the gate that matters most, because it only looks at the dependencies a
-    # pull request changed, so promote it to blocking once the setting is on.
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
-        continue-on-error: true
-        with:
-          fail-on-severity: high
