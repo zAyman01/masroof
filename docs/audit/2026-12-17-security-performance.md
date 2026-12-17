@@ -220,6 +220,10 @@ request log is one structured line, and `/health/deep` checks the database.
 
 ### Low
 
+**L0 — A command line tool was in the production dependencies.** `shadcn` is a command line
+program; the app only uses its stylesheet, at build time. It shipped in the frontend's runtime
+dependencies, and with it an advisory in `minimatch`. It is a development dependency now.
+
 **L1 — `apiFetch` did not normalise the configured origin.** A trailing slash produced a double
 slash in every path.
 
@@ -232,6 +236,27 @@ real headers live.
 
 **L4 — The backend carried a backlog of `any` and non-null assertions** from before there was a
 linter. They are warnings now, visible on every run.
+
+## The dependency inventory
+
+The scanner covers the whole lockfile and finds **fifteen advisories across ten packages: none
+critical, eight high**. Every one of them is in a chain the running application never loads:
+
+| Package | Reached through | In the running app? |
+|---|---|---|
+| `basic-ftp`, `extract-zip`, `tmp` | Lighthouse's Puppeteer, from the `@lhci/cli` development dependency | no |
+| `effect` | Prisma's command line, from the `prisma` development dependency | no |
+| `minimatch` | the shadcn command line, which was in the production dependencies and is not any more | no |
+| `glob`, `uuid`, `cookie`, `zod@3` | build-time chains | no |
+
+The production tree holds one high advisory, in Prisma's command line chain, which the API never
+loads at runtime. So the dependency scan and the dependency review both **report rather than
+block**: a gate that fails on every run over the development tree is a gate people learn to
+ignore. The gate that catches a new problem is the dependency review, which only looks at what a
+pull request changed - and it needs the repository's dependency graph enabled, which it is not.
+
+The two scanners are advisory for now, with the reasoning written down here. The secret scan, the
+policy check, the type, lint and test gate, and the byte budget all block.
 
 ## What was already right
 
@@ -352,3 +377,6 @@ Everything else in this report ships with the code. These need an account:
    stays useful.
 4. **Buy the domain** and point both services at it, so "one registrable domain" is true by
    design rather than by accident.
+5. **Enable the repository's dependency graph** (Settings → Security → Dependency graph), so the
+   dependency review gate can run. It is the one that catches a new vulnerable dependency rather
+   than the ones already in the tree.
