@@ -12,6 +12,63 @@ enum Language {
   en
 }
 
+enum AuthTokenPurpose {
+  verify_email
+  reset_password
+}
+
+/// The sign-in identity: an email and a password. Distinct from the User profile it may own.
+model AuthAccount {
+  id              String        @id @default(uuid()) @db.Uuid
+  email           String        @unique
+  passwordHash    String        @map("password_hash")
+  emailVerifiedAt Int?          @map("email_verified_at")
+  createdAt       Int           @default(0) @map("created_at")
+  updatedAt       Int           @default(0) @map("updated_at")
+  sessions        AuthSession[]
+  tokens          AuthToken[]
+
+  @@map("auth_accounts")
+}
+
+/// One signed-in device. The refresh token is stored only as its SHA-256 hash.
+model AuthSession {
+  id                String      @id @default(uuid()) @db.Uuid
+  authAccountId     String      @map("auth_account_id") @db.Uuid
+  authAccount       AuthAccount @relation(fields: [authAccountId], references: [id], onDelete: Cascade)
+  /// Rotation family: reuse of a rotated refresh token revokes every session in the family.
+  familyId          String      @map("family_id") @db.Uuid
+  refreshTokenHash  String      @unique @map("refresh_token_hash")
+  userAgent         String?     @map("user_agent")
+  ip                String?
+  createdAt         Int         @default(0) @map("created_at")
+  lastUsedAt        Int         @map("last_used_at")
+  expiresAt         Int         @map("expires_at")
+  absoluteExpiresAt Int         @map("absolute_expires_at")
+  revokedAt         Int?        @map("revoked_at")
+
+  @@index([authAccountId], name: "auth_sessions_account_idx")
+  @@index([familyId], name: "auth_sessions_family_idx")
+  @@index([expiresAt], name: "auth_sessions_expires_idx")
+  @@map("auth_sessions")
+}
+
+/// A single-use emailed link token (verify email / reset password). Only the SHA-256 hash is stored.
+model AuthToken {
+  id            String           @id @default(uuid()) @db.Uuid
+  authAccountId String           @map("auth_account_id") @db.Uuid
+  authAccount   AuthAccount      @relation(fields: [authAccountId], references: [id], onDelete: Cascade)
+  purpose       AuthTokenPurpose
+  tokenHash     String           @unique @map("token_hash")
+  expiresAt     Int              @map("expires_at")
+  usedAt        Int?             @map("used_at")
+  createdAt     Int              @default(0) @map("created_at")
+
+  @@index([authAccountId, purpose], name: "auth_tokens_account_purpose_idx")
+  @@index([expiresAt], name: "auth_tokens_expires_idx")
+  @@map("auth_tokens")
+}
+
 enum CategoryKind {
   expense
   income
