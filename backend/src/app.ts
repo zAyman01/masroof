@@ -4,7 +4,7 @@ import { except } from "hono/combine";
 import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
-import { logger } from "hono/logger";
+import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { CONFIG } from "@masroof/domain/config";
 import { getDb as defaultGetDb, type Db } from "./db/client";
@@ -65,7 +65,28 @@ export function createApp(opts: AppOptions = {}) {
 
   const app = new Hono<AppEnv>();
   const allowedOrigins = opts.origins ?? originsFromEnv();
-  app.use("*", logger());
+  // Every request carries an id, so a report from a user can be tied to the lines in the log.
+  app.use("*", requestId());
+  app.use(
+    "*",
+    async (c, next) => {
+      const started = Date.now();
+      await next();
+      // One structured line per request. The plain-text logger this replaced could not be read
+      // by a log aggregator, and carried no way to tie a line to a request.
+      console.log(
+        JSON.stringify({
+          level: "info",
+          time: new Date().toISOString(),
+          method: c.req.method,
+          path: new URL(c.req.url).pathname,
+          status: c.res.status,
+          durationMs: Date.now() - started,
+          requestId: c.get("requestId"),
+        }),
+      );
+    },
+  );
   // The API answers JSON and never renders a document, so it can afford the strictest policy.
   // The static site carries its own headers (see render.yaml): a static export drops the
   // `headers()` block in next.config.ts, which is why the two live in different places.
@@ -135,6 +156,17 @@ export function createApp(opts: AppOptions = {}) {
     }),
   );
   app.get("/health", (c) => c.json({ ok: true }));
+  // The shallow health check answers whether the process is up. This one answers whether it can
+  // actually serve: a process with a dead database pool is not healthy.
+  app.get("/health/deep", async (c) => {
+    try {
+      await defaultGetDb();
+      return c.json({ ok: true, db: "up" });
+    } catch (e) {
+      console.error("health check failed", e instanceof Error ? e.name : typeof e, c.get("requestId"));
+      return c.json({ ok: false, db: "down" }, 503);
+    }
+  });
 
   app.use("/telegram/*", provideDb(getDb));
   app.use("/api/*", provideDb(getDb));
@@ -170,8 +202,13 @@ export function createApp(opts: AppOptions = {}) {
     // A thrown HTTPException keeps its status; anything else is a genuine internal error.
     if (err instanceof HTTPException) return err.getResponse();
     console.error(
-      "unhandled backend error",
-      err instanceof Error ? `${err.name}: ${err.message}` : typeof err,
+      JSON.stringify({
+        level: "error",
+        time: new Date().toISOString(),
+        message: err instanceof Error ? `${err.name}: ${err.message}` : typeof err,
+        requestId: c.get("requestId"),
+        path: new URL(c.req.url).pathname,
+      }),
     );
     return c.json({ error: "internal error" }, 500);
   });

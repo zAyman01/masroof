@@ -49,7 +49,6 @@ describe("createRedactor", () => {
     const out = redact("mona@example.com and mona@example.com and other@example.com");
     expect(out).toBe("[EMAIL_1] and [EMAIL_1] and [EMAIL_2]");
   });
-
   it("puts the original text back", () => {
     const { redact, restore } = createRedactor();
     const original = "email mona@example.com or call 01012345678";
@@ -58,7 +57,7 @@ describe("createRedactor", () => {
 
   it("restores only what it redacted", () => {
     const { redact, restore } = createRedactor();
-    const redacted = redact("mona@example.com");
+    redact("mona@example.com");
     expect(restore(`[EMAIL_1] and [EMAIL_2]`)).toBe("mona@example.com and [EMAIL_2]");
   });
 });

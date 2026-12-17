@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
-import { createUser, getMerchantMemory, insertEvidence, insertTxns, listEvidenceForTxns, listTxns } from "@/db/repo";
+import { createUser, getMerchantMemory, insertEvidence, listEvidenceForTxns, listTxns } from "@/db/repo";
 import { handleDeleteEntry, handlePatchEntry } from "./[id]/handler";
 import { handleEntries, type EntriesDeps } from "./handler";
 

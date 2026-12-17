@@ -2,15 +2,27 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+# The workflow only needs to read the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
+    name: typecheck, lint and test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: pnpm
@@ -19,3 +31,26 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+
+  web:
+    name: build the web app and hold the performance budget
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The artifact that ships is built here, so a build that only breaks on Render is caught
+      # before it reaches a deploy.
+      - run: pnpm --filter masroof-frontend build
+      # The policy is written into the exported pages at build time; this checks it is still there
+      # and still current.
+      - run: pnpm --filter masroof-frontend csp:check
+      # And that it holds in a real browser: the page loads clean, its own inline scripts run, and
+      # an inline script that is not in the hash list is blocked.
+      - run: pnpm --filter masroof-frontend csp:verify
+      - run: pnpm --filter masroof-frontend lhci

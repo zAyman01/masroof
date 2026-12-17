@@ -22,9 +22,6 @@ export function shouldSweep(nowMs = Date.now()): boolean {
   return nowMs - lastSweepAt >= SWEEP_INTERVAL_MS;
 }
 
-const HOUR_SEC = 60 * 60;
-const DAY_SEC = 24 * 60 * 60;
-
 /** How long a Telegram media-group marker is kept. */
 const MEDIA_GROUP_TTL_SEC = 60 * 60;
 /** How long the Telegram update ledger is kept for replay protection. */

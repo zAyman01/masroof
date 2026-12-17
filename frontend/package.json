@@ -8,6 +8,7 @@
     "build": "next build && node scripts/inject-csp.mjs",
     "csp:check": "node scripts/inject-csp.mjs --check",
     "csp:verify": "node scripts/verify-csp.mjs",
+    "lhci": "lhci autorun --config=lighthouserc.json",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",

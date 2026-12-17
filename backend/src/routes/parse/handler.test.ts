@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { MissingApiKeyError, type ModelClient } from "@/ai/model";
 import { MissingWhisperKeyError } from "@/ai/whisper";
 import { getCategories } from "@/db/categories";

@@ -494,11 +494,6 @@ function requireKindName(kindName: string | null | undefined, label: string): st
   return trimmed;
 }
 
-function optionalKindName(kindName: string | null | undefined): string | null {
-  const trimmed = kindName?.trim() ?? "";
-  return trimmed || null;
-}
-
 function hasKindName(kindNames: string[], kindName: string): boolean {
   const normalized = normalizedKindName(kindName);
   return kindNames.some((candidate) => candidate.trim() && normalizedKindName(candidate.trim()) === normalized);
