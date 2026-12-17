@@ -162,16 +162,22 @@ export class PrismaDb implements Db {
     return row.id;
   }
 
-  async userIdByAuthId(authId: string): Promise<number | null> {
-    const row = await this.client.user.findUnique({ where: { authId }, select: { id: true } });
+  async userIdByAuthAccountId(authAccountId: string): Promise<number | null> {
+    const row = await this.client.user.findUnique({ where: { authAccountId }, select: { id: true } });
     return row?.id ?? null;
   }
 
-  async createUserForAuth(authId: string, u: NewUser): Promise<number> {
+  async createUserForAuthAccount(authAccountId: string, u: NewUser): Promise<number> {
     try {
       const row = await this.client.user.upsert({
-        where: { authId },
-        create: { ...u, incomeReceivingChannelId: u.incomeReceivingChannelId ?? null, language: u.language as Language, authId, createdAt: nowSec() },
+        where: { authAccountId },
+        create: {
+          ...u,
+          incomeReceivingChannelId: u.incomeReceivingChannelId ?? null,
+          language: u.language as Language,
+          authAccountId,
+          createdAt: nowSec(),
+        },
         update: {},
         select: { id: true },
       });
@@ -179,7 +185,7 @@ export class PrismaDb implements Db {
     } catch (e) {
       // A concurrent upsert won the insert race; return the row it created.
       if (!isUniqueViolation(e)) throw e;
-      const row = await this.client.user.findUnique({ where: { authId }, select: { id: true } });
+      const row = await this.client.user.findUnique({ where: { authAccountId }, select: { id: true } });
       if (!row) throw e;
       return row.id;
     }

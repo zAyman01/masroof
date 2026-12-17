@@ -3,17 +3,40 @@ import type { Context, Next } from "hono";
 import { getCookie } from "hono/cookie";
 import { z } from "zod";
 import type { AppEnv } from "../../auth/middleware";
-import { isAllowedOrigin } from "../../auth/origins";
-import { validateNewPassword } from "../../auth/password";
-import { clearRecoveryCookie, readRecoveryState, readRecoveryTokens, setRecoveryCookie } from "../../auth/recovery";
-import { safeNext } from "../../auth/safe-next";
-import { checkAuthRateLimit, extractClientIp } from "../../auth/rate-limit";
-import { clearSessionCookies, readSessionTokens, setSessionCookies, type SessionTokens } from "../../auth/session";
-import { anonClient } from "../../auth/supabase";
+import type { AuthTokenPurpose } from "../../db/types";
 import { isProduction } from "../../auth/env";
+import { consumeEmailToken, issueEmailToken } from "../../auth/email-tokens";
+import { resendSender, type EmailSender } from "../../auth/email/send";
+import { buildAuthEmail, normalizeEmailLang } from "../../auth/email/templates";
+import { checkPasswordBreached } from "../../auth/hibp";
+import { verifyAccessToken } from "../../auth/jwt";
+import { isAllowedOrigin } from "../../auth/origins";
+import { hashPassword, validateNewPassword, verifyDummyPassword, verifyPassword } from "../../auth/password";
+import { checkAuthRateLimit, extractClientIp } from "../../auth/rate-limit";
+import {
+  clearRecoveryCookie,
+  readRecoveryState,
+  readRecoveryTokens,
+  RECOVERY_COOKIE,
+  setRecoveryCookie,
+} from "../../auth/recovery";
+import { safeNext } from "../../auth/safe-next";
+import { clearSessionCookies, readSessionTokens, setSessionCookies } from "../../auth/session";
+import {
+  createSession,
+  familyIdForRefreshToken,
+  isSessionActive,
+  revokeAccountSessions,
+  revokeSessionByRefreshToken,
+  sessionByRefreshToken,
+} from "../../auth/sessions";
+import { newId } from "../../auth/tokens";
 import { getUser } from "../../db/repo";
 
 export const authRoute = new Hono<AppEnv>();
+
+/** The frontend language cookie; Arabic is the default and English is explicit. */
+const LANG_COOKIE = "masroof-lang";
 
 /**
  * The auth endpoints mint sessions, so a state-changing call to them must come from an allowed
@@ -65,36 +88,79 @@ function buildConfirmUrl(extra: Record<string, string> = {}): string {
   return url.toString();
 }
 
-function sessionTokens(session: { access_token: string; refresh_token: string } | null): SessionTokens | null {
-  if (!session?.access_token || !session.refresh_token) return null;
-  return { accessToken: session.access_token, refreshToken: session.refresh_token };
-}
-
 function clientIp(c: { req: { header(name: string): string | undefined } }): string {
   return extractClientIp({ get: (name: string) => c.req.header(name) ?? null });
 }
 
-type SupabaseAuthError = { status?: number; code?: string; message?: string };
-function errorMeta(error: SupabaseAuthError | null | undefined): string {
-  return `${error?.code ?? ""} ${error?.message ?? ""}`;
+function nowSec(): number {
+  return Math.floor(Date.now() / 1000);
 }
-function isRateLimitError(error: SupabaseAuthError | null | undefined): boolean {
-  if (!error) return false;
-  return error.status === 429 || /rate.?limit/i.test(errorMeta(error));
+
+function sessionContext(c: Context) {
+  return { userAgent: c.req.header("user-agent") ?? null, ip: clientIp(c) };
+}
+
+/** First-party sender, created once per process. Tests replace the module. */
+let cachedSender: EmailSender | null = null;
+function emailSender(): EmailSender {
+  return (cachedSender ??= resendSender());
+}
+
+/** Normalized email: trimmed and lower-cased, so `A@B.com` and `a@b.com` are one account. */
+function normalizeEmail(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+function messageLang(c: Context, bodyLang?: string): string {
+  return normalizeEmailLang(bodyLang ?? getCookie(c, LANG_COOKIE));
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  return (e as { code?: unknown } | null)?.code === "P2002";
+}
+
+/**
+ * Sends one single-use link. Verification links carry `type=verify_email`; recovery links carry
+ * `type=recovery` + `flow=recovery` so the confirmation page presents the reset copy and the API
+ * isolates the session until the new password is saved.
+ */
+async function sendLinkEmail(
+  c: Context,
+  input: {
+    kind: "verify_email" | "reset_password";
+    to: string;
+    token: string;
+    lang: string;
+    next?: string;
+  },
+): Promise<void> {
+  const extra: Record<string, string> =
+    input.kind === "reset_password"
+      ? { token_hash: input.token, type: "recovery", flow: "recovery" }
+      : { token_hash: input.token, type: "verify_email", ...(input.next ? { next: input.next } : {}) };
+  const url = buildConfirmUrl(extra);
+  const built = buildAuthEmail({ kind: input.kind, lang: input.lang, url, origin: appOrigin() });
+  await emailSender()({ to: input.to, subject: built.subject, html: built.html, text: built.text });
 }
 
 const emailSchema = z.email().max(254);
 const signInPasswordSchema = z.string().min(1).max(256);
-const OTP_TYPES = new Set(["email", "magiclink", "signup", "invite", "recovery", "email_change"]);
+const langField = z.string().max(16).optional();
 
 const signInBody = z.object({ email: z.string(), password: z.string() });
-const signUpBody = z.object({ email: z.string(), password: z.string(), confirmPassword: z.string(), next: z.string().optional() });
-const emailBody = z.object({ email: z.string(), next: z.string().optional() });
+const signUpBody = z.object({
+  email: z.string(),
+  password: z.string(),
+  confirmPassword: z.string(),
+  next: z.string().optional(),
+  lang: langField,
+});
+const emailBody = z.object({ email: z.string(), next: z.string().optional(), lang: langField });
 const confirmBody = z.object({
-  tokenHash: z.string().optional(),
-  type: z.string().optional(),
-  code: z.string().optional(),
-  flow: z.string().optional(),
+  tokenHash: z.string().max(512).optional(),
+  type: z.string().max(32).optional(),
+  code: z.string().max(512).optional(),
+  flow: z.string().max(32).optional(),
   next: z.string().optional(),
 });
 const resetBody = z.object({ password: z.string(), confirmPassword: z.string() });
@@ -110,15 +176,33 @@ function normalizeNextParam(next?: string): string | undefined {
   return safe === "/" ? undefined : safe;
 }
 
+/** Maps an emailed link `type` (ours or a legacy Supabase label) to our token purpose. */
+function purposeForType(type: string): AuthTokenPurpose | null {
+  switch (type) {
+    case "verify_email":
+    case "email":
+    case "signup":
+    case "magiclink":
+    case "invite":
+    case "email_change":
+      return "verify_email";
+    case "reset_password":
+    case "recovery":
+      return "reset_password";
+    default:
+      return null;
+  }
+}
+
 /**
- * Email + password sign-in. Returns typed failure reasons; leaks no account existence except
- * `email_not_confirmed` (Supabase verifies the password before issuing that error).
+ * Email + password sign-in. Returns typed failure reasons; the password is verified before
+ * `email_not_confirmed` is disclosed, so the response leaks no account existence on a bad guess.
  */
 authRoute.post("/signin", async (c) => {
   const parsed = signInBody.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ ok: false, reason: "invalid_request" }, 400);
 
-  const email = emailSchema.safeParse(parsed.data.email.trim());
+  const email = emailSchema.safeParse(normalizeEmail(parsed.data.email));
   if (!email.success) return c.json({ ok: false, reason: "invalid_email" }, 400);
   const password = signInPasswordSchema.safeParse(parsed.data.password);
   if (!password.success) return c.json({ ok: false, reason: "invalid_password" }, 400);
@@ -129,24 +213,27 @@ authRoute.post("/signin", async (c) => {
     return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
   }
 
-  const { data, error } = await anonClient().auth.signInWithPassword({ email: email.data, password: password.data });
-  if (error) {
-    console.error("signin failed:", error.status, error.code, error.message);
-    if (isRateLimitError(error)) return c.json({ ok: false, reason: "rate_limit" }, 429);
-    if (error.code === "email_not_confirmed" || /email not confirmed/i.test(error.message ?? "")) {
-      return c.json({ ok: false, reason: "email_not_confirmed" }, 400);
-    }
-    if (error.code === "invalid_credentials" || error.status === 400) {
+  try {
+    const account = await c.var.db.getAuthAccountByEmail(email.data);
+    if (!account) {
+      // Burn the same argon2 work a real check does, so a missing account is not faster.
+      await verifyDummyPassword(password.data);
       return c.json({ ok: false, reason: "invalid_credentials" }, 400);
     }
+    if (!(await verifyPassword(account.passwordHash, password.data))) {
+      return c.json({ ok: false, reason: "invalid_credentials" }, 400);
+    }
+    if (account.emailVerifiedAt === null) {
+      return c.json({ ok: false, reason: "email_not_confirmed" }, 400);
+    }
+    const tokens = await createSession(c.var.db, account.id, sessionContext(c));
+    setSessionCookies(c, tokens);
+    clearRecoveryCookie(c);
+    return c.json({ ok: true });
+  } catch (e) {
+    console.error("signin failed:", e instanceof Error ? e.name : typeof e);
     return c.json({ ok: false, reason: "failed" }, 400);
   }
-
-  const tokens = sessionTokens(data.session);
-  if (!tokens) return c.json({ ok: false, reason: "failed" }, 400);
-  setSessionCookies(c, tokens);
-  clearRecoveryCookie(c);
-  return c.json({ ok: true });
 });
 
 /** Self-service email + password sign-up with strict anti-enumeration. */
@@ -154,7 +241,7 @@ authRoute.post("/signup", async (c) => {
   const parsed = signUpBody.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ ok: false, reason: "invalid_request" }, 400);
 
-  const email = emailSchema.safeParse(parsed.data.email.trim());
+  const email = emailSchema.safeParse(normalizeEmail(parsed.data.email));
   if (!email.success) return c.json({ ok: false, reason: "invalid_email" }, 400);
 
   const pwCheck = validateNewPassword(parsed.data.password, parsed.data.confirmPassword);
@@ -166,35 +253,43 @@ authRoute.post("/signup", async (c) => {
     return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
   }
 
-  const safeNextPath = normalizeNextParam(parsed.data.next);
-  const emailRedirectTo = buildConfirmUrl(safeNextPath ? { next: safeNextPath } : {});
+  const breach = await checkPasswordBreached(parsed.data.password);
+  if (breach === "breached") return c.json({ ok: false, reason: "password_breached" }, 400);
+  if (breach === "unavailable") console.error("hibp unavailable; allowing signup password");
 
   try {
-    const { data, error } = await anonClient().auth.signUp({
-      email: email.data,
-      password: parsed.data.password,
-      options: { emailRedirectTo },
+    // Hash before the lookup so an existing address costs the same work as a new one.
+    const passwordHash = await hashPassword(parsed.data.password);
+    const existing = await c.var.db.getAuthAccountByEmail(email.data);
+    if (existing) {
+      // Anti-enumeration: a duplicate sign-up answers exactly like a fresh one.
+      return c.json({ ok: true, confirmed: false });
+    }
+
+    const accountId = newId();
+    try {
+      await c.var.db.createAuthAccount({ id: accountId, email: email.data, passwordHash, nowSec: nowSec() });
+    } catch (e) {
+      if (isUniqueViolation(e)) return c.json({ ok: true, confirmed: false });
+      throw e;
+    }
+
+    const safeNextPath = normalizeNextParam(parsed.data.next);
+    const issued = await issueEmailToken(c.var.db, { authAccountId: accountId, purpose: "verify_email" });
+    if (!issued.ok) {
+      c.header("Retry-After", String(issued.retryAfterSec));
+      return c.json({ ok: false, reason: "rate_limit", retryAfterSec: issued.retryAfterSec }, 429);
+    }
+    await sendLinkEmail(c, {
+      kind: "verify_email",
+      to: email.data,
+      token: issued.token,
+      lang: messageLang(c, parsed.data.lang),
+      next: safeNextPath,
     });
-
-    if (!error) {
-      if (data.session) {
-        setSessionCookies(c, sessionTokens(data.session)!);
-        clearRecoveryCookie(c);
-        return c.json({ ok: true, confirmed: true });
-      }
-      return c.json({ ok: true, confirmed: false });
-    }
-
-    console.error("signup failed:", error.status, error.code, error.message);
-    if (error.code === "user_already_exists" || error.code === "email_exists") {
-      // Anti-enumeration: match Supabase's neutral identities:[] behavior.
-      return c.json({ ok: true, confirmed: false });
-    }
-    if (isRateLimitError(error)) return c.json({ ok: false, reason: "rate_limit" }, 429);
-    if (error.code === "weak_password") return c.json({ ok: false, reason: "weak_password" }, 400);
-    return c.json({ ok: false, reason: "failed" }, 400);
+    return c.json({ ok: true, confirmed: false });
   } catch (e) {
-    console.error("signup threw:", e instanceof Error ? e.name : typeof e);
+    console.error("signup failed:", e instanceof Error ? e.name : typeof e);
     return c.json({ ok: false, reason: "failed" }, 400);
   }
 });
@@ -204,7 +299,7 @@ authRoute.post("/resend", async (c) => {
   const parsed = emailBody.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ ok: false, reason: "invalid_request" }, 400);
 
-  const email = emailSchema.safeParse(parsed.data.email.trim());
+  const email = emailSchema.safeParse(normalizeEmail(parsed.data.email));
   if (!email.success) return c.json({ ok: false, reason: "invalid_email" }, 400);
 
   const limit = await checkAuthRateLimit(c.var.db, { action: "resend", email: email.data, ip: clientIp(c) });
@@ -213,18 +308,25 @@ authRoute.post("/resend", async (c) => {
     return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
   }
 
-  const safeNextPath = normalizeNextParam(parsed.data.next);
-  const emailRedirectTo = buildConfirmUrl(safeNextPath ? { next: safeNextPath } : {});
-
   try {
-    const { error } = await anonClient().auth.resend({ type: "signup", email: email.data, options: { emailRedirectTo } });
-    if (!error) return c.json({ ok: true });
-    console.error("resend failed:", error.status, error.code, error.message);
-    if (isRateLimitError(error)) return c.json({ ok: false, reason: "rate_limit" }, 429);
-    if ((error.status ?? 0) >= 500) return c.json({ ok: false, reason: "failed" }, 400);
+    const account = await c.var.db.getAuthAccountByEmail(email.data);
+    if (!account || account.emailVerifiedAt !== null) return c.json({ ok: true });
+
+    const issued = await issueEmailToken(c.var.db, { authAccountId: account.id, purpose: "verify_email" });
+    if (!issued.ok) {
+      c.header("Retry-After", String(issued.retryAfterSec));
+      return c.json({ ok: false, reason: "rate_limit", retryAfterSec: issued.retryAfterSec }, 429);
+    }
+    await sendLinkEmail(c, {
+      kind: "verify_email",
+      to: account.email,
+      token: issued.token,
+      lang: messageLang(c, parsed.data.lang),
+      next: normalizeNextParam(parsed.data.next),
+    });
     return c.json({ ok: true });
   } catch (e) {
-    console.error("resend threw:", e instanceof Error ? e.name : typeof e);
+    console.error("resend failed:", e instanceof Error ? e.name : typeof e);
     return c.json({ ok: false, reason: "failed" }, 400);
   }
 });
@@ -234,7 +336,7 @@ authRoute.post("/recovery", async (c) => {
   const parsed = emailBody.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ ok: false, reason: "invalid_request" }, 400);
 
-  const email = emailSchema.safeParse(parsed.data.email.trim());
+  const email = emailSchema.safeParse(normalizeEmail(parsed.data.email));
   if (!email.success) return c.json({ ok: false, reason: "invalid_email" }, 400);
 
   const limit = await checkAuthRateLimit(c.var.db, { action: "reset_request", email: email.data, ip: clientIp(c) });
@@ -243,24 +345,32 @@ authRoute.post("/recovery", async (c) => {
     return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
   }
 
-  const redirectTo = buildConfirmUrl({ flow: "recovery" });
-
   try {
-    const { error } = await anonClient().auth.resetPasswordForEmail(email.data, { redirectTo });
-    if (!error) return c.json({ ok: true });
-    console.error("recovery failed:", error.status, error.code, error.message);
-    if (isRateLimitError(error)) return c.json({ ok: false, reason: "rate_limit" }, 429);
-    if ((error.status ?? 0) >= 500) return c.json({ ok: false, reason: "failed" }, 400);
+    const account = await c.var.db.getAuthAccountByEmail(email.data);
+    if (!account) return c.json({ ok: true });
+
+    const issued = await issueEmailToken(c.var.db, { authAccountId: account.id, purpose: "reset_password" });
+    if (!issued.ok) {
+      c.header("Retry-After", String(issued.retryAfterSec));
+      return c.json({ ok: false, reason: "rate_limit", retryAfterSec: issued.retryAfterSec }, 429);
+    }
+    await sendLinkEmail(c, {
+      kind: "reset_password",
+      to: account.email,
+      token: issued.token,
+      lang: messageLang(c, parsed.data.lang),
+    });
     return c.json({ ok: true });
   } catch (e) {
-    console.error("recovery threw:", e instanceof Error ? e.name : typeof e);
+    console.error("recovery failed:", e instanceof Error ? e.name : typeof e);
     return c.json({ ok: false, reason: "failed" }, 400);
   }
 });
 
 /**
  * Consumes an email confirmation or password recovery token on explicit user POST action so
- * email security scanners cannot burn single-use tokens on GET prefetch.
+ * email security scanners cannot burn single-use tokens on GET prefetch. The token is single-use
+ * and hashed at rest; recovery opens an isolated session that cannot reach the rest of the API.
  */
 authRoute.post("/confirm", async (c) => {
   const parsed = confirmBody.safeParse(await c.req.json().catch(() => ({})));
@@ -268,11 +378,9 @@ authRoute.post("/confirm", async (c) => {
 
   const tokenHash = parsed.data.tokenHash?.trim() ?? "";
   const rawType = parsed.data.type?.trim() ?? "";
-  const code = parsed.data.code?.trim() ?? "";
-  const isRecovery = rawType === "recovery" || parsed.data.flow === "recovery";
-
-  const hasOtp = Boolean(tokenHash && rawType && OTP_TYPES.has(rawType));
-  if (!hasOtp && !code) return c.json({ ok: false, reason: "invalid_link", isRecovery }, 400);
+  const purpose = purposeForType(rawType);
+  const isRecovery = purpose === "reset_password" || parsed.data.flow === "recovery";
+  if (!tokenHash || !purpose) return c.json({ ok: false, reason: "invalid_link", isRecovery }, 400);
 
   const limit = await checkAuthRateLimit(c.var.db, { action: "confirm", ip: clientIp(c) });
   if (!limit.allowed) {
@@ -281,43 +389,51 @@ authRoute.post("/confirm", async (c) => {
   }
 
   try {
-    const client = anonClient();
-    const { data, error } = hasOtp
-      ? await client.auth.verifyOtp({ token_hash: tokenHash, type: rawType as never })
-      : await client.auth.exchangeCodeForSession(code);
+    const row = await consumeEmailToken(c.var.db, { token: tokenHash, purpose });
+    if (!row) return c.json({ ok: false, reason: "expired_or_used", isRecovery }, 400);
 
-    if (!error) {
-      const tokens = sessionTokens(data.session);
-      if (!tokens) return c.json({ ok: false, reason: "failed", isRecovery }, 400);
-      if (isRecovery) {
-        // The recovery session is isolated from the rest of the API until a new password is saved.
-        clearSessionCookies(c);
-        setRecoveryCookie(c, tokens);
-        return c.json({ ok: true, redirectTo: "/reset-password" });
-      }
-      clearRecoveryCookie(c);
-      setSessionCookies(c, tokens);
-      return c.json({ ok: true, redirectTo: normalizeNextParam(parsed.data.next) ?? "/dashboard" });
+    const account = await c.var.db.getAuthAccountById(row.authAccountId);
+    if (!account) return c.json({ ok: false, reason: "expired_or_used", isRecovery }, 400);
+
+    if (purpose === "reset_password") {
+      // The recovery session is isolated from the rest of the API until a new password is saved.
+      const tokens = await createSession(c.var.db, account.id, sessionContext(c));
+      clearSessionCookies(c);
+      setRecoveryCookie(c, tokens);
+      return c.json({ ok: true, redirectTo: "/reset-password" });
     }
 
-    console.error("confirm failed:", error.status, error.code, error.message);
-    if (isRateLimitError(error)) return c.json({ ok: false, reason: "rate_limit", isRecovery }, 429);
-    if (!hasOtp && /code verifier|pkce/i.test(errorMeta(error))) {
-      return c.json({ ok: false, reason: "pkce_mismatch", isRecovery }, 400);
-    }
-    if ((error.status ?? 0) >= 400 && (error.status ?? 0) < 500) {
-      return c.json({ ok: false, reason: "expired_or_used", isRecovery }, 400);
-    }
-    return c.json({ ok: false, reason: "failed", isRecovery }, 400);
+    await c.var.db.setAuthAccountEmailVerified(account.id, nowSec());
+    const tokens = await createSession(c.var.db, account.id, sessionContext(c));
+    clearRecoveryCookie(c);
+    setSessionCookies(c, tokens);
+    return c.json({ ok: true, redirectTo: normalizeNextParam(parsed.data.next) ?? "/dashboard" });
   } catch (e) {
-    console.error("confirm threw:", e instanceof Error ? e.name : typeof e);
+    console.error("confirm failed:", e instanceof Error ? e.name : typeof e);
     return c.json({ ok: false, reason: "failed", isRecovery }, 400);
   }
 });
 
+/** Resolves the active AuthAccount owning the recovery cookie, or null when the session is gone. */
+async function recoveryAccountId(
+  c: Context<AppEnv>,
+  tokens: { accessToken: string; refreshToken: string },
+): Promise<string | null> {
+  try {
+    const claims = await verifyAccessToken(tokens.accessToken);
+    if (await isSessionActive(c.var.db, claims.sessionId)) return claims.authAccountId;
+  } catch {
+    // The 15-minute access token may have expired inside the 30-minute recovery window.
+  }
+  // The refresh row proves the same recovery session without rotating it (a validation error
+  // must not burn the caller's session before the password is actually accepted).
+  const row = await sessionByRefreshToken(c.var.db, tokens.refreshToken);
+  return row?.authAccountId ?? null;
+}
+
 /**
- * Sets a new password during an active recovery session, revokes other sessions (best-effort),
- * and clears recovery isolation.
+ * Sets a new password during an active recovery session, revokes every session, and promotes
+ * a fresh session so the user lands signed in.
  */
 authRoute.post("/reset", async (c) => {
   const parsed = resetBody.safeParse(await c.req.json().catch(() => ({})));
@@ -330,7 +446,7 @@ authRoute.post("/reset", async (c) => {
   }
 
   const recoveryState = readRecoveryState(c);
-  const recoveryTokens = readRecoveryTokens(getCookie(c, "masroof-recovery"));
+  const recoveryTokens = readRecoveryTokens(getCookie(c, RECOVERY_COOKIE));
   if (recoveryState !== "active" || !recoveryTokens) {
     clearSessionCookies(c);
     clearRecoveryCookie(c);
@@ -340,41 +456,39 @@ authRoute.post("/reset", async (c) => {
   const pwCheck = validateNewPassword(parsed.data.password, parsed.data.confirmPassword);
   if (pwCheck !== "ok") return c.json({ ok: false, reason: pwCheck }, 400);
 
+  const breached = await checkPasswordBreached(parsed.data.password);
+  if (breached === "breached") return c.json({ ok: false, reason: "password_breached" }, 400);
+  if (breached === "unavailable") console.error("hibp unavailable; allowing reset password");
+
   try {
-    const client = anonClient();
-    await client.auth.setSession({ access_token: recoveryTokens.accessToken, refresh_token: recoveryTokens.refreshToken });
-
-    const { error } = await client.auth.updateUser({ password: parsed.data.password });
-    if (error) {
-      console.error("reset failed:", error.status, error.code, error.message);
-      if (isRateLimitError(error)) return c.json({ ok: false, reason: "rate_limit" }, 429);
-      if (error.code === "same_password" || /different from the old password/i.test(error.message ?? "")) {
-        return c.json({ ok: false, reason: "same_password" }, 400);
-      }
-      if (error.code === "weak_password") return c.json({ ok: false, reason: "weak_password" }, 400);
-      if (error.status === 401 || error.status === 403 || error.code === "session_not_found") {
-        clearSessionCookies(c);
-        clearRecoveryCookie(c);
-        return c.json({ ok: false, reason: "session_expired" }, 400);
-      }
-      return c.json({ ok: false, reason: "failed" }, 400);
+    const authAccountId = await recoveryAccountId(c, recoveryTokens);
+    if (!authAccountId) {
+      clearSessionCookies(c);
+      clearRecoveryCookie(c);
+      return c.json({ ok: false, reason: "session_expired" }, 400);
+    }
+    const account = await c.var.db.getAuthAccountById(authAccountId);
+    if (!account) {
+      clearSessionCookies(c);
+      clearRecoveryCookie(c);
+      return c.json({ ok: false, reason: "session_expired" }, 400);
     }
 
-    // Best-effort revocation of other sessions; never block the redirect after the password changed.
-    try {
-      const { error: signOutErr } = await client.auth.signOut({ scope: "others" });
-      if (signOutErr) console.error("signOut(others) failed:", signOutErr.status, signOutErr.code, signOutErr.message);
-    } catch (e) {
-      console.error("signOut(others) threw:", e instanceof Error ? e.name : typeof e);
+    if (await verifyPassword(account.passwordHash, parsed.data.password)) {
+      return c.json({ ok: false, reason: "same_password" }, 400);
     }
 
-    // The recovery session is a full session, so it becomes the session once the password is saved.
-    const tokens = sessionTokens((await client.auth.getSession()).data.session) ?? recoveryTokens;
+    const passwordHash = await hashPassword(parsed.data.password);
+    await c.var.db.updateAuthAccountPassword(account.id, passwordHash, nowSec());
+    // A password reset revokes every existing session, including the recovery one.
+    await revokeAccountSessions(c.var.db, account.id);
+
+    const tokens = await createSession(c.var.db, account.id, sessionContext(c));
     setSessionCookies(c, tokens);
     clearRecoveryCookie(c);
     return c.json({ ok: true, redirectTo: "/dashboard" });
   } catch (e) {
-    console.error("reset threw:", e instanceof Error ? e.name : typeof e);
+    console.error("reset failed:", e instanceof Error ? e.name : typeof e);
     return c.json({ ok: false, reason: "failed" }, 400);
   }
 });
@@ -389,76 +503,76 @@ authRoute.post("/password", async (c) => {
   const parsed = changePasswordBody.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ ok: false, reason: "invalid_request" }, 400);
 
-  const authEmail = c.var.authEmail;
-  if (!authEmail) return c.json({ ok: false, reason: "failed" }, 400);
-
-  const limit = await checkAuthRateLimit(c.var.db, {
-    action: "change_password",
-    email: authEmail,
-    ip: clientIp(c),
-  });
-  if (!limit.allowed) {
-    c.header("Retry-After", String(limit.retryAfterSec));
-    return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
-  }
-
-  const pwCheck = validateNewPassword(parsed.data.password, parsed.data.confirmPassword);
-  if (pwCheck !== "ok") return c.json({ ok: false, reason: pwCheck }, 400);
-
   try {
-    // Re-authenticate with the current password before changing it. Supabase accepts a password
-    // change from any valid session, so without this step a stolen cookie would be enough.
-    const { error: signInError } = await anonClient().auth.signInWithPassword({
-      email: authEmail,
-      password: parsed.data.currentPassword,
+    const account = await c.var.db.getAuthAccountById(c.var.authAccountId);
+    if (!account) return c.json({ ok: false, reason: "failed" }, 400);
+
+    const limit = await checkAuthRateLimit(c.var.db, {
+      action: "change_password",
+      email: account.email,
+      ip: clientIp(c),
     });
-    if (signInError) {
-      if (isRateLimitError(signInError)) return c.json({ ok: false, reason: "rate_limit" }, 429);
+    if (!limit.allowed) {
+      c.header("Retry-After", String(limit.retryAfterSec));
+      return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
+    }
+
+    const pwCheck = validateNewPassword(parsed.data.password, parsed.data.confirmPassword);
+    if (pwCheck !== "ok") return c.json({ ok: false, reason: pwCheck }, 400);
+
+    // Re-authenticate with the current password before changing it, so a stolen cookie is not
+    // enough on its own.
+    if (!(await verifyPassword(account.passwordHash, parsed.data.currentPassword))) {
       return c.json({ ok: false, reason: "invalid_credentials" }, 400);
     }
-
-    const client = anonClient();
-    const tokens = readSessionTokens(c);
-    if (tokens) {
-      await client.auth.setSession({ access_token: tokens.accessToken, refresh_token: tokens.refreshToken });
+    if (await verifyPassword(account.passwordHash, parsed.data.password)) {
+      return c.json({ ok: false, reason: "same_password" }, 400);
     }
 
-    const { error } = await client.auth.updateUser({ password: parsed.data.password });
-    if (error) {
-      console.error("password change failed:", error.status, error.code, error.message);
-      if (isRateLimitError(error)) return c.json({ ok: false, reason: "rate_limit" }, 429);
-      if (error.code === "same_password" || /different from the old password/i.test(error.message ?? "")) {
-        return c.json({ ok: false, reason: "same_password" }, 400);
-      }
-      if (error.code === "weak_password") return c.json({ ok: false, reason: "weak_password" }, 400);
-      return c.json({ ok: false, reason: "failed" }, 400);
-    }
+    const breached = await checkPasswordBreached(parsed.data.password);
+    if (breached === "breached") return c.json({ ok: false, reason: "password_breached" }, 400);
+    if (breached === "unavailable") console.error("hibp unavailable; allowing password change");
 
-    // The password changed: revoke every other session.
+    const passwordHash = await hashPassword(parsed.data.password);
+    await c.var.db.updateAuthAccountPassword(account.id, passwordHash, nowSec());
+
+    // The password changed: revoke every other session, sparing this browser's rotation family.
+    // Prefer the verified session id (also right after middleware rotated an expired access token);
+    // fall back to the presented refresh token when that session is unknown.
+    let exceptFamilyId: string | undefined;
     try {
-      const { error: signOutErr } = await client.auth.signOut({ scope: "others" });
-      if (signOutErr) console.error("signOut(others) failed:", signOutErr.status, signOutErr.code, signOutErr.message);
+      if (c.var.authSessionId) {
+        const row = await c.var.db.getAuthSessionById(c.var.authSessionId);
+        if (row && row.revokedAt === null) exceptFamilyId = row.familyId;
+      }
+      if (!exceptFamilyId) {
+        const tokens = readSessionTokens(c);
+        if (tokens) exceptFamilyId = (await familyIdForRefreshToken(c.var.db, tokens.refreshToken)) ?? undefined;
+      }
     } catch (e) {
-      console.error("signOut(others) threw:", e instanceof Error ? e.name : typeof e);
+      console.error("could not resolve current session family:", e instanceof Error ? e.name : typeof e);
+    }
+    try {
+      await revokeAccountSessions(c.var.db, account.id, exceptFamilyId);
+    } catch (e) {
+      console.error("password change session revocation failed:", e instanceof Error ? e.name : typeof e);
     }
 
     return c.json({ ok: true });
   } catch (e) {
-    console.error("password change threw:", e instanceof Error ? e.name : typeof e);
+    console.error("password change failed:", e instanceof Error ? e.name : typeof e);
     return c.json({ ok: false, reason: "failed" }, 400);
   }
 });
 
-/** Signs out: revokes the Supabase session when one is present, then clears every cookie. */
+/** Signs out: revokes the presented refresh token's family when one is present, clears cookies. */
 authRoute.post("/signout", async (c) => {
   const tokens = readSessionTokens(c);
   if (tokens) {
     try {
-      const client = anonClient();
-      await client.auth.setSession({ access_token: tokens.accessToken, refresh_token: tokens.refreshToken });
-      await client.auth.signOut({ scope: "local" });
+      await revokeSessionByRefreshToken(c.var.db, tokens.refreshToken);
     } catch (e) {
-      console.error("signout threw:", e instanceof Error ? e.name : typeof e);
+      console.error("signout revoke failed:", e instanceof Error ? e.name : typeof e);
     }
   }
   clearSessionCookies(c);
@@ -481,12 +595,3 @@ authRoute.get("/session", async (c) => {
     return c.json({ error: "could not read profile" }, 500);
   }
 });
-
-/**
- * Cookie-authenticated requests must come from an allowed browser origin. A stolen cookie
- * replayed by a script carries no Origin header and is rejected; Bearer-authenticated callers
- * (Telegram, native clients) are unaffected.
- */
-export function cookieRequestAllowed(c: { req: { header(name: string): string | undefined } }): boolean {
-  return isAllowedOrigin(c.req.header("origin"));
-}

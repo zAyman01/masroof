@@ -1,4 +1,4 @@
-import type { Db } from "../db/types";
+import type { AuthSessionRow, Db } from "../db/types";
 import { signAccessToken } from "./jwt";
 import { hashToken, newId, newOpaqueToken } from "./tokens";
 
@@ -102,15 +102,24 @@ export async function revokeSessionByRefreshToken(db: Db, rawRefreshToken: strin
   await db.revokeAuthSessionFamily(current.familyId, nowSec);
 }
 
+/** The live session row a refresh token belongs to, or null when it is unknown or no longer valid. */
+export async function sessionByRefreshToken(
+  db: Db,
+  rawRefreshToken: string,
+  nowSec = nowSeconds(),
+): Promise<AuthSessionRow | null> {
+  const row = await db.getAuthSessionByTokenHash(hashToken(rawRefreshToken));
+  if (!row || row.revokedAt !== null || row.expiresAt <= nowSec || row.absoluteExpiresAt <= nowSec) return null;
+  return row;
+}
+
 /** The live rotation family of a refresh token, or null. */
 export async function familyIdForRefreshToken(
   db: Db,
   rawRefreshToken: string,
   nowSec = nowSeconds(),
 ): Promise<string | null> {
-  const row = await db.getAuthSessionByTokenHash(hashToken(rawRefreshToken));
-  if (!row || row.revokedAt !== null || row.expiresAt <= nowSec || row.absoluteExpiresAt <= nowSec) return null;
-  return row.familyId;
+  return (await sessionByRefreshToken(db, rawRefreshToken, nowSec))?.familyId ?? null;
 }
 
 /** Revokes every active session of an account, optionally sparing the current device's family. */

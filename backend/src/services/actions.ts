@@ -43,7 +43,7 @@ async function assertOk(res: Response, kind: AgentAction["kind"]): Promise<void>
 export async function executeAgentAction(db: Db, userId: number, action: AgentAction, now: Date): Promise<ExecutedActionResult> {
   const getDb = () => db;
   const today = () => todayCairo(now);
-  const viewer = { authId: `user:${userId}`, userId };
+  const viewer = { authAccountId: `user:${userId}`, userId };
 
   switch (action.kind) {
     case "create_goal": {

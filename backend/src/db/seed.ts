@@ -2,8 +2,8 @@
  * `pnpm db:seed`: migrates the configured PostgreSQL database, seeds the stable categories,
  * and loads Karim's demo ledger relative to today's date in Cairo.
  * Apply schema changes first with `pnpm db:migrate:deploy`.
- * `pnpm db:seed <authId>` attaches the demo ledger to that Supabase user (copy the id from
- * Supabase Auth after signing in once).
+ * `pnpm db:seed <authAccountId>` attaches the demo ledger to that account (copy the id from
+ * `auth_accounts` after signing up once).
  */
 import { getDb, migrate } from "./client";
 import { countRows } from "./repo";
@@ -17,9 +17,9 @@ function cairoToday(): string {
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
 async function main(): Promise<void> {
-  const authId = process.argv[2];
-  if (authId !== undefined && !UUID_RE.test(authId)) {
-    console.error("authId must be a Supabase user UUID");
+  const authAccountId = process.argv[2];
+  if (authAccountId !== undefined && !UUID_RE.test(authAccountId)) {
+    console.error("authAccountId must be an AuthAccount UUID");
     process.exit(1);
   }
   const db = await getDb();
@@ -27,7 +27,7 @@ async function main(): Promise<void> {
     await migrate(db);
     const today = cairoToday();
     const ledger = generateKarim(today);
-    const userId = await loadLedger(db, ledger, authId);
+    const userId = await loadLedger(db, ledger, authAccountId);
     const earliestDate = ledger.txns[0]?.date ?? today;
     const startYear = Number(today.slice(0, 4)) - 4;
     await loadHistoricalTxns(db, userId, generateHistoricalTxns({ startYear, beforeDate: earliestDate, payDay: ledger.user.payDay }));

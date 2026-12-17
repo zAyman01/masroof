@@ -16,6 +16,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src/**/*.ts", "routes/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts", "prisma7.config.ts", "vitest.config.ts", "generated/**/*.ts"],
+  "include": ["src/**/*.ts", "routes/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts", "prisma7.config.ts", "vitest.config.ts", "vitest.setup.ts", "generated/**/*.ts"],
   "exclude": ["node_modules"]
 }

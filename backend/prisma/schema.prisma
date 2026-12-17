@@ -117,7 +117,7 @@ model User {
   salary          Int
   payDay          Int               @map("pay_day")
   createdAt       Int               @default(0) @map("created_at")
-  authId          String?           @unique @map("auth_id") @db.Uuid
+  authAccountId   String?           @unique @map("auth_account_id") @db.Uuid
   incomeReceivingChannelId Int? @map("income_receiving_channel_id")
   incomeReceivingChannel SpendingChannel? @relation("IncomeReceivingChannel", fields: [incomeReceivingChannelId], references: [id], onDelete: Restrict)
   lastSpendingChannelId Int? @map("last_spending_channel_id")

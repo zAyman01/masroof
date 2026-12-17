@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import { getDb, migrate, type Db } from "./db/client";
-import { createUserForAuth } from "./db/repo";
+import { createUserForAuthAccount } from "./db/repo";
 import { AuthUnavailableError, type VerifyToken } from "./auth/verify";
 
 const fake: VerifyToken = async (t) => {
   if (!t.startsWith("ok:")) throw new Error("bad token");
-  return { authId: t.slice(3) };
+  return { authAccountId: t.slice(3) };
 };
 
 let db: Db;
@@ -127,7 +127,7 @@ describe("input guards", () => {
   const authed = { authorization: "Bearer ok:user-a" };
 
   it("400 for a malformed ?today= (never reaches the ledger)", async () => {
-    await createUserForAuth(db, "user-a", { name: "A", language: "en", salary: 100000, payDay: 1 });
+    await createUserForAuthAccount(db, "user-a", { name: "A", language: "en", salary: 100000, payDay: 1 });
     for (const path of ["/api/dashboard", "/api/ledger", "/api/insights"]) {
       expect((await get(`${path}?today=garbage`, authed)).status).toBe(400);
       expect((await get(`${path}?today=2026-02-30`, authed)).status).toBe(400);

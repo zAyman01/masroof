@@ -14,7 +14,7 @@ function makeApp(uid: number | null = userId) {
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     c.set("db", db);
-    c.set("authId", "auth-a");
+    c.set("authAccountId", "auth-a");
     c.set("userId", uid);
     await next();
   });

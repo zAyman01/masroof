@@ -4,7 +4,7 @@ import type { VerifyToken } from "@/auth/verify";
 import type { AgentModel, ChatContent, ChatPart } from "@/ai/model";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
-import { createUserForAuth, getFindingStates, insertTxns, listTxns, upsertGoal } from "@/db/repo";
+import { createUserForAuthAccount, getFindingStates, insertTxns, listTxns, upsertGoal } from "@/db/repo";
 import { generateKarim, loadLedger } from "@/db/seed-data";
 import { handleAgent } from "@/routes/agent/handler";
 import { getFindings } from "@/services/coach";
@@ -15,7 +15,7 @@ const B_AMOUNTS = [123_457, 98_761, 45_679];
 
 const fakeVerify: VerifyToken = async (t) => {
   if (!t.startsWith("ok:")) throw new Error("bad token");
-  return { authId: t.slice(3) };
+  return { authAccountId: t.slice(3) };
 };
 
 let db: Db;
@@ -50,7 +50,7 @@ beforeAll(async () => {
   aTxnIds = (await listTxns(db, aId, ...ALL)).map((t) => t.id);
   aFindingKeys = (await getFindings(db, aId, TODAY)).findings.map((f) => f.key);
 
-  bId = await createUserForAuth(db, "auth-b", { name: "Bilal", language: "en", salary: 900_000, payDay: 1 });
+  bId = await createUserForAuthAccount(db, "auth-b", { name: "Bilal", language: "en", salary: 900_000, payDay: 1 });
   const cat = Object.fromEntries((await getCategories(db)).map((c) => [c.key, c.id]));
   bTxnIds = await insertTxns(
     db,

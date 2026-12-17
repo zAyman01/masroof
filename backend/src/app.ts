@@ -11,7 +11,7 @@ import { getDb as defaultGetDb, type Db } from "./db/client";
 import { sweepExpired } from "./db/sweep";
 import { provideDb, requireAuth, resolveUser, type AppEnv, type RefreshSession } from "./auth/middleware";
 import { originsFromEnv } from "./auth/origins";
-import { supabaseVerifier, type VerifyToken } from "./auth/verify";
+import { sessionVerifier, type VerifyToken } from "./auth/verify";
 import { authOriginGuard, authRoute } from "./routes/auth/route";
 import { agentRoute } from "./routes/agent/route";
 import { categoriesRoute } from "./routes/categories/route";
@@ -59,9 +59,10 @@ const PUBLIC_API_PATHS = [
 /** Builds the Hono app. Public: /health and /api/categories. Every other /api route needs a session. */
 export function createApp(opts: AppOptions = {}) {
   const getDb = opts.getDb ?? (() => defaultGetDb());
-  // Created on first authed request, so /health and tests need no SUPABASE_URL.
+  // Created on first authed request, so /health needs no JWT_SECRET at boot and tests can
+  // inject their own verifier.
   let verifier = opts.verify;
-  const getVerify = () => (verifier ??= supabaseVerifier());
+  const getVerify = () => (verifier ??= sessionVerifier(getDb));
 
   const app = new Hono<AppEnv>();
   const allowedOrigins = opts.origins ?? originsFromEnv();

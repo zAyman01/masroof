@@ -39,7 +39,7 @@ import type {
   User,
 } from "./types";
 
-type UserRow = User & { createdAt: number; authId: string | null };
+type UserRow = User & { createdAt: number; authAccountId: string | null };
 type TxnRow = NewTxn & {
   userId: number;
   id: number;
@@ -145,18 +145,18 @@ export class MemoryDb implements Db {
       legacyGoalsConvertedAt: u.legacyGoalsConvertedAt ?? null,
       id,
       createdAt: nowSec(),
-      authId: null,
+      authAccountId: null,
     });
     return id;
   }
 
-  async userIdByAuthId(authId: string): Promise<number | null> {
-    return this.data.users.find((u) => u.authId === authId)?.id ?? null;
+  async userIdByAuthAccountId(authAccountId: string): Promise<number | null> {
+    return this.data.users.find((u) => u.authAccountId === authAccountId)?.id ?? null;
   }
 
-  async createUserForAuth(authId: string, u: NewUser): Promise<number> {
+  async createUserForAuthAccount(authAccountId: string, u: NewUser): Promise<number> {
     // No await between the check and the push, so concurrent calls cannot both insert.
-    const existing = this.data.users.find((x) => x.authId === authId);
+    const existing = this.data.users.find((x) => x.authAccountId === authAccountId);
     if (existing) return existing.id;
     const id = nextId(this.data.users);
     this.data.users.push({
@@ -166,7 +166,7 @@ export class MemoryDb implements Db {
       legacyGoalsConvertedAt: u.legacyGoalsConvertedAt ?? null,
       id,
       createdAt: nowSec(),
-      authId,
+      authAccountId,
     });
     return id;
   }

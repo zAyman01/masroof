@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
-import { createUserForAuth, deleteFixedItem, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
+import { createUserForAuthAccount, deleteFixedItem, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
 import { toPiasters } from "@masroof/domain/money";
 import { foldText } from "@masroof/domain/text";
 
@@ -73,7 +73,7 @@ export async function handleGetSettings(userId: number | null, deps: SettingsDep
 
 /**
  * POST /api/settings `{ name, language, salary (EGP), payDay, fixedItems: [{ name, categoryKey, expected (EGP) }] }`
- * -> `{ userId }`. Creates the profile for this login (`viewer.authId`) when it has none, else updates it.
+ * -> `{ userId }`. Creates the profile for this login (`viewer.authAccountId`) when it has none, else updates it.
  * Idempotent per login: a double submit never creates a second user.
  * A fixed item whose name (case/spacing-insensitive) and category match an existing one updates it;
  * otherwise it is added. Existing items missing from the request are left alone.
@@ -105,7 +105,7 @@ const languageSchema = z.object({
  */
 export async function handlePatchLanguage(
   req: Request,
-  viewer: { authId: string; userId: number | null },
+  viewer: { authAccountId: string; userId: number | null },
   deps: SettingsDeps = defaultDeps,
 ): Promise<Response> {
   if (viewer.userId === null) return error(404, "no profile");
@@ -122,7 +122,7 @@ export async function handlePatchLanguage(
 
   try {
     const db = await deps.getDb();
-    await oneAtATime(viewer.authId, async () => {
+    await oneAtATime(viewer.authAccountId, async () => {
       const user = await getUser(db, userId);
       if (!user) throw new Error("missing user");
       await updateUser(db, userId, {
@@ -141,7 +141,7 @@ export async function handlePatchLanguage(
 
 export async function handlePostSettings(
   req: Request,
-  viewer: { authId: string; userId: number | null },
+  viewer: { authAccountId: string; userId: number | null },
   deps: SettingsDeps = defaultDeps): Promise<Response> {
   let json: unknown;
   try {
@@ -166,8 +166,8 @@ export async function handlePostSettings(
     }
 
     const profile = { name: body.name, language: body.language, salary: body.salary, payDay: body.payDay };
-    const userId = await oneAtATime(viewer.authId, async () => {
-      const id = viewer.userId ?? (await createUserForAuth(db, viewer.authId, profile));
+    const userId = await oneAtATime(viewer.authAccountId, async () => {
+      const id = viewer.userId ?? (await createUserForAuthAccount(db, viewer.authAccountId, profile));
       await updateUser(db, id, profile);
       const existing = await listFixedItems(db, id);
       for (const item of items) {
@@ -196,7 +196,7 @@ const fixedItemSchema = z.strictObject({
  */
 export async function handlePostFixedItem(
   req: Request,
-  viewer: { authId: string; userId: number | null },
+  viewer: { authAccountId: string; userId: number | null },
   deps: SettingsDeps = defaultDeps,
 ): Promise<Response> {
   if (viewer.userId === null) return error(409, "no profile");
@@ -217,7 +217,7 @@ export async function handlePostFixedItem(
     if (!category || category.kind !== "expense" || category.nature !== "fixed") {
       return error(400, "fixed items need a fixed expense category");
     }
-    const id = await oneAtATime(viewer.authId, async () => {
+    const id = await oneAtATime(viewer.authAccountId, async () => {
       const existing = await listFixedItems(db, userId);
       if (item.id !== undefined) {
         if (!existing.some((x) => x.id === item.id)) return null;
@@ -243,7 +243,7 @@ export async function handlePostFixedItem(
 /** DELETE /api/settings/fixed-items/:id -> `{ id }`. */
 export async function handleDeleteFixedItem(
   rawId: string,
-  viewer: { authId: string; userId: number | null },
+  viewer: { authAccountId: string; userId: number | null },
   deps: SettingsDeps = defaultDeps,
 ): Promise<Response> {
   if (!/^\d{1,15}$/.test(rawId)) return error(404, "not found");
@@ -253,7 +253,7 @@ export async function handleDeleteFixedItem(
 
   try {
     const db = await deps.getDb();
-    const ok = await oneAtATime(viewer.authId, () => deleteFixedItem(db, userId, id));
+    const ok = await oneAtATime(viewer.authAccountId, () => deleteFixedItem(db, userId, id));
     if (!ok) return error(404, "not found");
     return Response.json({ id });
   } catch (e) {
@@ -276,7 +276,7 @@ const profilePatchSchema = z
  */
 export async function handlePatchProfile(
   req: Request,
-  viewer: { authId: string; userId: number | null },
+  viewer: { authAccountId: string; userId: number | null },
   deps: SettingsDeps = defaultDeps,
 ): Promise<Response> {
   if (viewer.userId === null) return error(409, "no profile");
@@ -293,7 +293,7 @@ export async function handlePatchProfile(
 
   try {
     const db = await deps.getDb();
-    const updated = await oneAtATime(viewer.authId, async () => {
+    const updated = await oneAtATime(viewer.authAccountId, async () => {
       const user = await getUser(db, userId);
       const next = {
         name: patch.name ?? user.name,

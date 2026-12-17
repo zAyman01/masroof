@@ -13,7 +13,7 @@ import {
 
 let db: Db;
 const deps = (): SettingsDeps => ({ getDb: () => db });
-const newLogin = { authId: "auth-a", userId: null };
+const newLogin = { authAccountId: "auth-a", userId: null };
 
 function post(body: unknown): Request {
   return new Request("http://localhost/api/settings", {
@@ -64,7 +64,7 @@ describe("/api/settings", async () => {
     const { userId } = await (await handlePostSettings(post(profile), newLogin, deps())).json();
     const res = await handlePostSettings(
       post({ ...profile, name: "Mona K", salary: 13000, payDay: 28, fixedItems: [{ name: "rent", categoryKey: "rent", expected: 4500 }] }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(res.status).toBe(200);
@@ -101,7 +101,7 @@ describe("/api/settings", async () => {
   it("first POST for a new login creates one user; second updates it", async () => {
     const r1 = await handlePostSettings(post(profile), newLogin, deps());
     const { userId } = await r1.json();
-    const r2 = await handlePostSettings(post({ ...profile, name: "Mona 2" }), { authId: "auth-a", userId }, deps());
+    const r2 = await handlePostSettings(post({ ...profile, name: "Mona 2" }), { authAccountId: "auth-a", userId }, deps());
     expect(r2.status).toBe(200);
     expect(await countRows(db, "users")).toBe(1);
     expect((await getUser(db, userId)).name).toBe("Mona 2");
@@ -124,7 +124,7 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ language: "en" }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(res.status).toBe(200);
@@ -151,7 +151,7 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ language: "fr" }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(r400.status).toBe(400);
@@ -165,7 +165,7 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: "Rent", categoryKey: "rent", expected: 4800 }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(ok.status).toBe(200);
@@ -177,7 +177,7 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: "Food", categoryKey: "groceries", expected: 500 }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(bad.status).toBe(400);
@@ -191,7 +191,7 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ salary: "15,000", payDay: 1, language: "en" }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(res.status).toBe(200);
@@ -207,7 +207,7 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: rent.id, name: "Home Rent", categoryKey: "rent", expected: 4500 }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(renamed.status).toBe(200);
@@ -216,9 +216,9 @@ describe("/api/settings", async () => {
       expectedAmount: 450_000,
     });
 
-    const del = await handleDeleteFixedItem(String(rent.id), { authId: "auth-a", userId }, deps());
+    const del = await handleDeleteFixedItem(String(rent.id), { authAccountId: "auth-a", userId }, deps());
     expect(del.status).toBe(200);
     expect((await listFixedItems(db, userId)).some((x) => x.id === rent.id)).toBe(false);
-    expect((await handleDeleteFixedItem(String(rent.id), { authId: "auth-a", userId }, deps())).status).toBe(404);
+    expect((await handleDeleteFixedItem(String(rent.id), { authAccountId: "auth-a", userId }, deps())).status).toBe(404);
   });
 });

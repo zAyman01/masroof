@@ -11,7 +11,7 @@ import { completedCycles, cycleFor } from "@masroof/domain/cycle";
 import type { Cycle, Piasters, Txn } from "@masroof/domain/types";
 import { getCategories } from "./categories";
 import type { Db } from "./client";
-import { createUser, createUserForAuth, userIdByAuthId, insertTxns, upsertFixedItem, upsertGoal, type GoalInput, type NewUser, type TxnSource } from "./repo";
+import { createUser, createUserForAuthAccount, userIdByAuthAccountId, insertTxns, upsertFixedItem, upsertGoal, type GoalInput, type NewUser, type TxnSource } from "./repo";
 
 export type SeedTxn = Omit<Txn, "id" | "nature" | "essential" | "categoryId" | "source"> & {
   /** Category referenced by its stable key (see SEED_CATEGORIES). */
@@ -257,10 +257,10 @@ export function generateControl(today: string): SeedLedger {
  * Call migrate(db) first.
  */
 /**
- * Loads the ledger for a new user, or for a new user linked to `authId` (a Supabase login).
+ * Loads the ledger for a new user, or for a new user linked to `authAccountId`.
  * Refuses a login that already has a profile: merging would mix pay days and duplicate items.
  */
-export async function loadLedger(db: Db, ledger: SeedLedger, authId?: string): Promise<number> {
+export async function loadLedger(db: Db, ledger: SeedLedger, authAccountId?: string): Promise<number> {
   const ids = new Map((await getCategories(db)).map((c) => [c.key, c.id]));
   const categoryId = (key: string) => {
     const id = ids.get(key);
@@ -268,10 +268,12 @@ export async function loadLedger(db: Db, ledger: SeedLedger, authId?: string): P
     return id;
   };
 
-  if (authId && (await userIdByAuthId(db, authId)) !== null) {
+  if (authAccountId && (await userIdByAuthAccountId(db, authAccountId)) !== null) {
     throw new Error("This login already has a profile; seed onto a login that has not done setup yet");
   }
-  const userId = authId ? await createUserForAuth(db, authId, ledger.user) : await createUser(db, ledger.user);
+  const userId = authAccountId
+    ? await createUserForAuthAccount(db, authAccountId, ledger.user)
+    : await createUser(db, ledger.user);
   for (const f of ledger.fixedItems) {
     await upsertFixedItem(db, userId, { name: f.name, categoryId: categoryId(f.categoryKey), expectedAmount: f.expectedAmount });
   }

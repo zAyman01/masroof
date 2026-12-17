@@ -58,13 +58,13 @@ export async function createUser(db: Db, u: NewUser): Promise<number> {
   return db.createUser(u);
 }
 
-export function userIdByAuthId(db: Db, authId: string): Promise<number | null> {
-  return db.userIdByAuthId(authId);
+export function userIdByAuthAccountId(db: Db, authAccountId: string): Promise<number | null> {
+  return db.userIdByAuthAccountId(authAccountId);
 }
 
-/** Idempotent per auth id: a second (or concurrent) call returns the first call's user. */
-export function createUserForAuth(db: Db, authId: string, u: NewUser): Promise<number> {
-  return db.createUserForAuth(authId, u);
+/** Idempotent per AuthAccount: a second (or concurrent) call returns the first call's user. */
+export function createUserForAuthAccount(db: Db, authAccountId: string, u: NewUser): Promise<number> {
+  return db.createUserForAuthAccount(authAccountId, u);
 }
 
 export async function getUser(db: Db, userId: number): Promise<User> {
