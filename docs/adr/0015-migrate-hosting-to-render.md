@@ -1,6 +1,15 @@
 # 0015. Migrate Hosting from Vercel and Railway to Render
 
-Status: accepted
+Status: accepted, superseded in part by ADR 0017 and by the Render Blueprint
+
+> Superseded in part. Two things in this record are no longer true:
+> - *"`render.yaml` Blueprint: rejected for now"* - a Blueprint is now committed, and
+>   `render.yaml` is the source of truth for both services.
+> - *"Both services are Web Services on the native Node runtime"* - `masroof-web` is now a Static
+>   Site, as ADR 0017 describes.
+>
+> The migration itself, the pinned `NODE_VERSION`, the mandatory `APP_ORIGIN` and the webhook-not-
+> polling decision all still stand.
 
 ## Context
 
