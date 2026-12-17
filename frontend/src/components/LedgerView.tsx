@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { SearchIcon } from "lucide-react";
 import { Ledger } from "@/components/Ledger";
+import { Button } from "@/components/ui/button";
 import type { LedgerRow } from "@/lib/dashboard";
 import { fill } from "@/lib/insights";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
@@ -44,6 +45,8 @@ export function LedgerView({
   total = false,
   forwardHash = false,
   userId,
+  onLoadMore,
+  loadingMore = false,
 }: {
   rows: LedgerRow[];
   t: Dict;
@@ -55,6 +58,9 @@ export function LedgerView({
   total?: boolean;
   forwardHash?: boolean;
   userId?: number;
+  /** Fetches the next page of records. The ledger is served a page at a time. */
+  onLoadMore?: () => void;
+  loadingMore?: boolean;
 }) {
   const router = useRouter();
   const id = useId();
@@ -119,7 +125,23 @@ export function LedgerView({
       ) : shown.length === 0 && rows.length > 0 ? (
         <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.filterNone}</p>
       ) : (
-        <Ledger rows={shown} t={t} lang={lang} title={title} total={total} userId={userId} />
+        <>
+          <Ledger rows={shown} t={t} lang={lang} title={title} total={total} userId={userId} />
+          {onLoadMore && (
+            <div className="flex justify-center pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onLoadMore}
+                disabled={loadingMore}
+                aria-busy={loadingMore}
+                className="h-11 min-w-40"
+              >
+                {loadingMore ? t.ledgerLoading : t.ledgerLoadMore}
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

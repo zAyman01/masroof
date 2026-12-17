@@ -17,6 +17,8 @@ import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";
 import { formatMoney } from "@masroof/domain/money";
 import { normalizeDigits } from "@masroof/domain/text";
+import { useAppDispatch } from "@/store";
+import { apiSlice, useRestoreEntryMutation } from "@/store/api";
 
 type CardStatus = "open" | "applying" | "done" | "undone" | "cancelled";
 
@@ -142,11 +144,13 @@ export function ActionCard({
   registerConfirm?: (confirm: (() => void) | null) => void;
 }) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const ids = useId();
   const [status, setStatus] = useState<CardStatus>(() => initialStatus ?? "open");
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const undoing = useRef(false);
+  const [restoreEntry] = useRestoreEntryMutation();
 
   // Goal state
   const [goalName, setGoalName] = useState(action.kind === "create_goal" || action.kind === "update_goal" ? action.name : "");
@@ -373,7 +377,10 @@ export function ActionCard({
       if (languageChangedTo) {
         window.location.reload();
       } else {
-        router.refresh();
+        // The card writes to a different endpoint per action kind, so there is no single mutation
+        // hook: the tags it can touch are invalidated instead. A router.refresh() would not do
+        // that in a static export - it re-reads a build-time payload that holds no user data.
+        dispatch(apiSlice.util.invalidateTags(["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels"]));
       }
     } catch {
       setError(t.actFailed);
@@ -386,15 +393,10 @@ export function ActionCard({
     if (action.kind !== "delete_entry" || undoing.current) return;
     undoing.current = true;
     try {
-      const res = await apiFetch(`/api/entries/${action.entryId}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ restore: true }),
-      });
-      if (!res.ok) throw new Error("restore");
+      // The mutation invalidates the Ledger tag, so the restored entry shows up again.
+      await restoreEntry({ id: action.entryId }).unwrap();
       setStatus("undone");
       onStatusChange?.("undone");
-      router.refresh();
     } catch {
       toast.error(t.restoreFailed);
       undoing.current = false;

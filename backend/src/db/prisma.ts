@@ -29,6 +29,7 @@ import type {
   FixedItemInput,
   Goal,
   GoalInput,
+  LedgerTotals,
   NewChannelTransfer,
   NewEvidence,
   NewTarget,
@@ -39,6 +40,8 @@ import type {
   SpendingChannel,
   TableName,
   Target,
+  TxnCursor,
+  TxnPage,
   UpdateUser,
   TxnPatch,
   User,
@@ -50,6 +53,50 @@ const CHANNEL_LEDGER_LOCK_NAMESPACE = 724_501;
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 
 /** PostgreSQL implementation of the repository seam, backed by generated Prisma Client. */
+type TxnRow = {
+  id: number;
+  date: string;
+  amount: number;
+  type: string;
+  categoryId: number;
+  spendingChannelId: number | null;
+  merchantNorm: string;
+  note: string;
+  natureOverride: Nature | null;
+  source: string;
+  category: { nature: Nature; essential: boolean };
+};
+
+const TXN_SELECT = {
+  id: true,
+  date: true,
+  amount: true,
+  type: true,
+  categoryId: true,
+  spendingChannelId: true,
+  merchantNorm: true,
+  note: true,
+  natureOverride: true,
+  source: true,
+  category: { select: { nature: true, essential: true } },
+} as const;
+
+function toTxn(t: TxnRow): Txn {
+  return {
+    id: t.id,
+    date: t.date,
+    amount: t.amount,
+    type: t.type,
+    categoryId: t.categoryId,
+    spendingChannelId: t.spendingChannelId,
+    merchantNorm: t.merchantNorm,
+    note: t.note,
+    nature: (t.natureOverride ?? t.category.nature) as Nature,
+    essential: t.category.essential,
+    source: t.source,
+  } as Txn;
+}
+
 export class PrismaDb implements Db {
   readonly telegramStore: TelegramStore;
 
@@ -203,8 +250,102 @@ export class PrismaDb implements Db {
     })) as Txn[];
   }
 
-  async listRecentTxns(userId: number, sinceMs: number): Promise<RecentTxnRow[]> {
-    const sinceSec = Math.floor(sinceMs / 1000);
+  /**
+   * One page of the ledger, newest first.
+   *
+   * The cursor resumes after a row, so the next page is the rows older than it. The page is read
+   * with one extra row to find out whether another page exists, which keeps the "is there more"
+   * answer exact without a second count query.
+   */
+  async listTxnsPage(
+    userId: number,
+    from: string,
+    to: string,
+    page: { limit: number; cursor?: TxnCursor | null },
+  ): Promise<TxnPage> {
+    const cursor = page.cursor ?? null;
+    const rows = await this.client.transaction.findMany({
+      where: {
+        userId,
+        deletedAt: null,
+        date: { gte: from, lte: to },
+        ...(cursor
+          ? { OR: [{ date: { lt: cursor.date } }, { date: cursor.date, id: { lt: cursor.id } }] }
+          : {}),
+      },
+      orderBy: [{ date: "desc" }, { id: "desc" }],
+      take: page.limit + 1,
+      select: TXN_SELECT,
+    });
+    const hasMore = rows.length > page.limit;
+    const visible = hasMore ? rows.slice(0, page.limit) : rows;
+    const last = visible[visible.length - 1];
+    return {
+      rows: visible.map((t) => toTxn(t as unknown as TxnRow)),
+      nextCursor: hasMore && last ? { date: last.date, id: last.id } : null,
+    };
+  }
+
+  /** Totals over a window of the ledger, computed in the database rather than in JavaScript. */
+  async ledgerTotals(userId: number, from: string, to: string): Promise<LedgerTotals> {
+    const rows = await this.client.$queryRaw<
+      Array<{ year: string; month: string; count: number; spent: string; income: string }>
+    >`
+      SELECT
+        substr("date", 1, 4) AS "year",
+        substr("date", 6, 2) AS "month",
+        count(*)::int AS "count",
+        coalesce(sum("amount") FILTER (WHERE "type" = 'expense'), 0)::bigint AS "spent",
+        coalesce(sum("amount") FILTER (WHERE "type" = 'income'), 0)::bigint AS "income"
+      FROM "transactions"
+      WHERE "user_id" = ${userId}
+        AND "deleted_at" IS NULL
+        AND "date" >= ${from}
+        AND "date" <= ${to}
+      GROUP BY 1, 2
+      ORDER BY 1 DESC, 2 DESC
+    `;
+
+    const years = new Map<string, { count: number; spent: number; income: number }>();
+    const months = new Map<string, { count: number; spent: number; income: number }>();
+    for (const row of rows) {
+      const count = Number(row.count);
+      const spent = Number(row.spent);
+      const income = Number(row.income);
+      const year = years.get(row.year) ?? { count: 0, spent: 0, income: 0 };
+      year.count += count;
+      year.spent += spent;
+      year.income += income;
+      years.set(row.year, year);
+      const month = months.get(row.month) ?? { count: 0, spent: 0, income: 0 };
+      month.count += count;
+      month.spent += spent;
+      month.income += income;
+      months.set(row.month, month);
+    }
+
+    const yearList = [...years.entries()]
+      .map(([year, v]) => ({ year, ...v }))
+      .sort((a, b) => b.year.localeCompare(a.year));
+    const monthList = [...months.entries()]
+      .map(([month, v]) => ({ month, ...v }))
+      .sort((a, b) => b.month.localeCompare(a.month));
+    const count = yearList.reduce((total, y) => total + y.count, 0);
+    const spent = yearList.reduce((total, y) => total + y.spent, 0);
+    const income = yearList.reduce((total, y) => total + y.income, 0);
+    return { count, spent, income, net: income - spent, years: yearList, months: monthList };
+  }
+
+  /** One record by id, scoped to the user. */
+  async getTxn(userId: number, id: number): Promise<Txn | null> {
+    const row = await this.client.transaction.findFirst({
+      where: { userId, id, deletedAt: null },
+      select: TXN_SELECT,
+    });
+    return row ? toTxn(row as unknown as TxnRow) : null;
+  }
+
+  async listRecentTxns(userId: number, sinceMs: number): Promise<RecentTxnRow[]> {    const sinceSec = Math.floor(sinceMs / 1000);
     const rows = await this.client.transaction.findMany({
       where: { userId, deletedAt: null, createdAt: { gte: sinceSec } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -226,28 +367,27 @@ export class PrismaDb implements Db {
       const existing = await (tx as PrismaDb).batchIds(userId, batchId);
       if (existing.length > 0) return existing;
       const createdAt = nowSec();
-      const ids: number[] = [];
-      for (const [i, t] of rows.entries()) {
-        const row = await (tx as PrismaDb).client.transaction.create({
-          data: {
-            userId,
-            date: t.date,
-            amount: t.amount,
-            type: t.type as TxnType,
-            categoryId: t.categoryId,
-            spendingChannelId: t.spendingChannelId ?? null,
-            merchantNorm: t.merchantNorm,
-            note: t.note,
-            natureOverride: (t.natureOverride ?? null) as Nature | null,
-            source: t.source as TxnSource,
-            batchId,
-            batchIndex: i,
-            createdAt,
-          },
-          select: { id: true },
-        });
-        ids.push(row.id);
-      }
+      const client = (tx as PrismaDb).client;
+      // One statement for the whole batch. Creating the rows one at a time meant a round trip
+      // per record, and a confirm can carry up to twenty.
+      await client.transaction.createMany({
+        data: rows.map((t, i) => ({
+          userId,
+          date: t.date,
+          amount: t.amount,
+          type: t.type as TxnType,
+          categoryId: t.categoryId,
+          spendingChannelId: t.spendingChannelId ?? null,
+          merchantNorm: t.merchantNorm,
+          note: t.note,
+          natureOverride: (t.natureOverride ?? null) as Nature | null,
+          source: t.source as TxnSource,
+          batchId,
+          batchIndex: i,
+          createdAt,
+        })),
+      });
+      const ids = await (tx as PrismaDb).batchIds(userId, batchId);
       return ids;
     });
   }
@@ -528,6 +668,14 @@ export class PrismaDb implements Db {
     });
   }
 
+  async sumEvidenceBytes(userId: number): Promise<number> {
+    const rows = await this.client.transactionEvidence.aggregate({
+      where: { userId },
+      _sum: { sizeBytes: true },
+    });
+    return rows._sum.sizeBytes ?? 0;
+  }
+
   async attachEvidence(userId: number, txnIds: number[], evidenceIds: number[]): Promise<void> {
     if (txnIds.length === 0 || evidenceIds.length === 0) return;
     await this.transaction(async (tx) => {
@@ -568,6 +716,51 @@ export class PrismaDb implements Db {
       RETURNING "count"
     `;
     return Number(rows[0]?.count ?? 0);
+  }
+
+  async bumpCounterBy(key: string, delta: number, expiresAt: number): Promise<number> {
+    const exp = Math.trunc(expiresAt);
+    const rows = await this.client.$queryRaw<{ count: number }[]>`
+      INSERT INTO "usage_counters" ("key", "count", "expires_at")
+      VALUES (${key}, ${Math.trunc(delta)}, ${exp}::integer)
+      ON CONFLICT ("key") DO UPDATE SET
+        "count" = "usage_counters"."count" + ${Math.trunc(delta)},
+        "expires_at" = GREATEST("usage_counters"."expires_at", ${exp}::integer)
+      RETURNING "count"
+    `;
+    return Number(rows[0]?.count ?? 0);
+  }
+
+  async getCounter(key: string): Promise<number> {
+    const rows = await this.client.$queryRaw<{ count: number }[]>`
+      SELECT "count" FROM "usage_counters" WHERE "key" = ${key}
+    `;
+    return Number(rows[0]?.count ?? 0);
+  }
+
+  async deleteExpiredCounters(beforeSec: number): Promise<number> {
+    const rows = await this.client.usageCounter.deleteMany({ where: { expiresAt: { lt: beforeSec } } });
+    return rows.count;
+  }
+
+  async deleteExpiredPendingDrafts(beforeSec: number): Promise<number> {
+    const rows = await this.client.pendingDraft.deleteMany({ where: { expiresAt: { lt: beforeSec } } });
+    return rows.count;
+  }
+
+  async deleteExpiredTelegramLinkTokens(beforeSec: number): Promise<number> {
+    const rows = await this.client.telegramLinkToken.deleteMany({ where: { expiresAt: { lt: beforeSec } } });
+    return rows.count;
+  }
+
+  async deleteOldTelegramMediaGroups(beforeSec: number): Promise<number> {
+    const rows = await this.client.telegramMediaGroup.deleteMany({ where: { createdAt: { lt: beforeSec } } });
+    return rows.count;
+  }
+
+  async deleteOldTelegramUpdates(beforeSec: number): Promise<number> {
+    const rows = await this.client.telegramUpdate.deleteMany({ where: { processedAt: { lt: beforeSec } } });
+    return rows.count;
   }
 
   async listFixedItems(userId: number): Promise<FixedItem[]> {

@@ -3,7 +3,6 @@ import { createApp } from "../../app";
 import { getDb, migrate, type Db } from "../../db/client";
 import { REFRESH_COOKIE, SESSION_COOKIE } from "../../auth/session";
 import { RECOVERY_COOKIE } from "../../auth/recovery";
-import { resetAuthRateLimits } from "../../auth/rate-limit";
 import type { VerifyToken } from "../../auth/verify";
 
 const auth = {
@@ -28,13 +27,13 @@ vi.mock("@/auth/supabase", () => ({
 const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const TEST_ACCESS = `${enc({ alg: "HS256" })}.${enc({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
 
-const recoveryCookie = (expiresAtMs: number) =>
-  `${expiresAtMs}.${enc({ accessToken: "recovery-access", refreshToken: "recovery-refresh" })}`;
+const recoveryCookie = (expiresAtMs: number, accessToken = "ok:recovery-user") =>
+  `${expiresAtMs}.${enc({ accessToken, refreshToken: "recovery-refresh" })}`;
 
 const fake: VerifyToken = async (t) => {
-  if (t === TEST_ACCESS) return { authId: "user-cookie" };
+  if (t === TEST_ACCESS) return { authId: "user-cookie", email: "user@example.com" };
   if (!t.startsWith("ok:")) throw new Error("bad token");
-  return { authId: t.slice(3) };
+  return { authId: t.slice(3), email: "user@example.com" };
 };
 
 const ORIGIN = "https://masroof-web.onrender.com";
@@ -44,8 +43,8 @@ let app: ReturnType<typeof createApp>;
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  resetAuthRateLimits();
   process.env.APP_ORIGIN = ORIGIN;
+  // A fresh in-memory database per test also gives the rate-limit counters a fresh window.
   db = await getDb(":memory:");
   await migrate(db);
   app = createApp({
@@ -210,6 +209,54 @@ describe("auth endpoints", () => {
   });
 });
 
+describe("changing the password", () => {
+  const sessionCookie = `${SESSION_COOKIE}=${TEST_ACCESS}; ${REFRESH_COOKIE}=refresh-1`;
+  const body = { currentPassword: "oldpass1", password: "newpass22", confirmPassword: "newpass22" };
+
+  it("requires a session", async () => {
+    const res = await post("/api/auth/password", body);
+    expect(res.status).toBe(401);
+  });
+
+  it("changes the password once the current password is proven, and revokes other sessions", async () => {
+    auth.signInWithPassword.mockResolvedValue({
+      data: { session: { access_token: "x", refresh_token: "y" } },
+      error: null,
+    });
+    auth.updateUser.mockResolvedValue({ error: null });
+    auth.signOut.mockResolvedValue({ error: null });
+
+    const res = await post("/api/auth/password", body, { cookie: sessionCookie });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: "user@example.com", password: "oldpass1" });
+    expect(auth.updateUser).toHaveBeenCalledWith({ password: "newpass22" });
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+  });
+
+  it("refuses the change when the current password is wrong", async () => {
+    auth.signInWithPassword.mockResolvedValue({
+      data: { session: null },
+      error: { status: 400, code: "invalid_credentials" },
+    });
+    const res = await post("/api/auth/password", body, { cookie: sessionCookie });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, reason: "invalid_credentials" });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects a new password that fails the policy before touching the account", async () => {
+    const res = await post(
+      "/api/auth/password",
+      { ...body, password: "short", confirmPassword: "short" },
+      { cookie: sessionCookie },
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, reason: "password_too_short" });
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+});
+
 describe("cookie-authenticated api requests", () => {
   const sessionCookie = `${SESSION_COOKIE}=${TEST_ACCESS}; ${REFRESH_COOKIE}=refresh-1`;
 
@@ -243,5 +290,27 @@ describe("cookie-authenticated api requests", () => {
     });
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "password reset required" });
+  });
+
+  it("ignores a recovery cookie whose token the key set does not vouch for", async () => {
+    // The recovery cookie is unsigned, so a page on the shared registrable domain can set one.
+    // A forged token must not be able to lock the user out of their own account.
+    const res = await app.request("/api/dashboard", {
+      headers: {
+        cookie: `${sessionCookie}; ${RECOVERY_COOKIE}=${recoveryCookie(Date.now() + 1_800_000, "forged-token")}`,
+        origin: ORIGIN,
+      },
+    });
+    expect(res.status).not.toBe(403);
+  });
+
+  it("stops gating the API once the recovery window has expired", async () => {
+    const res = await app.request("/api/dashboard", {
+      headers: {
+        cookie: `${sessionCookie}; ${RECOVERY_COOKIE}=${recoveryCookie(Date.now() - 1_000)}`,
+        origin: ORIGIN,
+      },
+    });
+    expect(res.status).not.toBe(403);
   });
 });

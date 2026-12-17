@@ -1,7 +1,10 @@
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 
-/** Verifies a bearer token and returns the auth id (`sub`). Throws on any failure. */
-export type VerifyToken = (token: string) => Promise<{ authId: string }>;
+/**
+ * Verifies a bearer token and returns the auth id (`sub`) plus the account email when the token
+ * carries one. Throws on any failure.
+ */
+export type VerifyToken = (token: string) => Promise<{ authId: string; email?: string | null }>;
 
 /** The signing keys could not be fetched (network, timeout, bad JWKS response): not the token's fault. */
 export class AuthUnavailableError extends Error {
@@ -31,7 +34,7 @@ export function createVerifier(opts: { issuer: string; jwks: JWTVerifyGetKey }):
       throw e;
     }
     if (typeof payload.sub !== "string" || payload.sub === "") throw new errors.JWTInvalid("token has no sub");
-    return { authId: payload.sub };
+    return { authId: payload.sub, email: typeof payload.email === "string" ? payload.email : null };
   };
 }
 

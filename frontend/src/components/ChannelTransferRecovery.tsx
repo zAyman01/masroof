@@ -6,9 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
-import { apiFetch } from "@/lib/api";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import type { Dict } from "@/lib/i18n";
+import { apiErrorMessage, useCreateChannelTransferMutation } from "@/store/api";
 
 export type ChannelConflict = { channelId: number; shortfall: number };
 
@@ -32,6 +32,7 @@ export function ChannelTransferRecovery({
   const [fromChannelId, setFromChannelId] = useState(String(otherChannels[0]?.id ?? ""));
   const [amount, setAmount] = useState(piastersToEgpText(firstConflict?.shortfall ?? 0));
   const [error, setError] = useState<string | null>(null);
+  const [createChannelTransfer] = useCreateChannelTransferMutation();
 
   if (!firstConflict || otherChannels.length === 0) return null;
 
@@ -44,20 +45,18 @@ export function ChannelTransferRecovery({
       setError(t.invalidTransfer);
       return;
     }
-    let response: Response;
     try {
-      response = await apiFetch("/api/channel-transfers", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ date, amount: piasters, fromChannelId: Number(fromChannelId), toChannelId: destination, batchId: transferBatchId }),
-      });
-    } catch {
-      setError(t.saveFailed);
-      return;
-    }
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
-      setError(payload?.error || t.saveFailed);
+      // The mutation invalidates the Channels, Dashboard and Ledger tags, so the balances refresh.
+      await createChannelTransfer({
+        date,
+        amount: piasters,
+        fromChannelId: Number(fromChannelId),
+        toChannelId: destination,
+        note: "",
+        batchId: transferBatchId,
+      }).unwrap();
+    } catch (e) {
+      setError(apiErrorMessage(e, t.saveFailed));
       return;
     }
     setTransferBatchId(crypto.randomUUID());

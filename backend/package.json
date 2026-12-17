@@ -8,7 +8,7 @@
     "start": "tsx --env-file-if-exists=.env src/server.ts",
     "build": "prisma generate && tsc --noEmit",
     "typecheck": "prisma generate && tsc --noEmit",
-    "lint": "tsc --noEmit",
+    "lint": "eslint",
     "test": "prisma generate && vitest run",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
@@ -29,14 +29,16 @@
     "jose": "^6.2.18",
     "pg": "^8.23.1",
     "sharp": "^0.35.6",
+    "tsx": "^4.23.15",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22",
     "@types/pg": "^8.15.5",
+    "eslint": "^9",
     "prisma": "7.10.1",
-    "tsx": "^4.23.15",
     "typescript": "^5",
+    "typescript-eslint": "^8",
     "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@11.24.0"

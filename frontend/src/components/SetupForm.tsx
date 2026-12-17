@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
@@ -15,6 +14,7 @@ import { catName, type CategoryOption } from "@/lib/category-options";
 import { egpTextToPiasters } from "@/lib/drafts";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { foldText, normalizeDigits } from "@masroof/domain/text";
+import { useCreateSpendingChannelsMutation, useSaveSettingsMutation, useUpdateProfileLanguageMutation } from "@/store/api";
 
 const CHANNEL_KIND_PRESETS = ["Payroll card", "Cash", "Spending", "Savings"] as const;
 /** Every user has a source: the card/cash their salary lands on. New setups start here. */
@@ -82,6 +82,9 @@ export function SetupForm({
   const nextRowId = useRef(Math.max(1, initial?.fixedItems.length ?? 0));
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
+  const [saveSettings] = useSaveSettingsMutation();
+  const [updateProfileLanguage] = useUpdateProfileLanguageMutation();
+  const [createSpendingChannels] = useCreateSpendingChannelsMutation();
 
   const update = (rowId: number, patch: Partial<ItemRow>) =>
     setItems((xs) => xs.map((x) => (x.rowId === rowId ? { ...x, ...patch } : x)));
@@ -143,12 +146,8 @@ export function SetupForm({
     }
     setBusy(true);
     try {
-      const res = await apiFetch("/api/settings/language", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ language: l }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
+      // The API's language patch sits under /api/settings, not /api/profile.
+      await updateProfileLanguage({ language: l }).unwrap();
       setLangCookie(l);
       window.location.assign("/setup");
     } catch {
@@ -186,27 +185,20 @@ export function SetupForm({
     }
     setBusy(true);
     try {
-      const res = await apiFetch("/api/settings", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          language,
-          salary: salary.replace(/\s+/g, ""),
-          payDay: Number(normalizeDigits(payDay.trim())),
-          fixedItems: items
-            .filter((i) => i.name.trim())
-            .map((i) => ({ name: i.name.trim(), categoryKey: i.categoryKey, expected: i.expected.replace(/\s+/g, "") })),
-        }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
+      // The mutation invalidates the Settings, Profile, Dashboard, Ledger and Goals tags, so the
+      // saved setup shows up everywhere. A router.refresh() would not: in a static export it
+      // re-reads a build-time payload that holds no user data.
+      await saveSettings({
+        name: name.trim(),
+        language,
+        salary: salary.replace(/\s+/g, ""),
+        payDay: Number(normalizeDigits(payDay.trim())),
+        fixedItems: items
+          .filter((i) => i.name.trim())
+          .map((i) => ({ name: i.name.trim(), categoryKey: i.categoryKey, expected: i.expected.replace(/\s+/g, "") })),
+      }).unwrap();
       const incomeReceivingChannelKindName = kindNameForKey(effectiveIncomeSourceKey) || DEFAULT_SOURCE_KIND;
-      const channelsRes = await apiFetch("/api/spending-channels/setup", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kindNames: channelKinds, incomeReceivingChannelKindName, incomeSplit }),
-      });
-      if (!channelsRes.ok) throw new Error(String(channelsRes.status));
+      await createSpendingChannels({ kindNames: channelKinds, incomeReceivingChannelKindName, incomeSplit }).unwrap();
       setLangCookie(language);
       toast.success(t.setupSaved);
       const destination = incomeSplit ? "/channels" : "/dashboard";
@@ -216,7 +208,6 @@ export function SetupForm({
         return;
       }
       router.push(destination);
-      router.refresh();
     } catch {
       setErrors({ form: t.errSaveFailed });
       setBusy(false);

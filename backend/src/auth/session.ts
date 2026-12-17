@@ -1,5 +1,6 @@
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
+import { isProduction } from "./env";
 
 /**
  * The session is relayed, not reissued: the browser holds Supabase's own access and refresh
@@ -19,7 +20,10 @@ export type SessionTokens = { accessToken: string; refreshToken: string };
 function cookieOptions() {
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    // Fail-closed. The old `NODE_ENV === "production"` test issued the session cookie without
+    // `Secure` whenever NODE_ENV was unset - the state a hosting platform leaves a service in -
+    // which let the session travel over plain HTTP.
+    secure: isProduction(),
     sameSite: "Lax" as const,
     path: "/",
   };

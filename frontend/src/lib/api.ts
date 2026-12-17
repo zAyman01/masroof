@@ -6,10 +6,12 @@ import { API_URL } from "@/lib/api-url";
  * Callers still get the response.
  */
 export async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
-  const url = input.startsWith("http") ? input : `${API_URL}${input}`;
+  // A trailing slash on the configured origin would produce a double slash in every path.
+  const base = API_URL.replace(/\/+$/, "");
+  const url = input.startsWith("http") ? input : `${base}${input.startsWith("/") ? input : `/${input}`}`;
   const res = await fetch(url, { ...init, credentials: "include" });
   if (res.status === 401 && typeof window !== "undefined") {
-    void fetch(`${API_URL}/api/auth/signout`, { method: "POST", credentials: "include" });
+    void fetch(`${base}/api/auth/signout`, { method: "POST", credentials: "include" });
     window.location.assign("/login");
   }
   return res;

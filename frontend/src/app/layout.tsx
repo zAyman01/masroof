@@ -3,6 +3,7 @@ import { Alexandria } from "next/font/google";
 import { RootChrome } from "@/components/RootChrome";
 import { Providers } from "@/store/providers";
 import { INTRO_INIT_SCRIPT } from "@/lib/intro";
+import { AUTH_LINK_INIT_SCRIPT } from "@/lib/auth-link-params";
 import { LANG_INIT_SCRIPT } from "@/lib/lang-client";
 import { marketingCopy } from "@/lib/marketing-copy";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
@@ -61,6 +62,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: LANG_INIT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: INTRO_INIT_SCRIPT }} />
+        {/* Takes the confirmation token out of the address bar before the first paint. */}
+        <script dangerouslySetInnerHTML={{ __html: AUTH_LINK_INIT_SCRIPT }} />
         <noscript>
           <style>{NO_MOTION_CSS}</style>
         </noscript>

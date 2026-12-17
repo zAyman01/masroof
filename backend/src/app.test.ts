@@ -70,6 +70,31 @@ describe("cors", () => {
   it("omits the header for an unlisted origin", async () => {
     expect((await preflight("https://evil.example")).headers.get("access-control-allow-origin")).toBeNull();
   });
+  it("exposes Retry-After so a cross-origin client can read it on a 429", async () => {
+    const res = await preflight("http://localhost:3000");
+    expect(res.headers.get("access-control-expose-headers")?.toLowerCase()).toContain("retry-after");
+  });
+});
+
+describe("security headers", () => {
+  it("sets the hardening headers on an API response", async () => {
+    const res = await get("/api/categories");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(res.headers.get("strict-transport-security")).toContain("max-age=");
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+  });
+
+  it("marks an authenticated response as no-store", async () => {
+    const res = await get("/api/profile", { authorization: "Bearer ok:new" });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("leaves the public category list cacheable", async () => {
+    const res = await get("/api/categories");
+    expect(res.headers.get("cache-control")).toContain("public");
+  });
 });
 
 describe("signed-in user with no profile", () => {

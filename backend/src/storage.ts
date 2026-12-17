@@ -27,6 +27,16 @@ const ALLOWED: Readonly<Record<string, string>> = {
 /** Short-lived signed URL lifetime for evidence thumbnails (10 minutes). */
 export const SIGNED_URL_SECONDS = 600;
 
+/**
+ * Largest image the decoder will accept, in pixels.
+ *
+ * The byte cap is 10 MB, but a small PNG can expand into an enormous bitmap, so the pixel count
+ * is the real bound on decoder memory. Sharp's own default is 268 Mpx, which is far more than a
+ * receipt photo needs; 40 Mpx accepts any normal camera output while cutting the worst-case
+ * decode by more than half.
+ */
+export const MAX_INPUT_PIXELS = 40_000_000;
+
 export type NormalizedImage = { data: Buffer; mimeType: string; extension: string };
 
 /**
@@ -38,14 +48,14 @@ export async function normalizeEvidenceImage(input: { data: Buffer; mimeType: st
   if (!extension) throw new UnsupportedImageError();
   let metadata: Metadata;
   try {
-    metadata = await sharp(input.data).metadata();
+    metadata = await sharp(input.data, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
   } catch {
     throw new UnsupportedImageError();
   }
   if (!metadata.width || !metadata.height) throw new UnsupportedImageError();
   if (input.mimeType === "image/heic" || input.mimeType === "image/heif") {
     try {
-      const data = await sharp(input.data).rotate().jpeg({ quality: 90 }).toBuffer();
+      const data = await sharp(input.data, { limitInputPixels: MAX_INPUT_PIXELS }).rotate().jpeg({ quality: 90 }).toBuffer();
       return { data, mimeType: "image/jpeg", extension: "jpg" };
     } catch {
       throw new UnsupportedImageError();
@@ -90,6 +100,7 @@ export class SupabaseEvidenceStorage implements EvidenceStorage {
         "x-upsert": "false",
       },
       body: new Uint8Array(data),
+      signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new Error(`storage upload failed (${res.status})`);
   }
@@ -100,6 +111,7 @@ export class SupabaseEvidenceStorage implements EvidenceStorage {
       method: "POST",
       headers: { authorization: `Bearer ${key}`, apikey: key, "content-type": "application/json" },
       body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS }),
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) throw new Error(`storage sign failed (${res.status})`);
     const body = (await res.json()) as { signedURL?: unknown };
@@ -112,6 +124,7 @@ export class SupabaseEvidenceStorage implements EvidenceStorage {
     const res = await fetch(`${url}/storage/v1/object/${bucket}/${path}`, {
       method: "DELETE",
       headers: { authorization: `Bearer ${key}`, apikey: key },
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok && res.status !== 404) throw new Error(`storage delete failed (${res.status})`);
   }

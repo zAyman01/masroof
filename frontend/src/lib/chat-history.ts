@@ -12,8 +12,11 @@ export type ChatThread = {
 const MAX_THREADS = 50;
 const TITLE_MAX = 70;
 
+/** Every stored thread starts with this, followed by the account id. */
+const CHAT_KEY_PREFIX = "masroof:chats:v1:";
+
 function storageKey(userId: number): string {
-  return `masroof:chats:v1:u${userId}`;
+  return `${CHAT_KEY_PREFIX}u${userId}`;
 }
 
 function getStorage(): Storage | null {
@@ -45,8 +48,30 @@ function writeThreads(userId: number, threads: ChatThread[]): ChatThread[] {
   return sorted;
 }
 
-export function loadChats(userId: number): ChatThread[] {
+/**
+ * Removes every stored thread on this device, for every account.
+ *
+ * A thread holds the user's own financial conversation. On a shared device it would otherwise
+ * still be readable after sign-out, because the service worker's no-private-data policy covers
+ * the network cache and not localStorage. Signing out is the moment the user expects their
+ * conversations to be gone.
+ */
+export function clearAllChats(): void {
   const store = getStorage();
+  if (!store) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key && key.startsWith(CHAT_KEY_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) store.removeItem(key);
+  } catch {
+    // Ignore storage failures so signing out never breaks.
+  }
+}
+
+export function loadChats(userId: number): ChatThread[] {  const store = getStorage();
   if (!store) return [];
   try {
     const raw = store.getItem(storageKey(userId));

@@ -3,7 +3,7 @@ import { todayCairo } from "./lib/today";
 
 const MINUTE_MS = 60_000;
 
-export type RatePolicyName = "agent" | "parse_text" | "parse_audio" | "entries" | "evidence" | "ai_ip";
+export type RatePolicyName = "agent" | "parse_text" | "parse_audio" | "entries" | "evidence" | "ai_ip" | "note_read";
 
 export type RatePolicy = {
   /** Requests allowed in one clock minute. */
@@ -20,6 +20,12 @@ export const RATE_LIMITS: Readonly<Record<RatePolicyName, RatePolicy>> = {
   entries: { minute: 60, day: 500 },
   evidence: { minute: 20, day: 150 },
   ai_ip: { minute: 120 },
+  /**
+   * Reading a stored note is the one way the model sees the user's free text. It is deliberate
+   * and rare, so the ceiling is low: enough for a conversation about a few records, not enough
+   * to walk the whole ledger.
+   */
+  note_read: { minute: 10, day: 30 },
 };
 
 export type RateDecision =

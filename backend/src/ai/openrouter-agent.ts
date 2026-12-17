@@ -151,6 +151,11 @@ export function createOpenRouterModel(
         temperature,
         max_tokens: maxTokens,
         ...(reasoningEffort !== "none" ? { reasoning: { effort: reasoningEffort } } : {}),
+        // A hard requirement, not a preference we hope for: providers that collect or train on
+        // the submitted data are excluded. If every provider in the chain is excluded, the
+        // request fails rather than quietly sending the user's financial conversation somewhere
+        // it will be retained.
+        provider: { data_collection: "deny" },
         ...body,
       }),
     });

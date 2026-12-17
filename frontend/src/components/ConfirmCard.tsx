@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
 import { ChannelTransferRecovery, type ChannelConflict } from "@/components/ChannelTransferRecovery";
@@ -24,6 +23,7 @@ import {
 } from "@/lib/drafts";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { useCreateEntriesMutation } from "@/store/api";
 
 type Row = { draft: Draft; amountText: string };
 
@@ -79,6 +79,7 @@ export function ConfirmCard({
   const [error, setError] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<{ conflicts: ChannelConflict[]; date: string } | null>(null);
   const [showErrors, setShowErrors] = useState(false);
+  const [createEntries] = useCreateEntriesMutation();
 
   function patch(draftId: string, p: Partial<Draft>, amountText?: string) {
     setRows((rs) =>
@@ -111,13 +112,24 @@ export function ConfirmCard({
     setError(null);
     setRecovery(null);
     try {
-      const res = await apiFetch("/api/entries", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(buildEntriesPayload(batchId, source, drafts, edited, evidenceIds)),
+      // The mutation invalidates the Ledger, Dashboard and Channels tags, so the saved entries
+      // show up. A router.refresh() would not: in a static export it re-reads a build-time payload
+      // that holds no user data.
+      const result = (await createEntries(buildEntriesPayload(batchId, source, drafts, edited, evidenceIds)).unwrap()) as {
+        ids: number[];
+      };
+      if (onSaved) {
+        onSaved(result.ids);
+        return;
+      }
+      toast.success(edited.length > 1 ? t.savedMany : t.saved, {
+        action: { label: t.addMore, onClick: () => router.push("/ask") },
       });
-      if (res.status === 409) {
-        const payload = (await res.json().catch(() => null)) as { error?: string; code?: string; conflicts?: ChannelConflict[] } | null;
+      router.push("/dashboard");
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status === 409) {
+        const payload = (e as { data?: { error?: string; code?: string; conflicts?: ChannelConflict[] } }).data;
         if (payload?.code) {
           const conflicts = payload.conflicts ?? [];
           const conflictChannelId = conflicts[0]?.channelId;
@@ -131,22 +143,6 @@ export function ConfirmCard({
         router.push("/setup");
         return;
       }
-      if (!res.ok) {
-        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(payload?.error || String(res.status));
-      }
-      if (onSaved) {
-        const { ids: savedIds } = (await res.json()) as { ids: number[] };
-        router.refresh();
-        onSaved(savedIds);
-        return;
-      }
-      toast.success(edited.length > 1 ? t.savedMany : t.saved, {
-        action: { label: t.addMore, onClick: () => router.push("/ask") },
-      });
-      router.push("/dashboard");
-      router.refresh();
-    } catch {
       // Same batch id on retry: the server will not save it twice.
       setError(t.saveFailed);
       inFlight.current = false;

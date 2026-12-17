@@ -11,6 +11,7 @@ export type {
   Goal,
   GoalInput,
   Language,
+  LedgerTotals,
   NewEvidence,
   NewTarget,
   NewTxn,
@@ -18,6 +19,8 @@ export type {
   RecentTxnRow,
   Target,
   TargetKind,
+  TxnCursor,
+  TxnPage,
   TxnPatch,
   TxnSource,
   UpdateUser,
@@ -31,12 +34,15 @@ import type {
   FixedItemInput,
   Goal,
   GoalInput,
+  LedgerTotals,
   NewEvidence,
   NewTarget,
   NewTxn,
   NewUser,
   RecentTxnRow,
   Target,
+  TxnCursor,
+  TxnPage,
   TxnPatch,
   UpdateUser,
   User,
@@ -90,6 +96,32 @@ export function batchExists(db: Db, userId: number, batchId: string): Promise<bo
  */
 export function listTxns(db: Db, userId: number, from: string, to: string): Promise<Txn[]> {
   return db.listTxns(userId, from, to);
+}
+
+/**
+ * One page of the ledger, newest first, resuming after `cursor` when one is given.
+ *
+ * The ledger used to be read whole: the index route pulled every record the user has ever
+ * entered, on every visit, and one edit loaded the whole table to find a single row.
+ */
+export function listTxnsPage(
+  db: Db,
+  userId: number,
+  from: string,
+  to: string,
+  page: { limit: number; cursor?: TxnCursor | null },
+): Promise<TxnPage> {
+  return db.listTxnsPage(userId, from, to, page);
+}
+
+/** Totals over a window of the ledger, and the same totals per calendar year and month. */
+export function ledgerTotals(db: Db, userId: number, from: string, to: string): Promise<LedgerTotals> {
+  return db.ledgerTotals(userId, from, to);
+}
+
+/** One record by id, scoped to the user. */
+export function getTxn(db: Db, userId: number, id: number): Promise<Txn | null> {
+  return db.getTxn(userId, id);
 }
 
 export function listRecentTxns(db: Db, userId: number, sinceMs: number): Promise<RecentTxnRow[]> {

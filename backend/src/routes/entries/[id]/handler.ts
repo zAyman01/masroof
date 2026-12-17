@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
-import { listTxns, setMerchantMemory } from "@/db/repo";
+import { getTxn, listTxns, setMerchantMemory } from "@/db/repo";
 import { toPiasters } from "@masroof/domain/money";
 import { normalizeMerchant } from "@masroof/domain/text";
 import { isRealDate } from "@/lib/today";
@@ -140,8 +140,9 @@ type ExistingTxn = Awaited<ReturnType<typeof listTxns>>[number];
 type Edit = z.infer<typeof editBody>;
 
 async function findOwnedTxn(tx: Db, userId: number, id: number): Promise<ExistingTxn | null> {
-  const allTxns = await listTxns(tx, userId, "0000-01-01", "9999-12-31");
-  return allTxns.find((t) => t.id === id) ?? null;
+  // A single row, fetched by id. This used to read the user's whole transaction table and search
+  // it in JavaScript, so one edit cost a full scan of their history.
+  return getTxn(tx, userId, id);
 }
 
 type ApplyEntryEditRequest = { tx: Db; userId: number; id: number; existing: ExistingTxn; edit: Edit };

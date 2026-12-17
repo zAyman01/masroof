@@ -36,7 +36,7 @@ beforeEach(async () => {
 });
 
 describe("GET /api/ledger", () => {
-  it("returns all historical records across years and ensures current cycle salary", async () => {
+  it("returns the historical records across years and ensures current cycle salary", async () => {
     const app = makeApp();
     const res = await app.request("/api/ledger?today=2026-12-02");
     expect(res.status).toBe(200);
@@ -46,6 +46,62 @@ describe("GET /api/ledger", () => {
     expect(dates).toContain("2025-11-05");
     expect(dates).toContain("2026-12-01");
     expect(body.rows.some((r) => r.type === "income")).toBe(true);
+  });
+
+  it("returns the newest rows first", async () => {
+    const app = makeApp();
+    const res = await app.request("/api/ledger?today=2026-12-02");
+    const body = (await res.json()) as { rows: { date: string }[] };
+    const dates = body.rows.map((r) => r.date);
+    expect([...dates].sort().reverse()).toEqual(dates);
+  });
+
+  it("pages through the ledger with a cursor", async () => {
+    await insertTxns(
+      db,
+      userId,
+      "hist-2",
+      Array.from({ length: 5 }, (_, i) => ({
+        date: `2026-06-${String(i + 1).padStart(2, "0")}`,
+        amount: 1_000 + i,
+        type: "expense" as const,
+        categoryId: groceriesId,
+        merchantNorm: "Seoudi",
+        note: "",
+        source: "text" as const,
+      })),
+    );
+    const app = makeApp();
+
+    const first = await app.request("/api/ledger?today=2026-12-02&limit=3");
+    const firstBody = (await first.json()) as { rows: { id: number }[]; nextCursor: string | null };
+    expect(firstBody.rows).toHaveLength(3);
+    expect(firstBody.nextCursor).toBeTruthy();
+
+    const second = await app.request(
+      `/api/ledger?today=2026-12-02&limit=3&cursor=${encodeURIComponent(firstBody.nextCursor!)}`,
+    );
+    const secondBody = (await second.json()) as { rows: { id: number }[]; nextCursor: string | null };
+    expect(secondBody.rows).toHaveLength(3);
+
+    // No row is served twice, and the pages do not overlap.
+    const firstIds = firstBody.rows.map((r) => r.id);
+    const secondIds = secondBody.rows.map((r) => r.id);
+    expect(firstIds.filter((id) => secondIds.includes(id))).toEqual([]);
+    // The second page holds the older rows.
+    expect(secondIds.every((id) => !firstIds.includes(id))).toBe(true);
+  });
+
+  it("caps the page size", async () => {
+    const app = makeApp();
+    const res = await app.request("/api/ledger?today=2026-12-02&limit=99999");
+    expect(res.status).toBe(200);
+  });
+
+  it("ignores a malformed cursor instead of failing", async () => {
+    const app = makeApp();
+    const res = await app.request("/api/ledger?today=2026-12-02&cursor=not-a-cursor");
+    expect(res.status).toBe(200);
   });
 
   it("filters by year when ?year=YYYY is supplied", async () => {

@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { deleteChat, getChat, linkTxnsToChat, loadChats, loadTxnChatMap, saveChat, unlinkTxnsFromChat } from "./chat-history";
+import {
+  clearAllChats,
+  deleteChat,
+  getChat,
+  linkTxnsToChat,
+  loadChats,
+  loadTxnChatMap,
+  saveChat,
+  unlinkTxnsFromChat,
+} from "./chat-history";
 
 function installMemoryStorage() {
   const data = new Map<string, string>();
@@ -25,6 +34,27 @@ function installMemoryStorage() {
 describe("chat-history", () => {
   beforeEach(() => {
     installMemoryStorage();
+  });
+
+  it("removes every stored thread on sign-out, for every account", () => {
+    saveChat(1, { id: "c1", updatedAt: 100, messages: [{ id: "u1", role: "user", text: "one", evidenceIds: [] }] });
+    saveChat(2, { id: "c2", updatedAt: 200, messages: [{ id: "u2", role: "user", text: "two", evidenceIds: [] }] });
+    expect(loadChats(1)).toHaveLength(1);
+    expect(loadChats(2)).toHaveLength(1);
+
+    clearAllChats();
+
+    expect(loadChats(1)).toHaveLength(0);
+    expect(loadChats(2)).toHaveLength(0);
+  });
+
+  it("leaves unrelated storage keys alone", () => {
+    saveChat(1, { id: "c1", updatedAt: 100, messages: [{ id: "u1", role: "user", text: "one", evidenceIds: [] }] });
+    window.localStorage.setItem("masroof-theme", "dark");
+
+    clearAllChats();
+
+    expect(window.localStorage.getItem("masroof-theme")).toBe("dark");
   });
 
   it("saves, orders newest-first, and derives title from the first user message", () => {

@@ -25,7 +25,7 @@ export const defaultDeps: EvidenceDeps = {
   normalize: normalizeEvidenceImage,
 };
 
-const { maxImageBytes } = CONFIG.capture;
+const { maxImageBytes, maxEvidenceBytesPerUser } = CONFIG.capture;
 /** Multipart framing on top of the image bytes. */
 const MULTIPART_SLACK = 64 * 1024;
 const MAX_LOOKUP_IDS = 100;
@@ -90,6 +90,17 @@ export async function handleEvidenceUpload(
   }
 
   const path = `${userId}/${crypto.randomUUID()}.${image.extension}`;
+  // The per-user quota is checked before the upload, so a user who is already at the limit never
+  // pushes bytes to storage.
+  try {
+    const held = await db.sumEvidenceBytes(userId);
+    if (held + image.data.length > maxEvidenceBytesPerUser) {
+      return error(413, "evidence storage limit reached");
+    }
+  } catch (e) {
+    console.error("evidence quota check failed", e instanceof Error ? e.name : typeof e);
+    return error(503, "could not check storage limit");
+  }
   try {
     await storage.upload(path, image.data, image.mimeType);
   } catch (e) {

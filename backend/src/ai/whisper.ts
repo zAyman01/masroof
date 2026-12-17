@@ -78,6 +78,8 @@ export async function transcribeWithWhisper(
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}` },
     body: form,
+    // Without a timeout a hung upstream pins the request for the server's full request timeout.
+    signal: AbortSignal.timeout(60_000),
   });
 
   if (!res.ok) {

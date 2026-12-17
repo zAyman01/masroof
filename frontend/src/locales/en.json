@@ -233,6 +233,8 @@
   "noSpending": "No spending in this cycle yet.",
   "ledger": "Ledger",
   "ledgerEmpty": "No entries yet. Start from the Add page.",
+  "ledgerLoadMore": "Load older records",
+  "ledgerLoading": "Loading…",
   "tagFixed": "Fixed",
   "tagVariable": "Variable",
   "tagIncome": "Income",
@@ -569,5 +571,6 @@
   "loginAsideLine1": "Foul and taameya breakfast",
   "loginAsideLine2": "Microbus fare",
   "loginAsideLine3": "Phone top-up",
-  "savedStamp": "Logged"
+  "savedStamp": "Logged",
+  "askPrivacyNote": "The assistant reads your records to answer you. Your messages and its replies are sent to an external model provider, and your data is not used for training. Receipt photos are never read."
 }

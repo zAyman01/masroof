@@ -4,7 +4,7 @@ import { ensureSalary, getUser, listFixedItems, listGoals, listTxns } from "../d
 import { CONFIG } from "@masroof/domain/config";
 import { completedCycles, cycleFor } from "@masroof/domain/cycle";
 import type { CycleData, LedgerSnapshot } from "@masroof/domain/snapshot";
-import type { Category, Cycle, Txn } from "@masroof/domain/types";
+import type { Category, Txn } from "@masroof/domain/types";
 
 /**
  * Build the user's ledger snapshot at `today`. Idempotently adds the current cycle's

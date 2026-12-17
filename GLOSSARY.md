@@ -123,3 +123,23 @@ _Avoid_: AI insights generator, predictive advisor
 **Finding**:
 An evidence-backed observation raised by the **Pattern Coach** about a recurring bill drift, price hike, front-loaded **Pay Cycle**, or spending trend, which the user can accept, dismiss, snooze, or mark not helpful.
 _Avoid_: Notification, generic tip, alert
+
+**Security Baseline**:
+The named set of standards the codebase is measured against — OWASP Top 10:2025 with ASVS 5.0 Level 2, plus the API and LLM Top 10s — and the gates in CI that keep it true.
+_Avoid_: Best practice, security checklist, compliance
+
+**Performance Budget**:
+The byte and time ceilings a build must not pass: the Core Web Vitals thresholds, a bundle ceiling, and a p95 ceiling for the API. Measured against the built export, and failing the budget fails the build.
+_Avoid_: Optimization target, performance goal, SLA
+
+**Trust Boundary**:
+A line where a request crosses from one control zone into another — the browser to the API, the API to a model provider, the API to storage — and the place where the controls for that crossing have to be stated.
+_Avoid_: Security boundary, perimeter, firewall
+
+**Audit Finding**:
+A problem found in the code or the configuration by an audit against the **Security Baseline**, with a severity, a fix, or an accepted risk.
+_Avoid_: Finding, issue, bug, ticket
+
+**Proof**:
+The evidence that a control is in place — a test, a configuration, a measurement. Distinct from **Evidence**, which is a receipt photo.
+_Avoid_: Evidence, proof of work

@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { PlusIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -13,6 +12,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import type { Dict, DictKey } from "@/lib/i18n";
+import { useCreateGoalMutation } from "@/store/api";
 
 type Fields = { name: string; target: string; saved: string; deadline: string; monthly: string; savingsChannel: string };
 type Errors = Partial<Record<keyof Fields, DictKey>>;
@@ -60,6 +60,7 @@ export function GoalForm({ t, today, savingsChannels = [] }: { t: Dict; today: s
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const [createGoal] = useCreateGoalMutation();
 
   const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
   const fid = (k: string) => `${ids}-${k}`;
@@ -78,27 +79,26 @@ export function GoalForm({ t, today, savingsChannels = [] }: { t: Dict; today: s
     setSubmitting(true);
     setError(null);
     try {
-      const res = await apiFetch("/api/goals", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          name: f.name.trim(),
-          target: egpOut(f.target),
-          saved: egpOut(f.saved),
-          deadline: f.deadline,
-          monthlyContribution: egpOut(f.monthly),
-          ...(f.savingsChannel ? { savingsChannelId: Number(f.savingsChannel) } : {}),
-        }),
-      });
-      if (res.status === 409) {
+      // The mutation invalidates the Goals, Dashboard and Channels tags, so the new goal shows up
+      // in the list. A router.refresh() would not: in a static export it re-reads a build-time
+      // payload that holds no user data.
+      await createGoal({
+        name: f.name.trim(),
+        // egpOut() answers 0 for a zero amount; the API reads EGP text and 0 the same way.
+        target: egpOut(f.target) as string,
+        saved: egpOut(f.saved) as string,
+        deadline: f.deadline,
+        monthlyContribution: egpOut(f.monthly) as string,
+        ...(f.savingsChannel ? { savingsChannelId: Number(f.savingsChannel) } : {}),
+      }).unwrap();
+      toast.success(t.goalCreated);
+      setF({ ...EMPTY, savingsChannel: savingsChannels.length === 1 ? String(savingsChannels[0]!.id) : "" });
+    } catch (e) {
+      // No profile yet: the goal needs the setup first.
+      if ((e as { status?: number }).status === 409) {
         router.push("/setup");
         return;
       }
-      if (!res.ok) throw new Error(String(res.status));
-      toast.success(t.goalCreated);
-      setF({ ...EMPTY, savingsChannel: savingsChannels.length === 1 ? String(savingsChannels[0]!.id) : "" });
-      router.refresh();
-    } catch {
       setError(t.goalErrFailed);
     } finally {
       inFlight.current = false;

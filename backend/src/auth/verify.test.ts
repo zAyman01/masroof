@@ -17,9 +17,12 @@ beforeAll(async () => {
   verify = createVerifier({ issuer: ISSUER, jwks: createLocalJWKSet({ keys: [{ ...jwk, kid: "k1", alg: "ES256" }] }) });
 });
 
-function token(over: { sub?: string | null; aud?: string; iss?: string; exp?: number; signer?: CryptoKey } = {}) {
+function token(
+  over: { sub?: string | null; aud?: string; iss?: string; exp?: number; email?: string; signer?: CryptoKey } = {},
+) {
   const claims: Record<string, unknown> = {};
   if (over.sub !== null) claims.sub = over.sub ?? SUB;
+  if (over.email !== undefined) claims.email = over.email;
   return new SignJWT(claims)
     .setProtectedHeader({ alg: "ES256", kid: "k1" })
     .setIssuer(over.iss ?? ISSUER)
@@ -33,13 +36,22 @@ const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 describe("createVerifier", () => {
   it("accepts a valid token and returns sub as authId", async () => {
-    await expect(verify(await token())).resolves.toEqual({ authId: SUB });
+    await expect(verify(await token())).resolves.toEqual({ authId: SUB, email: null });
+  });
+  it("returns the email claim when the token carries one", async () => {
+    await expect(verify(await token({ email: "user@example.com" }))).resolves.toEqual({
+      authId: SUB,
+      email: "user@example.com",
+    });
   });
   it("rejects an expired token", async () => {
     await expect(verify(await token({ exp: Math.floor(Date.now() / 1000) - 60 }))).rejects.toThrow();
   });
   it("tolerates small clock skew (expired 10s ago)", async () => {
-    await expect(verify(await token({ exp: Math.floor(Date.now() / 1000) - 10 }))).resolves.toEqual({ authId: SUB });
+    await expect(verify(await token({ exp: Math.floor(Date.now() / 1000) - 10 }))).resolves.toEqual({
+      authId: SUB,
+      email: null,
+    });
   });
   it("rejects a wrong issuer", async () => {
     await expect(verify(await token({ iss: "https://evil.example/auth/v1" }))).rejects.toThrow();

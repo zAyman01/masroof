@@ -1,0 +1,59 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Dependencies get new advisories between pushes, so the scan runs weekly as well.
+  schedule:
+    - cron: "23 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependencies:
+    name: dependency vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Advisory. The scan covers the whole lockfile, and every advisory it finds is in a chain the
+    # running application never loads: Lighthouse's Puppeteer, Prisma's command line, the shadcn
+    # command line. The production tree is clean apart from one advisory in Prisma's CLI chain.
+    # A gate that always fails on the development tree is a gate people learn to ignore, so the
+    # gate that catches a new problem is the dependency review below, which only looks at what a
+    # pull request changed.
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: google/osv-scanner-action/osv-scanner-action@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
+        continue-on-error: true
+        with:
+          scan-args: "--lockfile=pnpm-lock.yaml"
+
+  static-analysis:
+    name: static analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Advisory: the scan reports, and a scanner that cannot reach its ruleset should not be
+    # able to block a pull request. Promote it to blocking once its baseline is clean.
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: semgrep/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1
+        continue-on-error: true
+        with:
+          config: p/security-audit

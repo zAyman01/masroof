@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { store, setLang, useAppDispatch } from "@/store";
 import { useProfileQuery } from "@/store/api";
 import { readLangCookie, writeLangCookie } from "@/lib/lang-client";
+import { isPublicPath } from "@/lib/public-paths";
 
 /**
  * Keeps the active language in step with the cookie and, once the profile arrives, with the
@@ -14,7 +15,10 @@ import { readLangCookie, writeLangCookie } from "@/lib/lang-client";
 function LangSync() {
   const dispatch = useAppDispatch();
   const pathname = usePathname();
-  const { data } = useProfileQuery();
+  // On a public page the cookie decides the language, so the profile is never read there. An
+  // anonymous visitor used to pay for a request that answered 401.
+  const isPublic = isPublicPath(pathname);
+  const { data } = useProfileQuery(undefined, { skip: isPublic });
 
   useEffect(() => {
     const cookieLang = readLangCookie();
@@ -26,13 +30,12 @@ function LangSync() {
     if (!profile) return;
     // On a public page an explicit cookie choice wins, so the header toggle works without
     // touching the backend. Everywhere else the profile decides.
-    const isPublic = pathname === "/" || pathname.startsWith("/login") || pathname.startsWith("/signup");
     if (isPublic) return;
     if (profile.language !== store.getState().lang.lang) {
       dispatch(setLang(profile.language));
       writeLangCookie(profile.language);
     }
-  }, [data, dispatch, pathname]);
+  }, [data, dispatch, isPublic]);
 
   return null;
 }

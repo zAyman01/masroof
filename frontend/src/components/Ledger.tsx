@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { apiFetch } from "@/lib/api";
-import { useRouter } from "next/navigation";
 import { Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +10,13 @@ import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { loadTxnChatMap } from "@/lib/chat-history";
 import type { LedgerRow } from "@/lib/dashboard";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
+import {
+  apiErrorMessage,
+  useAssignEntryChannelMutation,
+  useDeleteEntryMutation,
+  useRestoreEntryMutation,
+  useSpendingChannelsQuery,
+} from "@/store/api";
 
 function subscribeHash(onChange: () => void): () => void {
   window.addEventListener("hashchange", onChange);
@@ -19,31 +25,19 @@ function subscribeHash(onChange: () => void): () => void {
 
 /** Records as a ledger page, newest first, each anchored as `#txn-<id>` (the linked one is highlighted). Delete soft-deletes and offers Undo (restore). */
 export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: LedgerRow[]; t: Dict; lang: Lang; title?: string; total?: boolean; userId?: number }) {
-  const router = useRouter();
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [evidenceByTxn, setEvidenceByTxn] = useState<Record<number, EvidenceThumb[]>>({});
   const [chatByTxn, setChatByTxn] = useState<Record<number, string>>({});
-  const [spendingChannels, setSpendingChannels] = useState<SpendingChannelOption[]>([]);
+  // The channel list comes from the shared query cache, so a channel change invalidates it once
+  // instead of every ledger fetching its own copy.
+  const { data: channelSetup } = useSpendingChannelsQuery({ includeArchived: true });
+  const spendingChannels: SpendingChannelOption[] = channelSetup?.spendingChannels ?? [];
   // Synchronous guard against a double tap before `pending` re-renders.
   const busyRef = useRef(new Set<number>());
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await apiFetch("/api/spending-channels?includeArchived=true");
-        if (!res.ok || cancelled) return;
-        const body = (await res.json()) as { spendingChannels: SpendingChannelOption[] };
-        if (!cancelled) setSpendingChannels(body.spendingChannels ?? []);
-      } catch {
-        if (!cancelled) setSpendingChannels([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const [assignEntryChannel] = useAssignEntryChannelMutation();
+  const [restoreEntry] = useRestoreEntryMutation();
+  const [deleteEntry] = useDeleteEntryMutation();
 
   useEffect(() => {
     if (userId === undefined) return;
@@ -88,19 +82,13 @@ export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: 
     if (busyRef.current.has(id)) return;
     setBusy(id, true);
     try {
-      const res = await apiFetch(`/api/entries/${id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ spendingChannelId }),
-      });
-      if (!res.ok) {
-        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
-        toast.error(payload?.error || t.saveFailed);
-        return;
-      }
-      router.refresh();
-    } catch {
-      toast.error(t.saveFailed);
+      // The mutation invalidates the Ledger and Channels tags, so the list refetches and the row
+      // shows the new channel. A router.refresh() would not: in a static export it re-reads a
+      // build-time payload that holds no user data.
+      // The API takes null to unassign a channel; the hook's argument type does not say so yet.
+      await assignEntryChannel({ id, spendingChannelId }).unwrap();
+    } catch (e) {
+      toast.error(apiErrorMessage(e, t.saveFailed));
     } finally {
       setBusy(id, false);
     }
@@ -108,14 +96,8 @@ export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: 
 
   async function restore(id: number) {
     try {
-      const res = await apiFetch(`/api/entries/${id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ restore: true }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
+      await restoreEntry({ id }).unwrap();
       toast.success(t.restored);
-      router.refresh();
     } catch {
       toast.error(t.restoreFailed);
     }
@@ -125,13 +107,11 @@ export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: 
     if (busyRef.current.has(id)) return;
     setBusy(id, true);
     try {
-      const res = await apiFetch(`/api/entries/${id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error(String(res.status));
+      await deleteEntry({ id }).unwrap();
       toast(`${t.deleted} ${localDigits(`#${id}`, lang)}`, {
         duration: 8000,
         action: { label: t.undo, onClick: () => void restore(id) },
       });
-      router.refresh();
     } catch {
       toast.error(t.deleteFailed);
     } finally {
