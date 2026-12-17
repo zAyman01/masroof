@@ -299,6 +299,10 @@ export interface Db {
 
   /** Atomically increments a window counter and returns the new count. */
   bumpCounter(key: string, expiresAt: number): Promise<number>;
+  /** Atomically adds `delta` to a window counter and returns the new count. */
+  bumpCounterBy(key: string, delta: number, expiresAt: number): Promise<number>;
+  /** The current value of a window counter, or zero. */
+  getCounter(key: string): Promise<number>;
 
   /** Housekeeping: removes rows older than the cutoff. Each returns how many it removed. */
   deleteExpiredCounters(beforeSec: number): Promise<number>;

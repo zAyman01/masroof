@@ -680,6 +680,21 @@ export class MemoryDb implements Db {
     return 1;
   }
 
+  async bumpCounterBy(key: string, delta: number, expiresAt: number): Promise<number> {
+    const row = this.data.usageCounters.find((c) => c.key === key);
+    if (row) {
+      row.count += delta;
+      row.expiresAt = Math.max(row.expiresAt, expiresAt);
+      return row.count;
+    }
+    this.data.usageCounters.push({ key, count: delta, expiresAt });
+    return delta;
+  }
+
+  async getCounter(key: string): Promise<number> {
+    return this.data.usageCounters.find((c) => c.key === key)?.count ?? 0;
+  }
+
   async listFixedItems(userId: number): Promise<FixedItem[]> {
     return clone(this.data.fixedItems.filter((f) => f.userId === userId).sort((a, b) => a.id - b.id)).map(
       ({ userId: _userId, ...f }) => f,

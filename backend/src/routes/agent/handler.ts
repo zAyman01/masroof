@@ -1,9 +1,18 @@
 import { z } from "zod";
 import { MissingApiKeyError, type AgentModel, type ModelClient } from "@/ai/model";
 import { getGuardModel, getModel } from "@/ai/openrouter-agent";
+import {
+  GLOBAL_TOKEN_CEILING_UNITS,
+  USER_TOKEN_CEILING_UNITS,
+  globalTokenKey,
+  monthEndSec,
+  unitsFor,
+  userTokenKey,
+} from "@/ai/tokens";
 import { getDb, type Db } from "@/db/client";
 import { clientIp, enforceRateLimit, rateLimitResponse } from "@/rate-limit";
 import { askAssistant, mergeTurns } from "@/services/assistant";
+import { todayCairo } from "@/lib/today";
 
 export type AgentDeps = {
   getClient: () => AgentModel;
@@ -86,6 +95,21 @@ export async function handleAgent(req: Request, userId: number | null, deps: Age
   const incoming = mergeTurns(parsed.data.history);
   const currentMessage = incoming.at(-1);
   if (!currentMessage) return error(400, "invalid agent body", "invalid_input");
+
+  // The monthly token ceiling. The request rate limits say how often a user may ask; this says
+  // how much a month may cost.
+  const month = todayCairo(now).slice(0, 7);
+  const [userTokens, globalTokens] = await Promise.all([
+    db.getCounter(userTokenKey(userId, month)),
+    db.getCounter(globalTokenKey(month)),
+  ]);
+  if (userTokens >= USER_TOKEN_CEILING_UNITS) {
+    return error(429, "You have reached your monthly assistant limit. It resets next month.", "monthly_limit");
+  }
+  if (globalTokens >= GLOBAL_TOKEN_CEILING_UNITS) {
+    return error(503, "The assistant is temporarily over its monthly limit. Try again next month.", "monthly_limit");
+  }
+
   const conversationStore = db.telegramStore;
   const nowSec = Math.floor(now.getTime() / 1000);
   const storedHistory = dropTrailingUserTurns(await conversationStore.listConversationMessages(userId, MAX_MESSAGES));
@@ -99,7 +123,19 @@ export async function handleAgent(req: Request, userId: number | null, deps: Age
 
   try {
     const out = await askAssistant(
-      { userId, history, receiptAttached: parsed.data.receiptAttached, channel: "web" },
+      {
+        userId,
+        history,
+        receiptAttached: parsed.data.receiptAttached,
+        channel: "web",
+        onUsage: (tokens) => {
+          // Counted after the turn: the units are counted, so a small turn still counts as one.
+          void Promise.all([
+            db.bumpCounterBy(userTokenKey(userId, month), unitsFor(tokens), monthEndSec(month)),
+            db.bumpCounterBy(globalTokenKey(month), unitsFor(tokens), monthEndSec(month)),
+          ]).catch((e) => console.error("token accounting failed", e instanceof Error ? e.name : typeof e));
+        },
+      },
       { db, getClient: deps.getClient, guard: deps.getGuard?.() ?? null, now },
     );
     if (out.blocked) console.warn(`agent blocked: ${out.reason}`);

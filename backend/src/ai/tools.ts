@@ -13,6 +13,7 @@ import type { Category, Piasters, Txn } from "@masroof/domain/types";
 import { getFindings } from "../services/coach";
 import { buildSnapshot } from "../services/ledger";
 import { isRealDate } from "../lib/today";
+import { enforceRateLimit } from "../rate-limit";
 import type { ModelClient } from "./model";
 import type { Locale } from "./grounding";
 import { parseEntries } from "./parser";
@@ -123,6 +124,14 @@ export type ToolContext = {
   onDrafts?: (drafts: Draft[]) => void;
   /** Receives proposed actions for confirmation cards in the UI. */
   onAction?: (action: AgentAction) => void;
+  /**
+   * Puts the masked identifiers back into the user's own words.
+   *
+   * The model sees the conversation with email addresses, phone numbers and the like replaced
+   * by placeholders. When the model hands the user's words back to `parse_entries`, the API
+   * restores them: the record that gets saved is the one the user actually said.
+   */
+  restore?: (text: string) => string;
 };
 
 export type ToolResult = Record<string, unknown>;
@@ -140,6 +149,16 @@ export type AgentTool = {
 /** Caps on user text inside tool results (global constraints). */
 export const NOTE_MAX = 200;
 export const MERCHANT_MAX = 60;
+
+/**
+ * What the model sees instead of a stored note.
+ *
+ * A note is the user's own free text: the part of the ledger that can name a person, a reason or
+ * a place. The money around it is what the assistant reasons about, so the amount, the category,
+ * the date and the merchant stay readable and the note does not. The model can ask for a note
+ * deliberately, with `read_note`, and that call is counted and logged.
+ */
+export const PRIVATE_NOTE = "[private note]";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MINUTE_MS = 60_000;
@@ -306,8 +325,11 @@ const parseEntriesTool = defineTool({
   },
   async run(ctx, { text }) {
     const nowMs = ctx.nowMs ?? Date.now();
+    // The model only ever saw the user's words with the identifiers masked. The API needs what
+    // the user actually said, so the placeholders go back before the text is parsed.
+    const original = ctx.restore ? ctx.restore(text) : text;
     const drafts = await parseEntries(
-      text,
+      original,
       {
         today: ctx.today,
         memory: await listMerchantMemoryKeys(ctx.db, ctx.userId),
@@ -643,7 +665,7 @@ const searchRecordsTool = defineTool({
             category: c?.key ?? null,
             categoryName: c ? categoryName(c, locale) : null,
             merchant: clip(t.merchantNorm, MERCHANT_MAX),
-            note: clip(t.note, NOTE_MAX),
+            note: t.note ? PRIVATE_NOTE : "",
             amount: t.amount,
           };
         }),
@@ -1013,7 +1035,7 @@ const proposeEntryUndoTool = defineTool({
       amount: match.amount,
       categoryName: cat ? categoryName(cat, locale) : null,
       merchant: clip(match.merchantNorm, MERCHANT_MAX),
-      note: clip(match.note, NOTE_MAX),
+      note: match.note ? PRIVATE_NOTE : "",
       evidenceIds: [match.id],
     };
   },
@@ -1100,7 +1122,7 @@ const proposeEntryEditTool = defineTool({
       categoryKey: nextCat.key,
       categoryName: categoryName(nextCat, locale),
       merchant: clip(nextMerchant, MERCHANT_MAX),
-      note: clip(nextNote, NOTE_MAX),
+      note: nextNote ? PRIVATE_NOTE : "",
       evidenceIds: [match.id],
     };
   },
@@ -1326,6 +1348,40 @@ const proposeFindingActionTool = defineTool({
 });
 
 /** The agent's tools: read-only plus draft/action proposers. No tool writes directly to the database. */
+/**
+ * Reads one stored note.
+ *
+ * The escape hatch for the private note marker: the model can see that a record has a note and
+ * ask for it deliberately. Every read is counted against a rate limit and logged, so widening the
+ * view is visible rather than silent. The note text itself is never written to the log.
+ */
+const readNoteTool = defineTool({
+  name: "read_note",
+  description:
+    "Read the private note on one record. Tool results show a note as [private note]; call this only when the user's question actually needs what the note says.",
+  schema: z.strictObject({ entryId: z.number().int().positive() }),
+  parameters: {
+    type: "object",
+    properties: { entryId: { type: "integer", description: "The transaction id whose note to read." } },
+    required: ["entryId"],
+  },
+  async run(ctx, { entryId }) {
+    const limit = await enforceRateLimit(ctx.db, `user:${ctx.userId}`, "note_read", new Date(ctx.nowMs ?? Date.now()));
+    if (!limit.allowed) {
+      return { error: "Too many note reads for now. Answer with what you already have.", evidenceIds: [] };
+    }
+    const match = await getTxn(ctx.db, ctx.userId, entryId);
+    if (!match) return { error: "Entry not found.", evidenceIds: [] };
+    // The note is never logged; only who read it and which record.
+    console.log(`read_note: user ${ctx.userId} read the note on entry ${match.id}`);
+    return {
+      entryId: match.id,
+      note: clip(match.note, NOTE_MAX),
+      evidenceIds: [match.id],
+    };
+  },
+});
+
 export const TOOLS: readonly AgentTool[] = [
   parseEntriesTool,
   safeToSpendTool,
@@ -1349,4 +1405,5 @@ export const TOOLS: readonly AgentTool[] = [
   proposeEntryUndoTool,
   proposeEntryEditTool,
   proposeFindingActionTool,
+  readNoteTool,
 ];

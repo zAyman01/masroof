@@ -718,6 +718,26 @@ export class PrismaDb implements Db {
     return Number(rows[0]?.count ?? 0);
   }
 
+  async bumpCounterBy(key: string, delta: number, expiresAt: number): Promise<number> {
+    const exp = Math.trunc(expiresAt);
+    const rows = await this.client.$queryRaw<{ count: number }[]>`
+      INSERT INTO "usage_counters" ("key", "count", "expires_at")
+      VALUES (${key}, ${Math.trunc(delta)}, ${exp}::integer)
+      ON CONFLICT ("key") DO UPDATE SET
+        "count" = "usage_counters"."count" + ${Math.trunc(delta)},
+        "expires_at" = GREATEST("usage_counters"."expires_at", ${exp}::integer)
+      RETURNING "count"
+    `;
+    return Number(rows[0]?.count ?? 0);
+  }
+
+  async getCounter(key: string): Promise<number> {
+    const rows = await this.client.$queryRaw<{ count: number }[]>`
+      SELECT "count" FROM "usage_counters" WHERE "key" = ${key}
+    `;
+    return Number(rows[0]?.count ?? 0);
+  }
+
   async deleteExpiredCounters(beforeSec: number): Promise<number> {
     const rows = await this.client.usageCounter.deleteMany({ where: { expiresAt: { lt: beforeSec } } });
     return rows.count;

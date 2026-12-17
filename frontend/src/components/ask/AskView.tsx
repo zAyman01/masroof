@@ -541,6 +541,8 @@ export function AskView({
         onRemoveAttachment={(id) => setAttachments((a) => a.filter((x) => x.id !== id))}
         onSend={send}
       />
+      {/* The assistant reads the ledger to answer, so say so where the questions are typed. */}
+      <p className="px-1 text-xs leading-relaxed text-ink-2">{t.askPrivacyNote}</p>
       {manual && (
         <ManualEntrySheet
           t={t}

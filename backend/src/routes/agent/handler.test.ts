@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MissingApiKeyError, type AgentModel, type ChatRequest } from "@/ai/model";
 import { REFUSAL_MARKERS } from "@/ai/system-prompt";
+import {
+  USER_TOKEN_CEILING_UNITS,
+  globalTokenKey,
+  monthEndSec,
+  userTokenKey,
+} from "@/ai/tokens";
 import { getDb, migrate, type Db } from "@/db/client";
 import { generateKarim, loadLedger } from "@/db/seed-data";
 import { handleAgent, type AgentDeps } from "./handler";
@@ -47,8 +53,22 @@ describe("POST /api/agent", () => {
     expect(reqs[0].systemInstruction).toContain("2026-11-29");
   });
 
-  it("400 on invalid bodies", async () => {
+  it("counts the tokens a turn costs and stops at the monthly ceiling", async () => {
     uid = await loadLedger(db, generateKarim("2026-11-29"));
+    const month = "2026-11";
+    const res = await handleAgent(post({ history: [{ role: "user", text: "hi" }] }), uid, deps());
+    expect(res.status).toBe(200);
+    expect(await db.getCounter(userTokenKey(uid, month))).toBeGreaterThan(0);
+    expect(await db.getCounter(globalTokenKey(month))).toBeGreaterThan(0);
+
+    // At the ceiling the assistant stops rather than running another turn.
+    await db.bumpCounterBy(userTokenKey(uid, month), USER_TOKEN_CEILING_UNITS, monthEndSec(month));
+    const blocked = await handleAgent(post({ history: [{ role: "user", text: "hi again" }] }), uid, deps());
+    expect(blocked.status).toBe(429);
+    expect((await blocked.json() as { code?: string }).code).toBe("monthly_limit");
+  });
+
+  it("400 on invalid bodies", async () => {    uid = await loadLedger(db, generateKarim("2026-11-29"));
     const bad = [
       {},
       { history: [] },

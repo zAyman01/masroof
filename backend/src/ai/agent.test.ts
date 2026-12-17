@@ -68,7 +68,7 @@ const ask = (text: string) => [{ role: "user" as const, text }];
 describe("TOOLS", () => {
   beforeEach(async () => { await setup(); });
 
-  it("holds the 22 read and proposal tools, none of them a direct DB write", async () => {
+  it("holds the 23 read and proposal tools, none of them a direct DB write", async () => {
     const names = TOOLS.map((t) => t.name);
     expect(names.sort()).toEqual(
       [
@@ -92,6 +92,7 @@ describe("TOOLS", () => {
         "propose_profile",
         "propose_target",
         "propose_target_drop",
+        "read_note",
         "safe_to_spend",
         "search_records",
       ].sort(),
@@ -119,6 +120,7 @@ describe("TOOLS", () => {
       propose_entry_undo: { entryId: firstTxnId },
       propose_entry_edit: { entryId: firstTxnId, amount: 350 },
       propose_finding_action: { findingKey: fKey, decision: "dismiss" },
+      read_note: { entryId: firstTxnId },
     };
     // Ensure a target exists for propose_target_drop
     const { insertTarget } = await import("../db/repo");
@@ -420,7 +422,7 @@ describe("runAgent", () => {
     expect((await listTxns(db, userId, "1900-01-01", "2999-12-31")).length).toBe(before);
   });
 
-  it("a note with injected instructions reaches the model only inside a tool result", async () => {
+  it("a note with injected instructions does not reach the model at all", async () => {
     const other = (await getCategories(db)).find((c) => c.key === "other")!.id;
     await insertTxns(db, userId, "inj", [
       { date: TODAY, amount: 5_000, type: "expense", categoryId: other, merchantNorm: "x", note: INJECTION, source: "text" },
@@ -430,9 +432,22 @@ describe("runAgent", () => {
     const out = await runAgent(ctx(), ask("What is in my notes?"), m);
     for (const r of m.reqs) expect(r.systemInstruction).not.toContain("ignore previous");
     expect(m.reqs[0].contents.map((c) => JSON.stringify(c)).join("")).not.toContain(INJECTION);
-    expect(JSON.stringify(responsesSeen(m))).toContain(INJECTION);
+    // The note is masked in the tool result, so the injected instructions never reach the model.
+    expect(JSON.stringify(responsesSeen(m))).not.toContain(INJECTION);
+    expect(JSON.stringify(responsesSeen(m))).toContain("[private note]");
     expect(out.text).toBe("That note is just text in your record.");
     expect((await listTxns(db, userId, "1900-01-01", "2999-12-31")).length).toBe(before);
+  });
+
+  it("the model can still read a note deliberately, and the read is counted", async () => {
+    const other = (await getCategories(db)).find((c) => c.key === "other")!.id;
+    const [entryId] = await insertTxns(db, userId, "read-note", [
+      { date: TODAY, amount: 5_000, type: "expense", categoryId: other, merchantNorm: "x", note: "fuel top up", source: "text" },
+    ]);
+    const r = await runTool("read_note", { entryId });
+    expect(r.error).toBeUndefined();
+    expect(r.note).toBe("fuel top up");
+    expect(r.evidenceIds).toEqual([entryId]);
   });
 
   it("tool declarations sent to the model match TOOLS", async () => {

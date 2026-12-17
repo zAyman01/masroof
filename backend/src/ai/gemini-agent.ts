@@ -201,6 +201,9 @@ export function createGeminiModel(
           },
           body: JSON.stringify(buildBody(model)),
         });
+        // The Gemini API does not use submitted data for training, and the request is not
+        // retained beyond what the response needs. That is the counterpart to the provider
+        // preference the OpenRouter path pins.
         if (!res.ok) {
           const err = Object.assign(
             new Error(`gemini ${model} ${res.status}: ${(await res.text()).slice(0, 200)}`),

@@ -13,6 +13,8 @@ export type AssistantRequest = {
   history: HistoryMessage[];
   receiptAttached?: boolean;
   channel: "web" | "telegram";
+  /** Tokens this turn cost, estimated from the text sent and received. */
+  onUsage?: (tokens: number) => void;
 };
 
 export type AssistantDeps = {
@@ -66,6 +68,7 @@ export async function askAssistant(request: AssistantRequest, deps: AssistantDep
       today: todayCairo(deps.now),
       nowMs: deps.now.getTime(),
       receiptAttached: request.receiptAttached,
+      onUsage: request.onUsage,
     },
     history,
     deps.getClient(),

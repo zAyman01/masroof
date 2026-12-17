@@ -6,6 +6,8 @@ import { getModel } from "./openrouter-agent";
 import { renderAnswer, validateAnswer, type Locale, type ToolResults } from "./grounding";
 import { ParseError } from "./parser";
 import type { Draft } from "./postprocess";
+import { createRedactor } from "./redact";
+import { estimateTokens } from "./tokens";
 import { buildSystemPrompt } from "./system-prompt";
 import { TOOLS, type AgentAction, type ToolContext, type ToolResult } from "./tools";
 
@@ -18,6 +20,8 @@ export type AgentContext = {
   locale?: Locale;
   /** Server-controlled context for the latest turn: is a receipt photo attached? */
   receiptAttached?: boolean;
+  /** Tokens this turn cost, estimated from the text sent and received. */
+  onUsage?: (tokens: number) => void;
 };
 export type HistoryMessage = { role: "user" | "model"; text: string };
 export type AgentResult = { text: string; evidenceIds: number[]; drafts?: Draft[]; actions?: AgentAction[] };
@@ -110,6 +114,10 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
   const systemInstruction = buildSystemPrompt(ctx.today, locale);
   let drafts: Draft[] | undefined;
   let actions: AgentAction[] | undefined;
+  // The identifiers in the user's own words are masked before the conversation leaves the
+  // server. The placeholders are remembered so `parse_entries` can restore them: the record the
+  // user saves has to be the one they actually said.
+  const redactor = createRedactor();
   const toolCtx: ToolContext = {
     db: ctx.db,
     userId: ctx.userId,
@@ -117,6 +125,7 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
     locale,
     model: client,
     nowMs: ctx.nowMs,
+    restore: (text) => redactor.restore(text),
     // The UI gets drafts as parsed; only the model's copy is clipped.
     onDrafts: (d) => {
       drafts = [...(drafts ?? []), ...d];
@@ -125,7 +134,10 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
       actions = [...(actions ?? []), a];
     },
   };
-  const contents: ChatContent[] = history.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
+  const contents: ChatContent[] = history.map((m) => ({
+    role: m.role,
+    parts: [{ text: redactor.redact(m.text) }],
+  }));
   // Server-controlled receipt context for the latest turn. It is not part of the stored history.
   const latest = contents.at(-1);
   if (latest && ctx.receiptAttached) {
@@ -135,9 +147,15 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
   }
   const calls: Call[] = [];
   const results: ToolResults = {};
+  // What this turn cost. Every model round re-sends the conversation and the tool results, so
+  // the prompt grows; counting each round is what makes the number meaningful.
+  let tokens = 0;
 
   const ask = async (toolMode: "auto" | "none"): Promise<ChatContent> => {
-    const reply = await client.chat({ systemInstruction, contents: [...contents], tools: DECLARATIONS, toolMode });
+    const request = { systemInstruction, contents: [...contents], tools: DECLARATIONS, toolMode };
+    tokens += estimateTokens(JSON.stringify(request));
+    const reply = await client.chat(request);
+    tokens += estimateTokens(JSON.stringify(reply));
     contents.push({ role: "model", parts: reply.parts });
     return reply;
   };
@@ -256,6 +274,7 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
       rendered = lastCall ? toolErrorFallback(lastCall.name, locale) : NO_ANSWER[locale];
     }
   }
+  ctx.onUsage?.(tokens);
   return {
     text: rendered,
     evidenceIds,
