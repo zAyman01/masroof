@@ -205,6 +205,55 @@ export type LedgerTotals = {
   months: Array<{ month: string; count: number; spent: number; income: number }>;
 };
 
+export type AuthTokenPurpose = "verify_email" | "reset_password";
+
+/** The sign-in identity: an email and a password hash. Separate from the User profile. */
+export type AuthAccountRow = {
+  id: string;
+  email: string;
+  passwordHash: string;
+  emailVerifiedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+/** One signed-in device; `refreshTokenHash` is the SHA-256 of the refresh token in the cookie. */
+export type AuthSessionRow = {
+  id: string;
+  authAccountId: string;
+  familyId: string;
+  refreshTokenHash: string;
+  userAgent: string | null;
+  ip: string | null;
+  createdAt: number;
+  lastUsedAt: number;
+  expiresAt: number;
+  absoluteExpiresAt: number;
+  revokedAt: number | null;
+};
+
+/** A single-use emailed link token, stored only as its SHA-256 hash. */
+export type AuthTokenRow = {
+  id: string;
+  authAccountId: string;
+  purpose: AuthTokenPurpose;
+  tokenHash: string;
+  expiresAt: number;
+  usedAt: number | null;
+  createdAt: number;
+};
+
+export type NewAuthAccount = { id: string; email: string; passwordHash: string; nowSec: number };
+
+export type NewAuthToken = {
+  id: string;
+  authAccountId: string;
+  purpose: AuthTokenPurpose;
+  tokenHash: string;
+  expiresAt: number;
+  createdAt: number;
+};
+
 /**
  * Storage seam used by every repository function. The memory implementation powers the
  * deterministic offline tests; the Prisma implementation talks to PostgreSQL in the server.
@@ -334,6 +383,30 @@ export interface Db {
   insertTarget(userId: number, t: NewTarget): Promise<number>;
   listTargets(userId: number): Promise<Target[]>;
   deleteTarget(userId: number, id: number): Promise<boolean>;
+
+  // ---------------------------------------------------------------- auth accounts & sessions
+  createAuthAccount(a: NewAuthAccount): Promise<AuthAccountRow>;
+  getAuthAccountByEmail(email: string): Promise<AuthAccountRow | null>;
+  getAuthAccountById(id: string): Promise<AuthAccountRow | null>;
+  setAuthAccountEmailVerified(id: string, nowSec: number): Promise<void>;
+  updateAuthAccountPassword(id: string, passwordHash: string, nowSec: number): Promise<void>;
+
+  insertAuthSession(row: AuthSessionRow): Promise<void>;
+  getAuthSessionById(id: string): Promise<AuthSessionRow | null>;
+  getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null>;
+  /** Revokes one active session; false when it was already revoked. */
+  revokeAuthSessionIfActive(id: string, revokedAt: number): Promise<boolean>;
+  revokeAuthSessionFamily(familyId: string, revokedAt: number): Promise<number>;
+  /** Revokes every active session of an account, optionally sparing one rotation family. */
+  revokeAuthAccountSessions(authAccountId: string, revokedAt: number, exceptFamilyId?: string): Promise<number>;
+
+  insertAuthToken(t: NewAuthToken): Promise<void>;
+  findAuthTokenByHash(tokenHash: string): Promise<AuthTokenRow | null>;
+  /** Marks a token used if it is still unused; false when consumed already. */
+  consumeAuthToken(id: string, usedAt: number): Promise<boolean>;
+  /** Deletes unused tokens of one purpose for an account (a fresh send supersedes old links). */
+  deleteAuthTokens(authAccountId: string, purpose: AuthTokenPurpose): Promise<number>;
+  deleteExpiredAuthTokens(beforeSec: number): Promise<number>;
 
   countRows(table: TableName): Promise<number>;
 }

@@ -3,6 +3,12 @@ import { MemoryTelegramStore } from "../telegram/memory-store";
 import { SEED_CATEGORIES } from "./categories";
 import type {
   Db,
+  AuthAccountRow,
+  AuthSessionRow,
+  AuthTokenPurpose,
+  AuthTokenRow,
+  NewAuthAccount,
+  NewAuthToken,
   Evidence,
   FindingStateInput,
   FindingStateRow,
@@ -66,6 +72,9 @@ type Data = {
   targets: TargetRow[];
   findingState: FindingStateRowFull[];
   findingFeedback: FeedbackRow[];
+  authAccounts: AuthAccountRow[];
+  authSessions: AuthSessionRow[];
+  authTokens: AuthTokenRow[];
 };
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -92,6 +101,9 @@ export class MemoryDb implements Db {
     targets: [],
     findingState: [],
     findingFeedback: [],
+    authAccounts: [],
+    authSessions: [],
+    authTokens: [],
   };
 
   async lockUserForChannelMutation(): Promise<void> {
@@ -837,6 +849,121 @@ export class MemoryDb implements Db {
     const before = this.data.targets.length;
     this.data.targets = this.data.targets.filter((t) => !(t.id === id && t.userId === userId));
     return this.data.targets.length < before;
+  }
+
+  async createAuthAccount(a: NewAuthAccount): Promise<AuthAccountRow> {
+    // No await between the check and the push, so concurrent calls cannot both insert.
+    if (this.data.authAccounts.some((x) => x.email === a.email)) {
+      throw Object.assign(new Error("auth account email already exists"), { code: "P2002" });
+    }
+    const row: AuthAccountRow = {
+      id: a.id,
+      email: a.email,
+      passwordHash: a.passwordHash,
+      emailVerifiedAt: null,
+      createdAt: a.nowSec,
+      updatedAt: a.nowSec,
+    };
+    this.data.authAccounts.push(row);
+    return clone(row);
+  }
+
+  async getAuthAccountByEmail(email: string): Promise<AuthAccountRow | null> {
+    const row = this.data.authAccounts.find((x) => x.email === email);
+    return row ? clone(row) : null;
+  }
+
+  async getAuthAccountById(id: string): Promise<AuthAccountRow | null> {
+    const row = this.data.authAccounts.find((x) => x.id === id);
+    return row ? clone(row) : null;
+  }
+
+  async setAuthAccountEmailVerified(id: string, nowSec: number): Promise<void> {
+    const row = this.data.authAccounts.find((x) => x.id === id);
+    if (!row) return;
+    row.emailVerifiedAt = nowSec;
+    row.updatedAt = nowSec;
+  }
+
+  async updateAuthAccountPassword(id: string, passwordHash: string, nowSec: number): Promise<void> {
+    const row = this.data.authAccounts.find((x) => x.id === id);
+    if (!row) return;
+    row.passwordHash = passwordHash;
+    row.updatedAt = nowSec;
+  }
+
+  async insertAuthSession(row: AuthSessionRow): Promise<void> {
+    if (this.data.authSessions.some((x) => x.refreshTokenHash === row.refreshTokenHash)) {
+      throw Object.assign(new Error("refresh token hash already exists"), { code: "P2002" });
+    }
+    this.data.authSessions.push(clone(row));
+  }
+
+  async getAuthSessionById(id: string): Promise<AuthSessionRow | null> {
+    const row = this.data.authSessions.find((x) => x.id === id);
+    return row ? clone(row) : null;
+  }
+
+  async getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null> {
+    const row = this.data.authSessions.find((x) => x.refreshTokenHash === refreshTokenHash);
+    return row ? clone(row) : null;
+  }
+
+  async revokeAuthSessionIfActive(id: string, revokedAt: number): Promise<boolean> {
+    const row = this.data.authSessions.find((x) => x.id === id);
+    if (!row || row.revokedAt !== null) return false;
+    row.revokedAt = revokedAt;
+    return true;
+  }
+
+  async revokeAuthSessionFamily(familyId: string, revokedAt: number): Promise<number> {
+    let count = 0;
+    for (const row of this.data.authSessions) {
+      if (row.familyId === familyId && row.revokedAt === null) {
+        row.revokedAt = revokedAt;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  async revokeAuthAccountSessions(authAccountId: string, revokedAt: number, exceptFamilyId?: string): Promise<number> {
+    let count = 0;
+    for (const row of this.data.authSessions) {
+      if (row.authAccountId === authAccountId && row.revokedAt === null && row.familyId !== exceptFamilyId) {
+        row.revokedAt = revokedAt;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  async insertAuthToken(t: NewAuthToken): Promise<void> {
+    this.data.authTokens.push({ ...t, usedAt: null });
+  }
+
+  async findAuthTokenByHash(tokenHash: string): Promise<AuthTokenRow | null> {
+    const row = this.data.authTokens.find((x) => x.tokenHash === tokenHash);
+    return row ? clone(row) : null;
+  }
+
+  async consumeAuthToken(id: string, usedAt: number): Promise<boolean> {
+    const row = this.data.authTokens.find((x) => x.id === id);
+    if (!row || row.usedAt !== null) return false;
+    row.usedAt = usedAt;
+    return true;
+  }
+
+  async deleteAuthTokens(authAccountId: string, purpose: AuthTokenPurpose): Promise<number> {
+    const before = this.data.authTokens.length;
+    this.data.authTokens = this.data.authTokens.filter((x) => !(x.authAccountId === authAccountId && x.purpose === purpose));
+    return before - this.data.authTokens.length;
+  }
+
+  async deleteExpiredAuthTokens(beforeSec: number): Promise<number> {
+    const before = this.data.authTokens.length;
+    this.data.authTokens = this.data.authTokens.filter((x) => x.expiresAt > beforeSec);
+    return before - this.data.authTokens.length;
   }
 
   async countRows(table: TableName): Promise<number> {

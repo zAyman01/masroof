@@ -17,6 +17,12 @@ import { PrismaTelegramStore } from "../telegram/prisma-store";
 import type { TelegramStore } from "../telegram/store";
 import type {
   Db,
+  AuthAccountRow,
+  AuthSessionRow,
+  AuthTokenPurpose as AuthTokenPurposeRow,
+  AuthTokenRow,
+  NewAuthAccount,
+  NewAuthToken,
   Evidence,
   ChannelTransfer,
   ChannelTransferPatch,
@@ -931,6 +937,104 @@ export class PrismaDb implements Db {
   async deleteTarget(userId: number, id: number): Promise<boolean> {
     const result = await this.client.target.deleteMany({ where: { id, userId } });
     return result.count > 0;
+  }
+
+  async createAuthAccount(a: NewAuthAccount): Promise<AuthAccountRow> {
+    const row = await this.client.authAccount.create({
+      data: {
+        id: a.id,
+        email: a.email,
+        passwordHash: a.passwordHash,
+        createdAt: a.nowSec,
+        updatedAt: a.nowSec,
+      },
+    });
+    return row;
+  }
+
+  async getAuthAccountByEmail(email: string): Promise<AuthAccountRow | null> {
+    return this.client.authAccount.findUnique({ where: { email } });
+  }
+
+  async getAuthAccountById(id: string): Promise<AuthAccountRow | null> {
+    return this.client.authAccount.findUnique({ where: { id } });
+  }
+
+  async setAuthAccountEmailVerified(id: string, nowSec: number): Promise<void> {
+    await this.client.authAccount.updateMany({
+      where: { id },
+      data: { emailVerifiedAt: nowSec, updatedAt: nowSec },
+    });
+  }
+
+  async updateAuthAccountPassword(id: string, passwordHash: string, nowSec: number): Promise<void> {
+    await this.client.authAccount.updateMany({ where: { id }, data: { passwordHash, updatedAt: nowSec } });
+  }
+
+  async insertAuthSession(row: AuthSessionRow): Promise<void> {
+    await this.client.authSession.create({ data: row });
+  }
+
+  async getAuthSessionById(id: string): Promise<AuthSessionRow | null> {
+    return this.client.authSession.findUnique({ where: { id } });
+  }
+
+  async getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null> {
+    return this.client.authSession.findUnique({ where: { refreshTokenHash } });
+  }
+
+  async revokeAuthSessionIfActive(id: string, revokedAt: number): Promise<boolean> {
+    const result = await this.client.authSession.updateMany({
+      where: { id, revokedAt: null },
+      data: { revokedAt },
+    });
+    return result.count > 0;
+  }
+
+  async revokeAuthSessionFamily(familyId: string, revokedAt: number): Promise<number> {
+    const result = await this.client.authSession.updateMany({
+      where: { familyId, revokedAt: null },
+      data: { revokedAt },
+    });
+    return result.count;
+  }
+
+  async revokeAuthAccountSessions(authAccountId: string, revokedAt: number, exceptFamilyId?: string): Promise<number> {
+    const result = await this.client.authSession.updateMany({
+      where: {
+        authAccountId,
+        revokedAt: null,
+        ...(exceptFamilyId === undefined ? {} : { familyId: { not: exceptFamilyId } }),
+      },
+      data: { revokedAt },
+    });
+    return result.count;
+  }
+
+  async insertAuthToken(t: NewAuthToken): Promise<void> {
+    await this.client.authToken.create({ data: t });
+  }
+
+  async findAuthTokenByHash(tokenHash: string): Promise<AuthTokenRow | null> {
+    return this.client.authToken.findUnique({ where: { tokenHash } });
+  }
+
+  async consumeAuthToken(id: string, usedAt: number): Promise<boolean> {
+    const result = await this.client.authToken.updateMany({
+      where: { id, usedAt: null },
+      data: { usedAt },
+    });
+    return result.count > 0;
+  }
+
+  async deleteAuthTokens(authAccountId: string, purpose: AuthTokenPurposeRow): Promise<number> {
+    const result = await this.client.authToken.deleteMany({ where: { authAccountId, purpose } });
+    return result.count;
+  }
+
+  async deleteExpiredAuthTokens(beforeSec: number): Promise<number> {
+    const result = await this.client.authToken.deleteMany({ where: { expiresAt: { lte: beforeSec } } });
+    return result.count;
   }
 
   async countRows(table: TableName): Promise<number> {
