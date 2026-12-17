@@ -229,6 +229,12 @@ reached production unnoticed.
 a report from a user could not be tied to the log lines. Every request now carries an id, the
 request log is one structured line, and `/health/deep` checks the database.
 
+**M23 — The housekeeping sweep ran without a database on every preflight.** It was registered
+before the middleware that opens the connection, and the CORS middleware answers a preflight
+with a `204` without calling the rest of the chain. Every preflight therefore failed the sweep
+with a `TypeError` and logged it. Harmless, and noisy enough to hide a real error. It is
+registered after the connection now, and the log is clean.
+
 ### Low
 
 **L0 — A command line tool was in the production dependencies.** `shadcn` is a command line

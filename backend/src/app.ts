@@ -112,12 +112,6 @@ export function createApp(opts: AppOptions = {}) {
     await next();
   });
   app.use("/api/*", compress());
-  // Housekeeping runs from the request path: there is no scheduler on this hosting tier, and the
-  // append-only tables would otherwise grow forever. It runs after the response is sent.
-  app.use("/api/*", async (c, next) => {
-    await next();
-    void sweepExpired(c.var.db).catch(() => undefined);
-  });
   app.use(
     "/api/*",
     cors({
@@ -170,6 +164,17 @@ export function createApp(opts: AppOptions = {}) {
 
   app.use("/telegram/*", provideDb(getDb));
   app.use("/api/*", provideDb(getDb));
+  // Housekeeping runs from the request path: there is no scheduler on this hosting tier, and the
+  // append-only tables would otherwise grow forever. It runs after the response is sent.
+  //
+  // Registered after `provideDb` on purpose. The CORS middleware answers a preflight with a 204
+  // and never calls the rest of the chain, so a sweep placed earlier would run without a
+  // database and fail on every preflight.
+  app.use("/api/*", async (c, next) => {
+    await next();
+    const db = c.var.db as Db | undefined;
+    if (db) void sweepExpired(db).catch(() => undefined);
+  });
   app.use("/api/auth/*", authOriginGuard(allowedOrigins));
   app.use("/api/*", except(PUBLIC_API_PATHS, requireAuth(getVerify, opts.refresh, allowedOrigins)));
   // Runs on every /api path, including the public ones, so `c.var.userId` is always a number

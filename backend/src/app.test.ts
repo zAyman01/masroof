@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import { getDb, migrate, type Db } from "./db/client";
 import { createUserForAuth } from "./db/repo";
@@ -56,8 +56,7 @@ describe("auth", () => {
   });
 });
 
-describe("cors", () => {
-  const preflight = (origin: string) =>
+describe("cors", () => {  const preflight = (origin: string) =>
     app.request("/api/dashboard", {
       method: "OPTIONS",
       headers: { origin, "access-control-request-method": "GET" },
@@ -73,6 +72,19 @@ describe("cors", () => {
   it("exposes Retry-After so a cross-origin client can read it on a 429", async () => {
     const res = await preflight("http://localhost:3000");
     expect(res.headers.get("access-control-expose-headers")?.toLowerCase()).toContain("retry-after");
+  });
+
+  it("answers a preflight without tripping the housekeeping sweep", async () => {
+    // The CORS middleware answers a preflight and never calls the rest of the chain, so the
+    // sweep must not run with no database behind it.
+    const errors: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args);
+    });
+    const res = await preflight("http://localhost:3000");
+    expect(res.status).toBe(204);
+    expect(errors).toEqual([]);
+    spy.mockRestore();
   });
 });
 
