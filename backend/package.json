@@ -20,25 +20,25 @@
     "eval:detectors": "tsx scripts/eval-detectors.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.12",
     "@masroof/domain": "workspace:*",
     "@node-rs/argon2": "^2.2.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
-    "hono": "^4.13.23",
-    "jose": "^6.2.18",
+    "hono": "^5.0.3",
+    "jose": "^6.3.1",
     "pg": "^8.23.1",
     "resend": "^6.47.0",
     "sharp": "^0.35.6",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^22",
+    "@types/node": "^26",
     "@types/pg": "^8.15.5",
-    "eslint": "^9",
+    "eslint": "^10",
     "prisma": "7.10.1",
-    "typescript": "^5",
+    "typescript": "^7",
     "typescript-eslint": "^8",
     "vitest": "^5.1.2"
   },
