@@ -74,7 +74,7 @@ describe("auth endpoints", () => {
       data: { session: { access_token: "access-1", refresh_token: "refresh-1" } },
       error: null,
     });
-    const res = await post("/api/auth/signin", { email: "a@b.com", password: "hunter22" });
+    const res = await post("/api/auth/signin", { email: "a@b.com", password: "Mawja7-qmr" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     const cookies = res.headers.getSetCookie();
@@ -83,7 +83,7 @@ describe("auth endpoints", () => {
   });
 
   it("rejects a sign-in from an origin that is not allowlisted", async () => {
-    const res = await post("/api/auth/signin", { email: "a@b.com", password: "hunter22" }, { origin: "https://evil.example" });
+    const res = await post("/api/auth/signin", { email: "a@b.com", password: "Mawja7-qmr" }, { origin: "https://evil.example" });
     expect(res.status).toBe(403);
     expect(auth.signInWithPassword).not.toHaveBeenCalled();
   });
@@ -92,7 +92,7 @@ describe("auth endpoints", () => {
     const res = await app.request("/api/auth/signin", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "a@b.com", password: "hunter22" }),
+      body: JSON.stringify({ email: "a@b.com", password: "Mawja7-qmr" }),
     });
     expect(res.status).toBe(403);
   });
@@ -105,7 +105,7 @@ describe("auth endpoints", () => {
   });
 
   it("rejects a malformed email before calling Supabase", async () => {
-    const res = await post("/api/auth/signin", { email: "not-an-email", password: "hunter22" });
+    const res = await post("/api/auth/signin", { email: "not-an-email", password: "Mawja7-qmr" });
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ ok: false, reason: "invalid_email" });
     expect(auth.signInWithPassword).not.toHaveBeenCalled();
@@ -115,8 +115,8 @@ describe("auth endpoints", () => {
     auth.signUp.mockResolvedValue({ data: { session: null }, error: null });
     const res = await post("/api/auth/signup", {
       email: "a@b.com",
-      password: "hunter22",
-      confirmPassword: "hunter22",
+      password: "Mawja7-qmr",
+      confirmPassword: "Mawja7-qmr",
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, confirmed: false });
@@ -126,8 +126,8 @@ describe("auth endpoints", () => {
     auth.signUp.mockResolvedValue({ data: {}, error: { code: "user_already_exists" } });
     const res = await post("/api/auth/signup", {
       email: "a@b.com",
-      password: "hunter22",
-      confirmPassword: "hunter22",
+      password: "Mawja7-qmr",
+      confirmPassword: "Mawja7-qmr",
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, confirmed: false });
@@ -136,8 +136,8 @@ describe("auth endpoints", () => {
   it("rejects a mismatched password confirmation", async () => {
     const res = await post("/api/auth/signup", {
       email: "a@b.com",
-      password: "hunter22",
-      confirmPassword: "hunter23",
+      password: "Mawja7-qmr",
+      confirmPassword: "Mawja7-qmx",
     });
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ ok: false, reason: "password_mismatch" });
@@ -183,7 +183,7 @@ describe("auth endpoints", () => {
     auth.signOut.mockResolvedValue({ error: null });
     const res = await post(
       "/api/auth/reset",
-      { password: "newpass99", confirmPassword: "newpass99" },
+      { password: "Nile-7kvar", confirmPassword: "Nile-7kvar" },
       { cookie: `${RECOVERY_COOKIE}=${recoveryCookie(Date.now() + 1_800_000)}` },
     );
     expect(res.status).toBe(200);
@@ -194,7 +194,7 @@ describe("auth endpoints", () => {
   });
 
   it("refuses a password reset without an active recovery session", async () => {
-    const res = await post("/api/auth/reset", { password: "newpass99", confirmPassword: "newpass99" });
+    const res = await post("/api/auth/reset", { password: "Nile-7kvar", confirmPassword: "Nile-7kvar" });
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ ok: false, reason: "session_expired" });
     expect(auth.updateUser).not.toHaveBeenCalled();
@@ -211,7 +211,7 @@ describe("auth endpoints", () => {
 
 describe("changing the password", () => {
   const sessionCookie = `${SESSION_COOKIE}=${TEST_ACCESS}; ${REFRESH_COOKIE}=refresh-1`;
-  const body = { currentPassword: "oldpass1", password: "newpass22", confirmPassword: "newpass22" };
+  const body = { currentPassword: "oldpass1", password: "Saqf-7mr2x", confirmPassword: "Saqf-7mr2x" };
 
   it("requires a session", async () => {
     const res = await post("/api/auth/password", body);
@@ -230,7 +230,7 @@ describe("changing the password", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: "user@example.com", password: "oldpass1" });
-    expect(auth.updateUser).toHaveBeenCalledWith({ password: "newpass22" });
+    expect(auth.updateUser).toHaveBeenCalledWith({ password: "Saqf-7mr2x" });
     expect(auth.signOut).toHaveBeenCalledWith({ scope: "others" });
   });
 

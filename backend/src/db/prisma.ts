@@ -1027,13 +1027,24 @@ export class PrismaDb implements Db {
     return result.count > 0;
   }
 
-  async deleteAuthTokens(authAccountId: string, purpose: AuthTokenPurposeRow): Promise<number> {
-    const result = await this.client.authToken.deleteMany({ where: { authAccountId, purpose } });
+  async voidAuthTokens(authAccountId: string, purpose: AuthTokenPurposeRow, usedAt: number): Promise<number> {
+    const result = await this.client.authToken.updateMany({
+      where: { authAccountId, purpose, usedAt: null },
+      data: { usedAt },
+    });
     return result.count;
   }
 
-  async deleteExpiredAuthTokens(beforeSec: number): Promise<number> {
-    const result = await this.client.authToken.deleteMany({ where: { expiresAt: { lte: beforeSec } } });
+  async listAuthTokenCreatedAt(authAccountId: string, purpose: AuthTokenPurposeRow, sinceSec: number): Promise<number[]> {
+    const rows = await this.client.authToken.findMany({
+      where: { authAccountId, purpose, createdAt: { gt: sinceSec } },
+      select: { createdAt: true },
+    });
+    return rows.map((row) => row.createdAt);
+  }
+
+  async deleteAuthTokensCreatedBefore(cutoffSec: number): Promise<number> {
+    const result = await this.client.authToken.deleteMany({ where: { createdAt: { lt: cutoffSec } } });
     return result.count;
   }
 

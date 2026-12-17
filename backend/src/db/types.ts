@@ -404,9 +404,12 @@ export interface Db {
   findAuthTokenByHash(tokenHash: string): Promise<AuthTokenRow | null>;
   /** Marks a token used if it is still unused; false when consumed already. */
   consumeAuthToken(id: string, usedAt: number): Promise<boolean>;
-  /** Deletes unused tokens of one purpose for an account (a fresh send supersedes old links). */
-  deleteAuthTokens(authAccountId: string, purpose: AuthTokenPurpose): Promise<number>;
-  deleteExpiredAuthTokens(beforeSec: number): Promise<number>;
+  /** Marks every unused token of one purpose for an account as superseded (a fresh send replaces it). */
+  voidAuthTokens(authAccountId: string, purpose: AuthTokenPurpose, usedAt: number): Promise<number>;
+  /** Creation timestamps of tokens issued for an account and purpose after `sinceSec` (send cap). */
+  listAuthTokenCreatedAt(authAccountId: string, purpose: AuthTokenPurpose, sinceSec: number): Promise<number[]>;
+  /** Housekeeping: removes tokens created before `cutoffSec` (older than the send-cap window). */
+  deleteAuthTokensCreatedBefore(cutoffSec: number): Promise<number>;
 
   countRows(table: TableName): Promise<number>;
 }

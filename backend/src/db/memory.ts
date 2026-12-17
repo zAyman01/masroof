@@ -954,15 +954,26 @@ export class MemoryDb implements Db {
     return true;
   }
 
-  async deleteAuthTokens(authAccountId: string, purpose: AuthTokenPurpose): Promise<number> {
-    const before = this.data.authTokens.length;
-    this.data.authTokens = this.data.authTokens.filter((x) => !(x.authAccountId === authAccountId && x.purpose === purpose));
-    return before - this.data.authTokens.length;
+  async voidAuthTokens(authAccountId: string, purpose: AuthTokenPurpose, usedAt: number): Promise<number> {
+    let count = 0;
+    for (const row of this.data.authTokens) {
+      if (row.authAccountId === authAccountId && row.purpose === purpose && row.usedAt === null) {
+        row.usedAt = usedAt;
+        count += 1;
+      }
+    }
+    return count;
   }
 
-  async deleteExpiredAuthTokens(beforeSec: number): Promise<number> {
+  async listAuthTokenCreatedAt(authAccountId: string, purpose: AuthTokenPurpose, sinceSec: number): Promise<number[]> {
+    return this.data.authTokens
+      .filter((row) => row.authAccountId === authAccountId && row.purpose === purpose && row.createdAt > sinceSec)
+      .map((row) => row.createdAt);
+  }
+
+  async deleteAuthTokensCreatedBefore(cutoffSec: number): Promise<number> {
     const before = this.data.authTokens.length;
-    this.data.authTokens = this.data.authTokens.filter((x) => x.expiresAt > beforeSec);
+    this.data.authTokens = this.data.authTokens.filter((row) => row.createdAt >= cutoffSec);
     return before - this.data.authTokens.length;
   }
 
