@@ -19,6 +19,12 @@ services:
     buildCommand: pnpm install --frozen-lockfile && pnpm --filter masroof-backend db:generate
     startCommand: pnpm --filter masroof-backend start
     healthCheckPath: /health
+    envVars:
+      # The API treats anything other than `development` as production: the session cookies keep
+      # their `Secure` attribute and APP_ORIGIN becomes mandatory. It is set here so the
+      # behaviour is explicit rather than implied by the platform.
+      - key: NODE_ENV
+        value: production
     buildFilter:
       paths:
         - backend/**

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { Hono } from "hono";
 import {
   REFRESH_COOKIE,
@@ -79,6 +79,40 @@ describe("session cookies", () => {
     const cookies = res.headers.getSetCookie();
     expect(cookies.length).toBe(2);
     for (const raw of cookies) expect(raw).toMatch(/Max-Age=0/i);
+  });
+});
+
+describe("cookie Secure flag", () => {
+  const original = process.env.NODE_ENV;
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = original;
+  });
+
+  async function setCookieHeader(env: string | undefined): Promise<string> {
+    if (env === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = env;
+    const app = new Hono();
+    app.get("/set", (c) => {
+      setSessionCookies(c, { accessToken: "abc", refreshToken: "def" });
+      return c.text("ok");
+    });
+    const res = await app.request("/set");
+    return res.headers.getSetCookie().join("\n");
+  }
+
+  it("keeps Secure when NODE_ENV is unset, so a misconfigured host cannot strip it", async () => {
+    expect(await setCookieHeader(undefined)).toMatch(/Secure/i);
+  });
+
+  it("keeps Secure outside an explicit development environment", async () => {
+    expect(await setCookieHeader("production")).toMatch(/Secure/i);
+    expect(await setCookieHeader("test")).toMatch(/Secure/i);
+  });
+
+  it("drops Secure only for an explicit development environment", async () => {
+    expect(await setCookieHeader("development")).not.toMatch(/Secure/i);
   });
 });
 

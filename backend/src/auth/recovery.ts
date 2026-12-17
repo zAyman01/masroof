@@ -1,5 +1,6 @@
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
+import { isProduction } from "./env";
 
 /**
  * httpOnly cookie marking a session created via a password recovery link. It carries the recovery
@@ -17,7 +18,9 @@ export type RecoveryTokens = { accessToken: string; refreshToken: string };
 function cookieOptions(clear = false) {
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    // Fail-closed for the same reason as the session cookie: an unset NODE_ENV must not strip
+    // `Secure` from the recovery cookie.
+    secure: isProduction(),
     sameSite: "Lax" as const,
     path: "/",
     maxAge: clear ? 0 : RECOVERY_COOKIE_MAX_AGE,

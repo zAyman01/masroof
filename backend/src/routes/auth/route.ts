@@ -10,6 +10,7 @@ import { safeNext } from "../../auth/safe-next";
 import { checkAuthRateLimit, extractClientIp } from "../../auth/rate-limit";
 import { clearSessionCookies, readSessionTokens, setSessionCookies, type SessionTokens } from "../../auth/session";
 import { anonClient } from "../../auth/supabase";
+import { isProduction } from "../../auth/env";
 import { getUser } from "../../db/repo";
 
 export const authRoute = new Hono<AppEnv>();
@@ -37,9 +38,11 @@ export function authOriginGuard(allowedOrigins: string[]) {
 
 /** The frontend origin the API links back to. Mirrors the frontend's own `appOrigin()`. */
 export function appOrigin(): string {
-  const raw = process.env.APP_ORIGIN?.trim() || process.env.NEXT_PUBLIC_APP_URL?.trim() || "";
+  // APP_ORIGIN only. The old fallback read NEXT_PUBLIC_APP_URL, a frontend build variable, from
+  // the server process: a value the frontend controls decided where a password-reset link pointed.
+  const raw = process.env.APP_ORIGIN?.trim() || "";
   if (!raw) {
-    if (process.env.NODE_ENV === "production") throw new Error("APP_ORIGIN must be set in production");
+    if (isProduction()) throw new Error("APP_ORIGIN must be set in production");
     return "http://localhost:3000";
   }
   let parsed: URL;
