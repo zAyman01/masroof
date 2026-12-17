@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { MAX_TEXT } from "@/lib/chat";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
+import { safeUrl } from "@/lib/safe-url";
 import { cn } from "@/lib/utils";
 import { MAX_RECEIPTS_PER_MESSAGE, RECEIPT_ACCEPT, type PendingReceipt } from "@/lib/evidence";
 
@@ -181,7 +182,7 @@ export function Composer({
           {attachments.map((a) => (
             <li key={a.id} className="group relative">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={a.url} alt="" className="size-16 rounded-md border border-rule object-cover shadow-[var(--shadow-1)]" />
+              <img src={safeUrl(a.url, { image: true })} alt="" className="size-16 rounded-md border border-rule object-cover shadow-[var(--shadow-1)]" />
               <button
                 type="button"
                 onClick={() => onRemoveAttachment(a.id)}

@@ -18,6 +18,7 @@ import {
   type PendingReceipt,
 } from "@/lib/evidence";
 import type { Dict, Lang } from "@/lib/i18n";
+import { safeUrl } from "@/lib/safe-url";
 import { toast } from "sonner";
 
 /** The typed form, as a clean modal sheet: the fallback when voice or the agent fails. Yields one draft for the thread. */
@@ -226,7 +227,7 @@ export function ManualEntrySheet({
                 {receipts.map((r) => (
                   <li key={r.id} className="group relative">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={r.url} alt="" className="size-16 rounded-md border border-rule object-cover" />
+                    <img src={safeUrl(r.url, { image: true })} alt="" className="size-16 rounded-md border border-rule object-cover" />
                     <button
                       type="button"
                       onClick={() => setReceipts((list) => list.filter((x) => x.id !== r.id))}

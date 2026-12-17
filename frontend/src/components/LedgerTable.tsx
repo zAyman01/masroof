@@ -8,6 +8,7 @@ import { catName } from "@/lib/category-options";
 import type { LedgerRow } from "@/lib/dashboard";
 import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";
 import { pageTotal } from "@/lib/ledger-page";
+import { safeUrl } from "@/lib/safe-url";
 import { cn } from "@/lib/utils";
 
 export type EvidenceThumb = { id: number; url: string; mimeType: string };
@@ -108,14 +109,14 @@ export const LedgerTable = memo(function LedgerTable({
                       {evidenceByTxn![r.id].map((e) => (
                         <a
                           key={e.id}
-                          href={e.url}
+                          href={safeUrl(e.url)}
                           target="_blank"
                           rel="noreferrer"
                           data-cursor="zoom"
                           className="block size-8 overflow-hidden rounded-sm border border-rule bg-paper-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={e.url} alt={t.receiptPhoto} className="size-full object-cover" loading="lazy" />
+                          <img src={safeUrl(e.url, { image: true })} alt={t.receiptPhoto} className="size-full object-cover" loading="lazy" />
                         </a>
                       ))}
                     </div>

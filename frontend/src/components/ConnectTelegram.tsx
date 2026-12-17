@@ -5,6 +5,7 @@ import { Check, Copy, ExternalLink, RefreshCw, Unlink } from "lucide-react";
 import { TelegramLogo } from "@/components/marketing/BrandIcons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
+import { safeUrl, safeWindowUrl } from "@/lib/safe-url";
 import { cn } from "@/lib/utils";
 
 type LinkResponse = { url: string; expiresAt: number; botUsername?: string };
@@ -86,8 +87,10 @@ export function ConnectTelegram({ lang }: { lang: "ar" | "en" }) {
       const response = await apiFetch("/api/telegram/link-token", { method: "POST" });
       if (!response.ok) throw new Error(String(response.status));
       const link = (await response.json()) as LinkResponse;
-      setLinkUrl(link.url);
-      window.open(link.url, "_blank", "noopener,noreferrer");
+      const url = safeWindowUrl(link.url);
+      if (!url) throw new Error("unsafe link url");
+      setLinkUrl(url);
+      window.open(url, "_blank", "noopener,noreferrer");
     } catch {
       setError(ar ? "تعذر إنشاء رابط الربط. تأكد من تشغيل الباك إند." : "Could not create a linking link.");
     } finally {
@@ -181,7 +184,7 @@ export function ConnectTelegram({ lang }: { lang: "ar" | "en" }) {
           <div className="flex flex-wrap items-center gap-3">
             {status.botUrl && (
               <a
-                href={status.botUrl}
+                href={safeUrl(status.botUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={cn(buttonVariants({ variant: "default" }), "h-11 gap-2 px-4")}
@@ -252,7 +255,7 @@ export function ConnectTelegram({ lang }: { lang: "ar" | "en" }) {
             <div className="space-y-3 rounded-sm border border-dashed border-rule bg-paper-2/70 p-3.5 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a
-                  href={linkUrl}
+                  href={safeUrl(linkUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={cn(buttonVariants({ variant: "default" }), "h-11 gap-2 px-4")}
