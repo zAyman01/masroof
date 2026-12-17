@@ -5,8 +5,8 @@ Personal expense and pay-cycle budgeting assistant for tracking daily spending, 
 ## Language
 
 **Auth Account**:
-An external sign-in identity (email and password) used to authenticate a person into Masroof.
-_Avoid_: User, profile, login
+A person's Masroof login (email and password, with the password stored only as a hash), kept in the API's own database and linked one-to-one to a **User Profile**. The email is immutable once confirmed.
+_Avoid_: User, profile, Supabase user
 
 **User Profile**:
 A person's Masroof identity holding their display name, language preference, monthly salary, and payday, linked to an **Auth Account**.
@@ -21,8 +21,28 @@ Creating a new **Auth Account** with email and password, followed by email confi
 _Avoid_: Magic link, guest mode
 
 **Password Recovery**:
-Resetting a forgotten **Auth Account** password through an emailed single-use link, isolating the session until a new password is saved and revoking other sessions.
+Resetting a forgotten **Auth Account** password through an emailed single-use link, isolating the **Recovery Session** until a new password is saved, then revoking every session and signing the user in fresh.
 _Avoid_: Magic link, temporary login
+
+**Session**:
+One signed-in device, represented by a short-lived **Access Token** and a rotating **Refresh Token** in a **Session Family**; the cookies carry both.
+_Avoid_: Token, login, cookie
+
+**Access Token**:
+The 15-minute signed token (HS256) that identifies an **Auth Account** and its **Session**; the API also checks that the session row is still active on every request.
+_Avoid_: API key, Supabase JWT
+
+**Refresh Token**:
+The opaque 30-day token that renews a **Session** and rotates on every use; it slides up to a 90-day absolute cap, and presenting an already-rotated one revokes its whole **Session Family**.
+_Avoid_: Remember-me cookie, long-lived JWT
+
+**Session Family**:
+Every **Refresh Token** descended from one sign-in. Revoking the family (a reuse, a password change, or a reset) signs that device chain out.
+_Avoid_: Token chain, device list
+
+**Recovery Session**:
+The isolated **Session** opened by a recovery link, held in its own cookie, that can only set a new password until it is completed or expires.
+_Avoid_: Temp login, magic link session
 
 **Ledger**:
 The personal record of expenses, **Fixed Commitments**, targets, and goals belonging to a **User Profile** (presented in the interface as a **Daftar** — an old household notebook).

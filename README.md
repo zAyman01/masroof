@@ -33,11 +33,12 @@
 
 ### Authentication
 
-Masroof uses server-side Supabase Auth (`httpOnly` SSR cookies via Next.js Server Actions and `frontend/src/proxy.ts`) across dedicated Arabic/English routes:
-- **Sign-Up** (`/signup`): creates an **Auth Account** with email + password (8–72 UTF-8 bytes) and sends a confirmation email before `/setup` onboarding.
+Masroof runs its own email + password auth in the API (`backend/src/auth/`), with the browser holding httpOnly session cookies:
+- **Sign-Up** (`/signup`): creates an **Auth Account** (10–128 characters, with a weak/medium/strong meter shared with the API through `@masroof/domain`) and sends a branded Arabic/English confirmation email through Resend before `/setup` onboarding.
 - **Sign-In** (`/login`): authenticates existing accounts with inline confirmation-resend if unconfirmed.
-- **Password Recovery** (`/forgot-password` → `/reset-password`): isolates active recovery sessions from `/api/*` and other routes, fails closed on expiry, and revokes other sessions upon password update.
-- **Scanner-safe confirmation** (`/auth/confirm`): verifies `token_hash` and PKCE `code` links only on explicit user action so email security scanners cannot burn single-use tokens.
+- **Password Recovery** (`/forgot-password` → `/reset-password`): isolates the active **Recovery Session** from `/api/*`, fails closed on expiry, and revokes every session before signing the user in fresh.
+- **Scanner-safe confirmation** (`/auth/confirm`): consumes single-use `token_hash` links only on explicit user action so email security scanners cannot burn them.
+- **Sessions**: 15-minute HS256 access tokens plus rotating 30-day refresh tokens (90-day absolute cap) with reuse detection; passwords are hashed with argon2id.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-night.svg" />
@@ -77,7 +78,7 @@ flowchart TB
 
   subgraph Edge["Hono API · Auth, Guard & Speech"]
     direction LR
-    Auth["Supabase JWKS + Rate Limit"]
+    Auth["Session JWT + Rate Limit"]
     Guard["3-Layer Input Guard"]
     Whisper["Groq Whisper"]
   end
@@ -97,7 +98,7 @@ flowchart TB
     Confirm -->|"Link receipts (no AI)"| Vault
   end
 
-  Web -->|"Bearer JWT"| Auth
+  Web -->|"httpOnly session cookie"| Auth
   TG -->|"Channel Link"| Guard
   Auth --> Guard
   Guard -->|"Audio"| Whisper --> Agent
@@ -126,12 +127,12 @@ flowchart TB
 
 | Layer | Technologies & Verified Versions | Role |
 |---|---|---|
-| **Frontend** | Next.js `16.4.6` (App Router), React `19.3.0`, TypeScript `5`, Tailwind CSS `4.3.3`, shadcn/ui (`@base-ui/react`), `lucide-react` | Bilingual `(marketing)` & `(app)` routes, `/api/*` auth proxy (`src/proxy.ts`), PWA shell |
+| **Frontend** | Next.js `16.4.6` (App Router), React `19.3.0`, TypeScript `5`, Tailwind CSS `4.3.3`, shadcn/ui (`@base-ui/react`), `lucide-react` | Bilingual `(marketing)` & `(app)` routes, static export, PWA shell |
 | **Motion & Charts** | `motion` `14.14.0` (`LazyMotion`), React `<ViewTransition>`, `recharts` `3.8.0`, `lenis` `1.3.30`, `sonner` `2.0.8` | Page-turn navigation, circular theme reveal, Daftar charts, `sharp` brand asset pipeline |
 | **Shared Domain** | `@masroof/domain` (workspace package, pure TypeScript) | Integer-piaster math, **Pay Cycle** logic, **Safe-to-Spend** formulas, 7 **Pattern Coach** detectors |
-| **Backend API** | Node.js `22.9+`, Hono `4.13.23`, `@hono/node-server`, `zod` `4.6.7`, `jose` `6.2.18`, `sharp` `0.35.6` | REST routes, Supabase JWKS verification, 5 MB audio / 10 MB image body limits, rate limiting |
+| **Backend API** | Node.js `22.9+`, Hono `4.13.23`, `@hono/node-server`, `zod` `4.6.7`, `jose` `6.2.18`, `@node-rs/argon2` `2.2.2`, `resend` `6.47.0`, `sharp` `0.35.6` | REST routes, HS256 session JWTs, argon2id passwords, transactional auth email, 5 MB audio / 10 MB image body limits, rate limiting |
 | **AI & Speech** | OpenRouter (`anthropic/claude-haiku-5.5` → `deepseek/deepseek-v4.1-flash` → `baidu/ernie-5.5-flash-preview:free`), Groq Whisper (`whisper-large-v3-turbo`) | Tool-calling assistant, NL parser, 3-layer **Guard**, Arabic/English transcription |
-| **Data & Auth** | Prisma `7.10.1` (`@prisma/adapter-pg`, `pg`), PostgreSQL / Supabase Auth & Storage (`@supabase/supabase-js`, `@supabase/ssr`) | Multi-user **Ledger**, `channel_links`, `usage_counters`, `transaction_evidence`, `bill-evidence` bucket |
+| **Data & Auth** | Prisma `7.10.1` (`@prisma/adapter-pg`, `pg`), PostgreSQL (Supabase), Supabase Storage | Multi-user **Ledger**, our own `AuthAccount` / `AuthSession` / `AuthToken` tables, `channel_links`, `usage_counters`, `transaction_evidence`, `bill-evidence` bucket |
 | **Channels & QA** | Telegram Bot API (webhook + auto long-polling), Vitest `5.1.2`, ESLint `9`, `tsx`, `pnpm` `11.24.0` | Private-chat parity, unit/integration suites, agent & detector evals |
 
 ### Repository Layout
@@ -141,7 +142,7 @@ masroof/
 ├── frontend/             Next.js 16.4 app, Daftar design tokens, PWA shell, brand asset generator
 ├── backend/              Hono API, Prisma 7 schema & migrations, OpenRouter/Whisper AI, Telegram bot, evals
 ├── packages/domain/      @masroof/domain — pure money, cycle, formula, series, and 7-detector logic
-└── docs/                 ADR 0002–0009 & 0011–0015, APP_CONTEXT, PRD, SPEC, RESEARCH, ROADMAP, Daftar assets
+└── docs/                 ADR 0002–0020, APP_CONTEXT, PRD, SPEC, RESEARCH, ROADMAP, Daftar assets
 ```
 
 <picture>
@@ -151,7 +152,7 @@ masroof/
 
 ## Quick Start
 
-**Prerequisites:** Node.js `22.9+`, pnpm `11+`, a Supabase project (PostgreSQL + Auth + Storage), an OpenRouter API key, and a Groq API key.
+**Prerequisites:** Node.js `22.9+`, pnpm `11+`, a Supabase project (PostgreSQL + Storage), a Resend API key (auth email), an OpenRouter API key, and a Groq API key.
 
 ### 1. Install dependencies
 
@@ -167,7 +168,7 @@ cp frontend/.env.example frontend/.env
 ```
 
 Minimum variables to boot and sign in:
-- `backend/.env`: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `OPENROUTER_API_KEY`, `WHISPER_API_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` (required for **Receipt** uploads).
+- `backend/.env`: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `JWT_SECRET` (32+ characters), `RESEND_API_KEY`, `OPENROUTER_API_KEY`, `WHISPER_API_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` (required for **Receipt** uploads).
 - `frontend/.env`: `NEXT_PUBLIC_API_URL` (the API origin, default `http://127.0.0.1:3001`) and optional `NEXT_PUBLIC_APP_URL` (default `http://localhost:3000`). The frontend is a static site: every value is read at build time.
 
 ### 3. Set up the database
@@ -184,7 +185,7 @@ pnpm --filter masroof-backend db:migrate:deploy
 pnpm --filter masroof-backend db:seed
 ```
 
-To attach a seeded sample **Ledger** to a local test login instead, sign up and confirm at `/signup`, stop at `/setup`, and run `pnpm --filter masroof-backend db:seed <your-auth-user-uuid>`.
+To attach a seeded sample **Ledger** to a local test login instead, sign up and confirm at `/signup`, stop at `/setup`, and run `pnpm --filter masroof-backend db:seed <your-auth-account-uuid>`.
 
 ### 4. Run backend and frontend
 
@@ -227,11 +228,13 @@ Set these in the Render Dashboard, not in a committed file.
 | Service | Variable | Required | Notes |
 |---|---|---|---|
 | `masroof-api` | `DATABASE_URL`, `DIRECT_URL` | yes | Supabase pooled / direct URLs. `DIRECT_URL` is only used by the Prisma CLI. |
-| `masroof-api` | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | yes | `SUPABASE_SERVICE_ROLE_KEY` is a server-side secret. `SUPABASE_ANON_KEY` is the publishable key used for the auth endpoints. |
+| `masroof-api` | `JWT_SECRET` | yes | Signs the session access tokens. At least 32 characters. Server-side secret. |
+| `masroof-api` | `RESEND_API_KEY` | yes | Sends confirmation and recovery emails. Optional: `EMAIL_FROM`, `EMAIL_REPLY_TO`. |
+| `masroof-api` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | yes | Storage only (receipts). `SUPABASE_SERVICE_ROLE_KEY` is a server-side secret. |
 | `masroof-api` | `SUPABASE_STORAGE_BUCKET` | no | Defaults to `bill-evidence`. |
 | `masroof-api` | `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `WHISPER_API_KEY` | yes | Model chain and speech. The API returns 503 without them. |
-| `masroof-api` | `FRONTEND_ORIGINS` | yes | Comma-separated CORS allowlist, e.g. `https://masroof-web.onrender.com`. |
-| `masroof-api` | `APP_ORIGIN` | yes | The frontend origin, used in Telegram replies. |
+| `masroof-api` | `FRONTEND_ORIGINS` | yes | Comma-separated CORS allowlist, e.g. `https://masroof-ai.com`. |
+| `masroof-api` | `APP_ORIGIN` | yes | The frontend origin, used in emailed links and Telegram replies. |
 | `masroof-api` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | yes | Bot credentials. |
 | `masroof-api` | `TELEGRAM_WEBHOOK_URL` | yes | e.g. `https://masroof-api.onrender.com/telegram/webhook`. **Set this in production** — without it the API falls back to long-polling, which stops working when a Free instance sleeps. |
 | `masroof-web` | `NEXT_PUBLIC_API_URL` | yes | The API origin the browser calls directly. Build-time: it is inlined into the bundle. |
@@ -252,20 +255,17 @@ Free web services have no pre-deploy command and cannot run one-off jobs, so app
 pnpm --filter masroof-backend exec prisma migrate deploy
 ```
 
-### Supabase authentication URLs
+### Auth email
 
-Point Supabase at the deployed frontend, or every confirmation and recovery link falls back to the project's Site URL:
+The API sends auth emails through Resend from `Masroof <no-reply@send.masroof-ai.com>`, with replies routed to `support@masroof-ai.com`:
 
-| Supabase → Authentication → URL Configuration | Value |
-|---|---|
-| **Site URL** | `https://masroof-web.onrender.com` |
-| **Redirect URLs** | add `https://masroof-web.onrender.com/auth/confirm` and `https://masroof-web.onrender.com/**` |
-
-Confirm the *Confirm signup* and *Reset password* email templates link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup` (and `type=recovery`) so they follow the Site URL when it changes.
+- Verify the `send.masroof-ai.com` sending domain in Resend.
+- Route `support@masroof-ai.com` (Cloudflare Email Routing) to the inbox that reads it.
+- `EMAIL_FROM` and `EMAIL_REPLY_TO` override the defaults if the addresses change.
 
 ### Custom domains
 
-Put **both** services on the same registrable domain — for example `app.example.com` for the frontend and `api.example.com` for the API. `*.onrender.com` already satisfies this. If only the frontend moves to a custom domain, the session cookie becomes cross-site and browsers block it, which breaks sign-in in production.
+Both services share one registrable domain: `masroof-ai.com` serves the frontend (the apex; `www` redirects to it) and `api.masroof-ai.com` serves the API. The session cookie is host-only on the API origin and `SameSite=Lax` relies on the two being same-site. If one of them moves to a different registrable domain, the cookie becomes cross-site and browsers block it, which breaks sign-in in production.
 
 ---
 
@@ -278,13 +278,14 @@ Put **both** services on the same registrable domain — for example `app.exampl
 |---|---|---|
 | `DATABASE_URL` | Required | Pooled (transaction) PostgreSQL/Supabase URL used at runtime. |
 | `DIRECT_URL` | Required (migrations) | Direct/session URL used by Prisma CLI (`backend/prisma7.config.ts`). |
-| `SUPABASE_URL` | Required | Project URL. Verifies JWTs via `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` and connects Storage. |
-| `SUPABASE_ANON_KEY` | Required | Publishable key. The API uses it for the public auth operations (sign in, sign up, recovery) so Supabase's own abuse protection applies on top of our rate limiter. |
+| `SUPABASE_URL` | Required | Project URL used for Storage (receipt evidence). |
+| `JWT_SECRET` | Required | Signs the 15-minute session access tokens; at least 32 characters. Server-side secret. |
+| `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO` | Auth email | Required to send confirmation and recovery links. From/reply-to default to the production addresses. |
 | `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | **Receipt** **Evidence** | Server-side secret only. Bucket defaults to `bill-evidence`. |
 | `OPENROUTER_API_KEY` | Parse & assistant | Without it `/api/parse` and `/api/agent` return HTTP 503. Optional: `OPENROUTER_MODELS`, `GUARD_MODEL`, `OPENROUTER_BASE_URL`, `OPENROUTER_APP_URL`, `OPENROUTER_APP_NAME`. |
 | `WHISPER_API_KEY`, `WHISPER_BASE_URL`, `WHISPER_MODEL` | Voice transcription | Uses Groq (`https://api.groq.com/openai/v1`, `whisper-large-v3-turbo`) by default; without `WHISPER_API_KEY` voice routes return HTTP 503. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME` | Telegram **Channel Link** | Bot credentials from `@BotFather`; omit `TELEGRAM_WEBHOOK_URL` to use automatic long-polling (`TELEGRAM_POLLING=0` disables it). |
-| `APP_ORIGIN`, `PORT`, `FRONTEND_ORIGINS` | Server & links | `PORT` defaults to `3001`, `FRONTEND_ORIGINS` defaults to `http://localhost:3000`. `APP_ORIGIN` is used in Telegram `/settings` replies. |
+| `APP_ORIGIN`, `PORT`, `FRONTEND_ORIGINS` | Server & links | `PORT` defaults to `3001`, `FRONTEND_ORIGINS` defaults to `http://localhost:3000`. `APP_ORIGIN` is used in emailed links and Telegram `/settings` replies. |
 
 #### `frontend/.env`
 
@@ -298,12 +299,7 @@ Put **both** services on the same registrable domain — for example `app.exampl
 </details>
 
 <details>
-<summary><strong>Supabase Auth, Storage Bucket &amp; Telegram Bot Setup</strong></summary>
-
-#### Supabase Auth & JWKS
-- Enable **JWT signing keys** in Supabase (`Project Settings -> JWT Keys`) so `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` serves `ES256`/`RS256` keys.
-- Enable **email confirmations** and configure **custom SMTP** in Supabase Auth before production launch (built-in SMTP is severely rate-limited).
-- Add `${APP_ORIGIN}/auth/confirm` to Supabase **Redirect URLs**, and update **Confirm signup** and **Reset password** templates to link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup` and `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery` so links work cross-device and resist email-scanner prefetching.
+<summary><strong>Supabase Storage Bucket &amp; Telegram Bot Setup</strong></summary>
 
 #### Private `bill-evidence` Storage Bucket
 Create the private bucket for **Receipt** photos (matching `backend/src/storage.ts`, which accepts images only — no PDFs):
@@ -343,7 +339,7 @@ set public = excluded.public,
 | `pnpm --filter masroof-backend db:generate` | Generate Prisma 7 client |
 | `pnpm --filter masroof-backend exec prisma db push` | Push Prisma schema without creating migrations |
 | `pnpm --filter masroof-backend db:migrate:deploy` | Apply committed Prisma migrations |
-| `pnpm --filter masroof-backend db:seed` | Seed local sample ledger (optionally pass `<auth-user-uuid>`) |
+| `pnpm --filter masroof-backend db:seed` | Seed local sample ledger (optionally pass `<auth-account-uuid>`) |
 | `pnpm --filter masroof-backend db:studio` | Open Prisma Studio |
 | `pnpm --filter masroof-backend typecheck` | Generate Prisma client + TypeScript check |
 | `pnpm --filter masroof-backend test` | Run backend Vitest suite |
@@ -392,7 +388,7 @@ Brand mark geometry is defined by [ADR 0008](docs/adr/0008-simplified-brand-mark
 | [docs/SPEC.md](docs/SPEC.md) | Original product, data, and AI specification (with update notes) |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | Sourced Egyptian market & API pricing research |
 | [docs/ROADMAP-platform.md](docs/ROADMAP-platform.md) | Multi-user auth, Telegram channel, scheduler, and PWA phases |
-| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0009`, `0011`–`0017`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, self-service email/password auth, Telegram channel actions, per-cycle allocation snapshots, shared savings channel, Render hosting, API-owned session cookie, static frontend) |
+| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0020`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, self-service email/password auth, Telegram channel actions, per-cycle allocation snapshots, shared savings channel, Render hosting, API-owned session cookie, static frontend, security baseline, content-security policy, custom auth with Resend) |
 | [docs/superpowers/](docs/superpowers) | Design specs and implementation plans for Phase 1 multi-user, frontend redesign, and Daftar visual system |
 | [docs/demo-script.md](docs/demo-script.md) | 3–5 minute live demo walkthrough |
 | [AGENTS.md](AGENTS.md) | Repository rules and quality gates |

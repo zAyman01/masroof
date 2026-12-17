@@ -1,6 +1,9 @@
 # 0016. API-Owned Session Cookie
 
-Status: accepted
+Status: accepted, superseded by [ADR 0020](0020-custom-auth-with-resend.md)
+
+> Superseded. The API still owns the session cookie, but the tokens are now minted and rotated by
+> the API itself instead of being relayed from Supabase Auth. ADR 0020 records the new model.
 
 ## Context
 
