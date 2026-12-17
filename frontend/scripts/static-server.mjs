@@ -7,7 +7,7 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = process.argv[2] ?? join(fileURLToPath(new URL("..", import.meta.url)), "out");
 const PORT = Number(process.argv[3] ?? 4321);
@@ -31,11 +31,23 @@ const TYPES = {
 export function startStaticServer(root = ROOT, port = PORT) {
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    const relative = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "");
+    // A trailing slash names the same route as the path without it.
+    const relative = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "").replace(/[\\/]+$/, "");
     let path = join(root, relative);
-    if (existsSync(path) && statSync(path).isDirectory()) path = join(path, "index.html");
-    if (!existsSync(path) && existsSync(`${path}.html`)) path = `${path}.html`;
-    if (!existsSync(path)) {
+
+    // A Next.js static export writes both `login.html` and a `login/` directory that holds only
+    // the client-side navigation payloads. The page is the `.html` file, so it is looked for
+    // first; the directory is the fallback for a route that really is a directory.
+    if (!existsSync(path) || statSync(path).isDirectory()) {
+      const asHtml = `${path}.html`;
+      if (existsSync(asHtml) && statSync(asHtml).isFile()) {
+        path = asHtml;
+      } else if (existsSync(path) && statSync(path).isDirectory()) {
+        path = join(path, "index.html");
+      }
+    }
+
+    if (!existsSync(path) || !statSync(path).isFile()) {
       res.writeHead(404, { "content-type": "text/plain" });
       res.end("not found");
       return;
@@ -48,7 +60,9 @@ export function startStaticServer(root = ROOT, port = PORT) {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const { port } = await startStaticServer();
-  console.log(`serving ${ROOT} on http://localhost:${port}`);
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const root = process.argv[2] ?? ROOT;
+  const port = Number(process.argv[3] ?? PORT);
+  const { port: actual } = await startStaticServer(root, port);
+  console.log(`serving ${root} on http://localhost:${actual}`);
 }

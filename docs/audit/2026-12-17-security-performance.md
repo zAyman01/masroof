@@ -133,6 +133,17 @@ left alone, so the flow still works.
 conversation sat in `localStorage` and were never cleared, on a device that may not be theirs.
 Signing out now clears them.
 
+**H15 — A signed-out visitor was signed out, again.** The query layer treated every `401` as "the
+session is gone" and answered it by clearing the cookies and reloading the page. But on a public
+page a `401` is the normal answer to "who am I" for someone who is not signed in. The sign-in
+page asked, was told `401`, signed the visitor out and reloaded the page - and the reload
+cancelled the sign-in they had just submitted, leaving them staring at the same form. The
+`401` handler now leaves a public page alone.
+
+The reason it was not caught by reading the code is that it is a race: the sign-in has to land
+between the probe and the reload. It was found by driving the deployed site in a real browser
+and reading the request log, which is now how the change is verified.
+
 ### Medium
 
 **M1 — No AI spend ceiling.** The rate limits said how often a user could ask a question; nothing
@@ -362,6 +373,9 @@ an oversight.
   they go to the log.
 - **The client-IP rule assumes one proxy hop.** It reads the rightmost entry of
   `x-forwarded-for`, which is correct for one proxy in front of the API.
+- **There is no browser-level end-to-end test.** The policy is verified in Chrome, and the login
+  flow was verified by driving a real browser, but neither is a permanent test. A Playwright suite
+  would catch the kind of bug the browser run found: a race between a request and a navigation.
 
 ## Manual steps
 

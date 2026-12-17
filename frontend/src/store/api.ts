@@ -1,5 +1,6 @@
 import { createApi, fetchBaseQuery, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
 import { API_URL } from "@/lib/api-url";
+import { isPublicPath } from "@/lib/public-paths";
 import type { CategoryOption } from "@/lib/category-options";
 import type { DashboardDto, LedgerRow } from "@/lib/dashboard";
 import type { ChannelOverview } from "@/lib/channels";
@@ -139,12 +140,17 @@ const rawBaseQuery = fetchBaseQuery({
 });
 
 /**
- * A 401 means the session is gone (revoked, signed out elsewhere). Ask the API to drop its
+ * A 401 means the session is gone (revoked, signed out elsewhere): ask the API to drop its
  * cookies and send the user to the sign-in page instead of showing a generic error.
+ *
+ * On a public page a 401 is the normal answer to "who am I" for a signed-out visitor, so it is
+ * left alone. Treating it as a lost session there signed the visitor out and reloaded the page,
+ * which cancelled an in-flight sign-in and left the user staring at the sign-in form.
  */
 const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (args, api, extra) => {
   const result = await rawBaseQuery(args, api, extra);
-  if (result.error?.status === 401 && typeof window !== "undefined") {
+  const onPublicPage = typeof window !== "undefined" && isPublicPath(window.location.pathname);
+  if (result.error?.status === 401 && typeof window !== "undefined" && !onPublicPage) {
     void rawBaseQuery({ url: "auth/signout", method: "POST" }, api, extra);
     window.location.assign("/login");
   }
