@@ -261,6 +261,8 @@ export interface Db {
   deletePendingEvidence(userId: number, ids: number[]): Promise<void>;
   getEvidence(userId: number, ids: number[]): Promise<Evidence[]>;
   listEvidenceForTxns(userId: number, txnIds: number[]): Promise<Evidence[]>;
+  /** Total bytes of evidence the user currently holds, for the per-user storage quota. */
+  sumEvidenceBytes(userId: number): Promise<number>;
   /** Attaches each evidence photo to every transaction in the batch, then clears its pending row. */
   attachEvidence(userId: number, txnIds: number[], evidenceIds: number[]): Promise<void>;
 

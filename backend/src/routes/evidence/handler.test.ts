@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
-import { attachEvidence, createUser, insertTxns } from "@/db/repo";
+import { attachEvidence, createUser, insertEvidence, insertTxns } from "@/db/repo";
 import { RATE_LIMITS } from "@/rate-limit";
 import { MissingStorageKeyError, UnsupportedImageError, type EvidenceStorage } from "@/storage";
+import { CONFIG } from "@masroof/domain/config";
 import { handleEvidenceList, handleEvidenceUpload, type EvidenceDeps } from "./handler";
 
 const URL_ = "http://localhost/api/evidence";
@@ -64,6 +65,18 @@ describe("POST /api/evidence", () => {
     expect(stored[0].path.startsWith(`${userId}/`)).toBe(true);
     expect(stored[0].path.endsWith(".jpg")).toBe(true);
     expect(body.evidence.url).toContain(stored[0].path);
+  });
+
+  it("refuses an upload that would take the user past their storage quota", async () => {
+    // The request rate limit bounds how often a user can upload, not how much they can keep.
+    await insertEvidence(db, userId, [
+      { storagePath: `${userId}/already-held.jpg`, mimeType: "image/jpeg", sizeBytes: CONFIG.capture.maxEvidenceBytesPerUser },
+    ]);
+    const res = await handleEvidenceUpload(imageReq(), userId, deps());
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "evidence storage limit reached" });
+    // Nothing reached storage.
+    expect(stored).toHaveLength(0);
   });
 
   it("uses the normalized type and extension (HEIC -> JPEG)", async () => {

@@ -98,6 +98,11 @@ const confirmBody = z.object({
   next: z.string().optional(),
 });
 const resetBody = z.object({ password: z.string(), confirmPassword: z.string() });
+const changePasswordBody = z.object({
+  currentPassword: z.string().min(1).max(256),
+  password: z.string(),
+  confirmPassword: z.string(),
+});
 
 function normalizeNextParam(next?: string): string | undefined {
   if (!next) return undefined;
@@ -118,7 +123,7 @@ authRoute.post("/signin", async (c) => {
   const password = signInPasswordSchema.safeParse(parsed.data.password);
   if (!password.success) return c.json({ ok: false, reason: "invalid_password" }, 400);
 
-  const limit = checkAuthRateLimit({ action: "sign_in", ip: clientIp(c) });
+  const limit = await checkAuthRateLimit(c.var.db, { action: "sign_in", email: email.data, ip: clientIp(c) });
   if (!limit.allowed) {
     c.header("Retry-After", String(limit.retryAfterSec));
     return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
@@ -155,7 +160,7 @@ authRoute.post("/signup", async (c) => {
   const pwCheck = validateNewPassword(parsed.data.password, parsed.data.confirmPassword);
   if (pwCheck !== "ok") return c.json({ ok: false, reason: pwCheck }, 400);
 
-  const limit = checkAuthRateLimit({ action: "sign_up", email: email.data, ip: clientIp(c) });
+  const limit = await checkAuthRateLimit(c.var.db, { action: "sign_up", email: email.data, ip: clientIp(c) });
   if (!limit.allowed) {
     c.header("Retry-After", String(limit.retryAfterSec));
     return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
@@ -202,7 +207,7 @@ authRoute.post("/resend", async (c) => {
   const email = emailSchema.safeParse(parsed.data.email.trim());
   if (!email.success) return c.json({ ok: false, reason: "invalid_email" }, 400);
 
-  const limit = checkAuthRateLimit({ action: "resend", email: email.data, ip: clientIp(c) });
+  const limit = await checkAuthRateLimit(c.var.db, { action: "resend", email: email.data, ip: clientIp(c) });
   if (!limit.allowed) {
     c.header("Retry-After", String(limit.retryAfterSec));
     return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
@@ -232,7 +237,7 @@ authRoute.post("/recovery", async (c) => {
   const email = emailSchema.safeParse(parsed.data.email.trim());
   if (!email.success) return c.json({ ok: false, reason: "invalid_email" }, 400);
 
-  const limit = checkAuthRateLimit({ action: "reset_request", email: email.data, ip: clientIp(c) });
+  const limit = await checkAuthRateLimit(c.var.db, { action: "reset_request", email: email.data, ip: clientIp(c) });
   if (!limit.allowed) {
     c.header("Retry-After", String(limit.retryAfterSec));
     return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
@@ -269,7 +274,7 @@ authRoute.post("/confirm", async (c) => {
   const hasOtp = Boolean(tokenHash && rawType && OTP_TYPES.has(rawType));
   if (!hasOtp && !code) return c.json({ ok: false, reason: "invalid_link", isRecovery }, 400);
 
-  const limit = checkAuthRateLimit({ action: "confirm", ip: clientIp(c) });
+  const limit = await checkAuthRateLimit(c.var.db, { action: "confirm", ip: clientIp(c) });
   if (!limit.allowed) {
     c.header("Retry-After", String(limit.retryAfterSec));
     return c.json({ ok: false, reason: "rate_limit", isRecovery, retryAfterSec: limit.retryAfterSec }, 429);
@@ -318,7 +323,7 @@ authRoute.post("/reset", async (c) => {
   const parsed = resetBody.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ ok: false, reason: "invalid_request" }, 400);
 
-  const limit = checkAuthRateLimit({ action: "reset_complete", ip: clientIp(c) });
+  const limit = await checkAuthRateLimit(c.var.db, { action: "reset_complete", ip: clientIp(c) });
   if (!limit.allowed) {
     c.header("Retry-After", String(limit.retryAfterSec));
     return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
@@ -370,6 +375,76 @@ authRoute.post("/reset", async (c) => {
     return c.json({ ok: true, redirectTo: "/dashboard" });
   } catch (e) {
     console.error("reset threw:", e instanceof Error ? e.name : typeof e);
+    return c.json({ ok: false, reason: "failed" }, 400);
+  }
+});
+
+/**
+ * Changes the password of the signed-in account.
+ *
+ * The current password is required, so a stolen session cookie on its own cannot take the
+ * account over. Every other session is revoked once the password changes.
+ */
+authRoute.post("/password", async (c) => {
+  const parsed = changePasswordBody.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ ok: false, reason: "invalid_request" }, 400);
+
+  const authEmail = c.var.authEmail;
+  if (!authEmail) return c.json({ ok: false, reason: "failed" }, 400);
+
+  const limit = await checkAuthRateLimit(c.var.db, {
+    action: "change_password",
+    email: authEmail,
+    ip: clientIp(c),
+  });
+  if (!limit.allowed) {
+    c.header("Retry-After", String(limit.retryAfterSec));
+    return c.json({ ok: false, reason: "rate_limit", retryAfterSec: limit.retryAfterSec }, 429);
+  }
+
+  const pwCheck = validateNewPassword(parsed.data.password, parsed.data.confirmPassword);
+  if (pwCheck !== "ok") return c.json({ ok: false, reason: pwCheck }, 400);
+
+  try {
+    // Re-authenticate with the current password before changing it. Supabase accepts a password
+    // change from any valid session, so without this step a stolen cookie would be enough.
+    const { error: signInError } = await anonClient().auth.signInWithPassword({
+      email: authEmail,
+      password: parsed.data.currentPassword,
+    });
+    if (signInError) {
+      if (isRateLimitError(signInError)) return c.json({ ok: false, reason: "rate_limit" }, 429);
+      return c.json({ ok: false, reason: "invalid_credentials" }, 400);
+    }
+
+    const client = anonClient();
+    const tokens = readSessionTokens(c);
+    if (tokens) {
+      await client.auth.setSession({ access_token: tokens.accessToken, refresh_token: tokens.refreshToken });
+    }
+
+    const { error } = await client.auth.updateUser({ password: parsed.data.password });
+    if (error) {
+      console.error("password change failed:", error.status, error.code, error.message);
+      if (isRateLimitError(error)) return c.json({ ok: false, reason: "rate_limit" }, 429);
+      if (error.code === "same_password" || /different from the old password/i.test(error.message ?? "")) {
+        return c.json({ ok: false, reason: "same_password" }, 400);
+      }
+      if (error.code === "weak_password") return c.json({ ok: false, reason: "weak_password" }, 400);
+      return c.json({ ok: false, reason: "failed" }, 400);
+    }
+
+    // The password changed: revoke every other session.
+    try {
+      const { error: signOutErr } = await client.auth.signOut({ scope: "others" });
+      if (signOutErr) console.error("signOut(others) failed:", signOutErr.status, signOutErr.code, signOutErr.message);
+    } catch (e) {
+      console.error("signOut(others) threw:", e instanceof Error ? e.name : typeof e);
+    }
+
+    return c.json({ ok: true });
+  } catch (e) {
+    console.error("password change threw:", e instanceof Error ? e.name : typeof e);
     return c.json({ ok: false, reason: "failed" }, 400);
   }
 });

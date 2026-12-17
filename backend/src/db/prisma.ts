@@ -528,6 +528,14 @@ export class PrismaDb implements Db {
     });
   }
 
+  async sumEvidenceBytes(userId: number): Promise<number> {
+    const rows = await this.client.transactionEvidence.aggregate({
+      where: { userId },
+      _sum: { sizeBytes: true },
+    });
+    return rows._sum.sizeBytes ?? 0;
+  }
+
   async attachEvidence(userId: number, txnIds: number[], evidenceIds: number[]): Promise<void> {
     if (txnIds.length === 0 || evidenceIds.length === 0) return;
     await this.transaction(async (tx) => {

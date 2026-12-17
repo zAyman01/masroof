@@ -85,6 +85,14 @@ export const CONFIG = {
     maxImageBytes: 10 * 1024 * 1024,
     /** Max receipt photos attached to one message. */
     maxImagesPerMessage: 3,
+    /**
+     * Max bytes of receipt evidence one user may hold (250 MB).
+     *
+     * The request rate limit bounds how often a user can upload, not how much they can keep. At
+     * three 10 MB photos per message and 150 uploads a day, a user could otherwise park a
+     * gigabyte a day in a bucket the service pays for.
+     */
+    maxEvidenceBytesPerUser: 250 * 1024 * 1024,
   },
 } as const;
 

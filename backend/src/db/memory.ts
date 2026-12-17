@@ -531,6 +531,12 @@ export class MemoryDb implements Db {
     );
   }
 
+  async sumEvidenceBytes(userId: number): Promise<number> {
+    return this.data.transactionEvidence
+      .filter((e) => e.userId === userId)
+      .reduce((total, e) => total + e.sizeBytes, 0);
+  }
+
   async attachEvidence(userId: number, txnIds: number[], evidenceIds: number[]): Promise<void> {
     const wanted = new Set(evidenceIds);
     const pending = this.data.transactionEvidence.filter(

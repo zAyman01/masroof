@@ -5,6 +5,7 @@ import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
+import { secureHeaders } from "hono/secure-headers";
 import { CONFIG } from "@masroof/domain/config";
 import { getDb as defaultGetDb, type Db } from "./db/client";
 import { provideDb, requireAuth, resolveUser, type AppEnv, type RefreshSession } from "./auth/middleware";
@@ -45,7 +46,6 @@ export { originsFromEnv };
  */
 const PUBLIC_API_PATHS = [
   "/api/categories",
-  "/api/categories/*",
   "/api/auth/signin",
   "/api/auth/signup",
   "/api/auth/resend",
@@ -65,6 +65,30 @@ export function createApp(opts: AppOptions = {}) {
   const app = new Hono<AppEnv>();
   const allowedOrigins = opts.origins ?? originsFromEnv();
   app.use("*", logger());
+  // The API answers JSON and never renders a document, so it can afford the strictest policy.
+  // The static site carries its own headers (see render.yaml): a static export drops the
+  // `headers()` block in next.config.ts, which is why the two live in different places.
+  app.use(
+    "*",
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'none'"],
+        baseUri: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+      strictTransportSecurity: "max-age=31536000; includeSubDomains",
+      xFrameOptions: "DENY",
+      referrerPolicy: "no-referrer",
+      permissionsPolicy: { camera: [], microphone: [], geolocation: [] },
+    }),
+  );
+  // Authenticated responses carry the user's financial data: they must never sit in a shared or
+  // intermediary cache. Set before the handler runs; a handler that sets its own Cache-Control
+  // (the public category list) overrides this, because `c.header()` replaces the value.
+  app.use("/api/*", async (c, next) => {
+    c.header("Cache-Control", "no-store");
+    await next();
+  });
   app.use("/api/*", compress());
   app.use(
     "/api/*",
@@ -76,6 +100,9 @@ export function createApp(opts: AppOptions = {}) {
       // Cache the preflight so the browser does not pay for it on every request.
       maxAge: 86_400,
       allowHeaders: ["Content-Type"],
+      // Without this the browser cannot read `Retry-After` on a cross-origin 429, so a client
+      // that respects the header would not know when to retry.
+      exposeHeaders: ["Retry-After"],
     }),
   );
   // CSRF is prevented structurally: the API only accepts JSON bodies (a cross-site form post cannot
@@ -91,13 +118,24 @@ export function createApp(opts: AppOptions = {}) {
       onError: (c) => c.json({ error: "payload too large" }, 413),
     }),
   );
+  // The Telegram webhook lives outside /api/*, so it needs its own body cap. A holder of the
+  // webhook secret could otherwise post an arbitrarily large JSON body.
+  app.use(
+    "/telegram/*",
+    bodyLimit({
+      maxSize: 1024 * 1024,
+      onError: (c) => c.json({ error: "payload too large" }, 413),
+    }),
+  );
   app.get("/health", (c) => c.json({ ok: true }));
 
   app.use("/telegram/*", provideDb(getDb));
   app.use("/api/*", provideDb(getDb));
   app.use("/api/auth/*", authOriginGuard(allowedOrigins));
   app.use("/api/*", except(PUBLIC_API_PATHS, requireAuth(getVerify, opts.refresh, allowedOrigins)));
-  app.use("/api/*", except(PUBLIC_API_PATHS, resolveUser));
+  // Runs on every /api path, including the public ones, so `c.var.userId` is always a number
+  // or null and never undefined. See resolveUser.
+  app.use("/api/*", resolveUser);
 
   app.route("/api/auth", authRoute);
   app.route("/api/profile", profileRoute);
