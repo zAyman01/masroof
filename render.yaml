@@ -62,9 +62,9 @@ services:
         value: "0"
       # The API origin the browser calls. It is inlined into the bundle at build time.
       - key: NEXT_PUBLIC_API_URL
-        value: https://masroof-api.onrender.com
+        value: https://api.masroof-ai.com
       - key: NEXT_PUBLIC_APP_URL
-        value: https://masroof-web.onrender.com
+        value: https://masroof-ai.com
     # A static export drops the headers next.config.ts used to set, so they live here.
     headers:
       # A static export drops the headers next.config.ts used to set, so they live here.
