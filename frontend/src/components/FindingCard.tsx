@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { BellOffIcon, CheckIcon, ShieldCheckIcon, ShieldIcon, ThumbsDownIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +13,8 @@ import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import type { Dict, DictKey, Lang } from "@/lib/i18n";
 import { fill, type AcceptSpec } from "@/lib/insights";
 import { cn } from "@/lib/utils";
+import { useAppDispatch } from "@/store";
+import { apiSlice, useFindingActionMutation } from "@/store/api";
 
 /** Everything the card shows, prepared on the server. */
 export type FindingView = {
@@ -42,10 +43,11 @@ const DONE: Record<Action, DictKey> = {
 /**
  * One ranked insight with its evidence, monthly impact and confidence, and the four actions.
  * Accept opens a small dialog to confirm the target (and its amount, when the target has one).
- * Every action goes through POST /api/findings, then the page re-renders from the server.
+ * Every action goes through POST /api/findings, then the page re-renders from the cache.
  */
 export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lang }) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const ids = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inFlight = useRef(false);
@@ -54,6 +56,7 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
   const [amountError, setAmountError] = useState(false);
   /** A failed accept, shown inside the open dialog (a toast would sit behind the modal). */
   const [acceptError, setAcceptError] = useState(false);
+  const [findingAction] = useFindingActionMutation();
 
   function openAccept() {
     setAmount(f.accept.suggested ? piastersToEgpText(f.accept.suggested) : "");
@@ -76,25 +79,23 @@ export function FindingCard({ f, t, lang }: { f: FindingView; t: Dict; lang: Lan
     setBusy(true);
     if (action === "accept") setAcceptError(false);
     try {
-      const res = await apiFetch("/api/findings", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ key: f.key, action, target }),
-      });
-      if (res.status === 409) {
+      // The mutation invalidates the Insights and Dashboard tags, so the card's finding leaves the
+      // list. A router.refresh() would not: in a static export it re-reads a build-time payload
+      // that holds no user data.
+      await findingAction({ key: f.key, action, target }).unwrap();
+      dialogRef.current?.close();
+      toast.success(t[DONE[action]]);
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status === 409) {
         router.push("/setup");
         return;
       }
-      if (res.status === 404) {
+      if (status === 404) {
         // Already acted on elsewhere: just show the current state.
-        router.refresh();
+        dispatch(apiSlice.util.invalidateTags(["Insights", "Dashboard"]));
         return;
       }
-      if (!res.ok) throw new Error(String(res.status));
-      dialogRef.current?.close();
-      toast.success(t[DONE[action]]);
-      router.refresh();
-    } catch {
       if (action === "accept") setAcceptError(true);
       else toast.error(t.actFailed);
     } finally {

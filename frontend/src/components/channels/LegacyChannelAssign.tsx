@@ -1,13 +1,12 @@
 "use client";
 
 import { useId, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { ChannelOverview, ChannelOverviewRow } from "@/lib/channels";
-import { apiFetch } from "@/lib/api";
 import { formatMoney } from "@masroof/domain/money";
 import { shortDate, type Dict, type Lang } from "@/lib/i18n";
+import { apiErrorMessage, useAssignEntryChannelMutation } from "@/store/api";
 
 /**
  * Legacy records in this cycle that predate channels. Assigning one replays its Pay Cycle, so an
@@ -24,12 +23,12 @@ export function LegacyChannelAssign({
   channels: ChannelOverviewRow[];
   records: ChannelOverview["unassignedRecords"];
 }) {
-  const router = useRouter();
   const ids = useId();
   const active = channels.filter((channel) => !channel.archived);
   const [sourceId, setSourceId] = useState(String(active[0]?.channelId ?? ""));
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [assignEntryChannel] = useAssignEntryChannelMutation();
 
   if (records.length === 0 || active.length === 0) return null;
 
@@ -38,19 +37,12 @@ export function LegacyChannelAssign({
     setBusyId(id);
     setError(null);
     try {
-      const result = await apiFetch(`/api/entries/${id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ spendingChannelId: Number(sourceId) }),
-      });
-      if (!result.ok) {
-        const payload = (await result.json().catch(() => null)) as { error?: string } | null;
-        setError(payload?.error || t.saveFailed);
-        return;
-      }
-      router.refresh();
-    } catch {
-      setError(t.saveFailed);
+      // The mutation invalidates the Ledger and Channels tags, so the record leaves the unassigned
+      // list. A router.refresh() would not: in a static export it re-reads a build-time payload
+      // that holds no user data.
+      await assignEntryChannel({ id, spendingChannelId: Number(sourceId) }).unwrap();
+    } catch (e) {
+      setError(apiErrorMessage(e, t.saveFailed));
     } finally {
       setBusyId(null);
     }

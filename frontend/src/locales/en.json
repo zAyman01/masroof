@@ -233,6 +233,8 @@
   "noSpending": "No spending in this cycle yet.",
   "ledger": "Ledger",
   "ledgerEmpty": "No entries yet. Start from the Add page.",
+  "ledgerLoadMore": "Load older records",
+  "ledgerLoading": "Loading…",
   "tagFixed": "Fixed",
   "tagVariable": "Variable",
   "tagIncome": "Income",

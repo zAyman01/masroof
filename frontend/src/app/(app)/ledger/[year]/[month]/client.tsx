@@ -5,12 +5,12 @@ import { LedgerBreadcrumb, LedgerHeader, LedgerSummaryStrip } from "@/components
 import { LedgerView } from "@/components/LedgerView";
 import { localDigits } from "@/lib/i18n";
 import { fill } from "@/lib/insights";
-import { monthName, parseMonthParam, parseYearParam, summarizeRows } from "@/lib/ledger-groups";
+import { monthName, parseMonthParam, parseYearParam } from "@/lib/ledger-groups";
 import { staticLedgerMonthParams } from "@/lib/ledger-static-params";
 import { todayCairo } from "@/lib/today";
 import { useDict, useLang } from "@/lib/use-dict";
 import { useRequireProfile } from "@/lib/use-profile";
-import { useLedgerQuery } from "@/store/api";
+import { useLedgerInfiniteQuery, useLedgerSummaryQuery } from "@/store/api";
 
 export function LedgerMonthClient() {
   const params = useParams<{ year: string; month: string }>();
@@ -19,18 +19,23 @@ export function LedgerMonthClient() {
   const profile = useRequireProfile();
   const year = parseYearParam(params.year);
   const month = parseMonthParam(params.month);
-  const { data } = useLedgerQuery(
-    { today: todayCairo(), year: year ?? undefined, month: month ?? undefined },
+  const window = { today: todayCairo(), year: year ?? undefined, month: month ?? undefined };
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useLedgerInfiniteQuery(window, {
+    skip: !profile || !year || !month,
+  });
+  // The totals cover the whole month, not the page on screen, so they come from the server.
+  const { data: totals } = useLedgerSummaryQuery(
+    { year: year ?? undefined, month: month ?? undefined },
     { skip: !profile || !year || !month },
   );
 
   if (!profile || !year || !month) return null;
 
-  const rows = data?.rows ?? [];
+  const rows = data?.pages.flatMap((page) => page.rows) ?? [];
   const yearLabel = localDigits(year, lang);
   const monthLabel = monthName(year, month, lang);
   const fullTitle = `${monthLabel} ${yearLabel}`;
-  const summary = summarizeRows(rows);
+  const summary = totals ?? { count: 0, spent: 0, income: 0, net: 0 };
 
   return (
     <div className="space-y-6">
@@ -62,6 +67,8 @@ export function LedgerMonthClient() {
         showFilters
         total
         userId={profile.id}
+        onLoadMore={hasNextPage ? () => void fetchNextPage() : undefined}
+        loadingMore={isFetchingNextPage}
       />
     </div>
   );

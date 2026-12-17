@@ -8,6 +8,7 @@ import { logger } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
 import { CONFIG } from "@masroof/domain/config";
 import { getDb as defaultGetDb, type Db } from "./db/client";
+import { sweepExpired } from "./db/sweep";
 import { provideDb, requireAuth, resolveUser, type AppEnv, type RefreshSession } from "./auth/middleware";
 import { originsFromEnv } from "./auth/origins";
 import { supabaseVerifier, type VerifyToken } from "./auth/verify";
@@ -90,6 +91,12 @@ export function createApp(opts: AppOptions = {}) {
     await next();
   });
   app.use("/api/*", compress());
+  // Housekeeping runs from the request path: there is no scheduler on this hosting tier, and the
+  // append-only tables would otherwise grow forever. It runs after the response is sent.
+  app.use("/api/*", async (c, next) => {
+    await next();
+    void sweepExpired(c.var.db).catch(() => undefined);
+  });
   app.use(
     "/api/*",
     cors({

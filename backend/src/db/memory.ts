@@ -10,6 +10,7 @@ import type {
   FixedItemInput,
   Goal,
   GoalInput,
+  LedgerTotals,
   NewEvidence,
   NewTarget,
   NewTxn,
@@ -25,6 +26,8 @@ import type {
   RecentTxnRow,
   TableName,
   Target,
+  TxnCursor,
+  TxnPage,
   TxnPatch,
   UpdateUser,
   User,
@@ -211,6 +214,79 @@ export class MemoryDb implements Db {
           source: t.source,
         };
       });
+  }
+
+  async listTxnsPage(
+    userId: number,
+    from: string,
+    to: string,
+    page: { limit: number; cursor?: TxnCursor | null },
+  ): Promise<TxnPage> {
+    const cursor = page.cursor ?? null;
+    const all = this.data.transactions
+      .filter((t) => t.userId === userId && t.deletedAt === null && t.date >= from && t.date <= to)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+    const after = cursor
+      ? all.filter((t) => t.date < cursor.date || (t.date === cursor.date && t.id < cursor.id))
+      : all;
+    const visible = after.slice(0, page.limit);
+    const last = visible[visible.length - 1];
+    return {
+      rows: visible.map((t) => this.toTxn(t)),
+      nextCursor: after.length > page.limit && last ? { date: last.date, id: last.id } : null,
+    };
+  }
+
+  async ledgerTotals(userId: number, from: string, to: string): Promise<LedgerTotals> {
+    const years = new Map<string, { count: number; spent: number; income: number }>();
+    const months = new Map<string, { count: number; spent: number; income: number }>();
+    for (const t of this.data.transactions) {
+      if (t.userId !== userId || t.deletedAt !== null) continue;
+      if (t.date < from || t.date > to) continue;
+      const year = t.date.slice(0, 4);
+      const month = t.date.slice(5, 7);
+      const yearEntry = years.get(year) ?? { count: 0, spent: 0, income: 0 };
+      const monthEntry = months.get(month) ?? { count: 0, spent: 0, income: 0 };
+      for (const entry of [yearEntry, monthEntry]) {
+        entry.count += 1;
+        if (t.type === "income") entry.income += t.amount;
+        else entry.spent += t.amount;
+      }
+      years.set(year, yearEntry);
+      months.set(month, monthEntry);
+    }
+    const yearList = [...years.entries()]
+      .map(([year, v]) => ({ year, ...v }))
+      .sort((a, b) => b.year.localeCompare(a.year));
+    const monthList = [...months.entries()]
+      .map(([month, v]) => ({ month, ...v }))
+      .sort((a, b) => b.month.localeCompare(a.month));
+    const count = yearList.reduce((total, y) => total + y.count, 0);
+    const spent = yearList.reduce((total, y) => total + y.spent, 0);
+    const income = yearList.reduce((total, y) => total + y.income, 0);
+    return { count, spent, income, net: income - spent, years: yearList, months: monthList };
+  }
+
+  async getTxn(userId: number, id: number): Promise<Txn | null> {
+    const row = this.data.transactions.find((t) => t.userId === userId && t.id === id && t.deletedAt === null);
+    return row ? this.toTxn(row) : null;
+  }
+
+  private toTxn(t: TxnRow): Txn {
+    const cat = this.data.categories.find((c) => c.id === t.categoryId)!;
+    return {
+      id: t.id,
+      date: t.date,
+      amount: t.amount,
+      type: t.type,
+      categoryId: t.categoryId,
+      spendingChannelId: t.spendingChannelId ?? null,
+      merchantNorm: t.merchantNorm,
+      note: t.note,
+      nature: (t.natureOverride ?? cat.nature) as Nature,
+      essential: cat.essential,
+      source: t.source,
+    };
   }
 
   async listRecentTxns(userId: number, sinceMs: number): Promise<RecentTxnRow[]> {
@@ -535,6 +611,30 @@ export class MemoryDb implements Db {
     return this.data.transactionEvidence
       .filter((e) => e.userId === userId)
       .reduce((total, e) => total + e.sizeBytes, 0);
+  }
+
+  async deleteExpiredCounters(beforeSec: number): Promise<number> {
+    const before = this.data.usageCounters.length;
+    this.data.usageCounters = this.data.usageCounters.filter((c) => c.expiresAt >= beforeSec);
+    return before - this.data.usageCounters.length;
+  }
+
+  // The pending drafts and the Telegram tables live behind the TelegramStore seam in the memory
+  // database, so there is nothing for the sweep to remove here.
+  async deleteExpiredPendingDrafts(): Promise<number> {
+    return 0;
+  }
+
+  async deleteExpiredTelegramLinkTokens(): Promise<number> {
+    return 0;
+  }
+
+  async deleteOldTelegramMediaGroups(): Promise<number> {
+    return 0;
+  }
+
+  async deleteOldTelegramUpdates(): Promise<number> {
+    return 0;
   }
 
   async attachEvidence(userId: number, txnIds: number[], evidenceIds: number[]): Promise<void> {

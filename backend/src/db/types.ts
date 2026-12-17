@@ -172,8 +172,7 @@ export type TableName =
   | "findingFeedback";
 
 /** A receipt photo attached to a transaction, or a pending upload before Confirm. */
-export type Evidence = {
-  id: number;
+export type Evidence = {  id: number;
   userId: number;
   /** Null until the photo is attached to a saved transaction. */
   transactionId: number | null;
@@ -184,6 +183,27 @@ export type Evidence = {
 };
 
 export type NewEvidence = { storagePath: string; mimeType: string; sizeBytes: number };
+
+/**
+ * A position in the ledger, used to resume a page.
+ *
+ * The date and the id are both needed: a record can be back-dated, so the id alone does not
+ * order the ledger.
+ */
+export type TxnCursor = { date: string; id: number };
+
+/** One page of ledger rows, newest first, with the cursor that resumes after the last row. */
+export type TxnPage = { rows: Txn[]; nextCursor: TxnCursor | null };
+
+/** Totals for a period, and the same totals per calendar year and per calendar month. */
+export type LedgerTotals = {
+  count: number;
+  spent: number;
+  income: number;
+  net: number;
+  years: Array<{ year: string; count: number; spent: number; income: number }>;
+  months: Array<{ month: string; count: number; spent: number; income: number }>;
+};
 
 /**
  * Storage seam used by every repository function. The memory implementation powers the
@@ -212,6 +232,17 @@ export interface Db {
   /** True when this user already saved this batch (a replayed Confirm). */
   batchExists(userId: number, batchId: string): Promise<boolean>;
   listTxns(userId: number, from: string, to: string): Promise<Txn[]>;
+  /** One page of the ledger, newest first, resuming after `cursor` when one is given. */
+  listTxnsPage(
+    userId: number,
+    from: string,
+    to: string,
+    page: { limit: number; cursor?: TxnCursor | null },
+  ): Promise<TxnPage>;
+  /** Totals over a window of the ledger, and the same totals per calendar year and month. */
+  ledgerTotals(userId: number, from: string, to: string): Promise<LedgerTotals>;
+  /** One record by id, scoped to the user. */
+  getTxn(userId: number, id: number): Promise<Txn | null>;
   listRecentTxns(userId: number, sinceMs: number): Promise<RecentTxnRow[]>;
   insertTxns(userId: number, batchId: string, rows: NewTxn[]): Promise<number[]>;
   updateTxn(userId: number, id: number, patch: TxnPatch): Promise<boolean>;
@@ -268,6 +299,13 @@ export interface Db {
 
   /** Atomically increments a window counter and returns the new count. */
   bumpCounter(key: string, expiresAt: number): Promise<number>;
+
+  /** Housekeeping: removes rows older than the cutoff. Each returns how many it removed. */
+  deleteExpiredCounters(beforeSec: number): Promise<number>;
+  deleteExpiredPendingDrafts(beforeSec: number): Promise<number>;
+  deleteExpiredTelegramLinkTokens(beforeSec: number): Promise<number>;
+  deleteOldTelegramMediaGroups(beforeSec: number): Promise<number>;
+  deleteOldTelegramUpdates(beforeSec: number): Promise<number>;
 
   listFixedItems(userId: number): Promise<FixedItem[]>;
   upsertFixedItem(userId: number, item: FixedItemInput): Promise<number>;

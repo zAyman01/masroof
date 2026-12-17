@@ -233,6 +233,8 @@
   "noSpending": "لسه مفيش مصاريف في الدورة دي.",
   "ledger": "السجل",
   "ledgerEmpty": "مفيش بنود لسه. ابدأ من صفحة الإضافة.",
+  "ledgerLoadMore": "عرض السجلات الأقدم",
+  "ledgerLoading": "جاري التحميل…",
   "tagFixed": "ثابت",
   "tagVariable": "متغير",
   "tagIncome": "دخل",

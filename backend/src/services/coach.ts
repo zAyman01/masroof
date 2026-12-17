@@ -104,9 +104,21 @@ function progressFor(s: LedgerSnapshot, t: Target): TargetProgress | null {
   return null;
 }
 
-async function compute(db: Db, userId: number, today: string): Promise<{ payload: CoachPayload; snapshot: LedgerSnapshot }> {
+/**
+ * Builds the Pattern Coach payload.
+ *
+ * `existing` reuses a snapshot that was already built. The actions a user can take on a finding
+ * change the finding states, the feedback or the targets, never the transactions, so the
+ * expensive half of the work - reading the ledger - does not have to happen twice.
+ */
+async function compute(
+  db: Db,
+  userId: number,
+  today: string,
+  existing?: LedgerSnapshot,
+): Promise<{ payload: CoachPayload; snapshot: LedgerSnapshot }> {
   const [snapshot, findingStates, feedback, rawTargets] = await Promise.all([
-    buildSnapshot(db, userId, today),
+    existing ? Promise.resolve(existing) : buildSnapshot(db, userId, today),
     getFindingStates(db, userId),
     getFeedback(db, userId),
     listTargets(db, userId),
@@ -189,5 +201,5 @@ export async function applyFindingAction(db: Db, userId: number, today: string, 
       break;
     }
   }
-  return getFindings(db, userId, today);
+  return (await compute(db, userId, today, snapshot)).payload;
 }

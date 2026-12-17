@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getCategories, SEED_CATEGORIES } from "../db/categories";
 import type { Db } from "../db/client";
-import { getUser, listFixedItems, listGoals, listMerchantMemoryKeys, listRecentTxns, listTargets, listTxns, type TargetKind } from "../db/repo";
+import { getTxn, getUser, listFixedItems, listGoals, listMerchantMemoryKeys, listRecentTxns, listTargets, listTxns, type TargetKind } from "../db/repo";
 import { CONFIG } from "@masroof/domain/config";
 import { MAX_EVIDENCE } from "@masroof/domain/finding";
 import { affordCheck, goalPlan, safeToSpend } from "@masroof/domain/formulas";
@@ -995,7 +995,8 @@ const proposeEntryUndoTool = defineTool({
   },
   async run(ctx, { entryId }) {
     const locale = ctx.locale ?? "ar";
-    const match = (await listTxns(ctx.db, ctx.userId, "0000-01-01", "9999-12-31")).find((t) => t.id === entryId);
+    // One row by id, not the user's whole history read into memory.
+    const match = await getTxn(ctx.db, ctx.userId, entryId);
     if (!match) return { error: "Entry not found.", evidenceIds: [] };
     const cat = (await getCategories(ctx.db)).find((c) => c.id === match.categoryId);
     ctx.onAction?.({
@@ -1057,7 +1058,8 @@ const proposeEntryEditTool = defineTool({
   },
   async run(ctx, args) {
     const locale = ctx.locale ?? "ar";
-    const match = (await listTxns(ctx.db, ctx.userId, "0000-01-01", "9999-12-31")).find((t) => t.id === args.entryId);
+    // One row by id, not the user's whole history read into memory.
+    const match = await getTxn(ctx.db, ctx.userId, args.entryId);
     if (!match) return { error: "Entry not found. Call search_records first.", evidenceIds: [] };
     if (args.date !== undefined && (!isRealDate(args.date) || args.date > ctx.today)) {
       return { error: "Date must be a real YYYY-MM-DD calendar date on or before today.", evidenceIds: [] };

@@ -3,24 +3,29 @@
 import { LedgerHeader, LedgerPeriods, LedgerSummaryStrip } from "@/components/LedgerPeriods";
 import { LedgerView } from "@/components/LedgerView";
 import { localDigits } from "@/lib/i18n";
-import { groupByYear, summarizeRows } from "@/lib/ledger-groups";
 import { todayCairo } from "@/lib/today";
 import { useDict, useLang } from "@/lib/use-dict";
 import { useRequireProfile } from "@/lib/use-profile";
-import { useLedgerQuery } from "@/store/api";
+import { useLedgerInfiniteQuery, useLedgerSummaryQuery } from "@/store/api";
 
 export default function LedgerPage() {
   const profile = useRequireProfile();
   const lang = useLang();
   const t = useDict();
-  const { data } = useLedgerQuery({ today: todayCairo() }, { skip: !profile });
-  const rows = data?.rows ?? [];
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useLedgerInfiniteQuery(
+    { today: todayCairo() },
+    { skip: !profile },
+  );
+  // The totals and the year list cover the whole history, not the page on screen, so they come
+  // from the server.
+  const { data: totals } = useLedgerSummaryQuery({}, { skip: !profile });
+  const rows = data?.pages.flatMap((page) => page.rows) ?? [];
   if (!profile) return null;
-  const summary = summarizeRows(rows);
-  const years = groupByYear(rows).map((y) => ({
-    key: y.key,
-    label: localDigits(y.key, lang),
-    href: `/ledger/${y.key}`,
+  const summary = totals ?? { count: 0, spent: 0, income: 0, net: 0 };
+  const years = (totals?.years ?? []).map((y) => ({
+    key: y.year,
+    label: localDigits(y.year, lang),
+    href: `/ledger/${y.year}`,
     count: y.count,
     spent: y.spent,
     income: y.income,
@@ -57,6 +62,8 @@ export default function LedgerPage() {
             lang={lang}
           />
         }
+        onLoadMore={hasNextPage ? () => void fetchNextPage() : undefined}
+        loadingMore={isFetchingNextPage}
       />
     </div>
   );

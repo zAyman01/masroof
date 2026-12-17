@@ -1,24 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { ChannelOverview } from "@/lib/channels";
-import { apiFetch } from "@/lib/api";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import { formatMoney } from "@masroof/domain/money";
 import { type Dict, type Lang } from "@/lib/i18n";
 import type { IncomeSplitDestination, IncomeSplitMode } from "@/components/IncomeSplitEditor";
+import { apiErrorMessage, useDeleteRecurringSplitMutation, useUpsertRecurringSplitMutation } from "@/store/api";
 
 /**
  * The same Income Split rule /setup saved, edited from /channels. The source is the Income Receiving
  * Channel; saving re-derives the current cycle's allocation and rejects a split that would overdraw it.
  */
 export function IncomeSplitPanel({ t, lang, overview }: { t: Dict; lang: Lang; overview: ChannelOverview }) {
-  const router = useRouter();
   const sourceId = overview.incomeReceivingChannelId;
   const active = overview.channels.filter((channel) => !channel.archived && channel.channelId !== sourceId);
   const saved = overview.incomeSplit;
@@ -34,8 +32,12 @@ export function IncomeSplitPanel({ t, lang, overview }: { t: Dict; lang: Lang; o
   );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [upsertRecurringSplit] = useUpsertRecurringSplitMutation();
+  const [deleteRecurringSplit] = useDeleteRecurringSplitMutation();
 
   if (sourceId === null) return null;
+  // The rule belongs to the source channel, so the writes carry its id.
+  const sourceChannelId = sourceId;
 
   function updateDestination(key: string, value: string) {
     setDestinations((rows) => {
@@ -78,18 +80,12 @@ export function IncomeSplitPanel({ t, lang, overview }: { t: Dict; lang: Lang; o
     setBusy(true);
     setError(null);
     try {
-      const result = await apiFetch("/api/recurring-channel-splits", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sourceChannelId: sourceId, mode, destinations: built }),
-      });
-      if (!result.ok) {
-        setError(await responseError(result, t.saveFailed));
-        return;
-      }
-      router.refresh();
-    } catch {
-      setError(t.saveFailed);
+      // The mutation invalidates the Splits, Channels and Dashboard tags, so the rule and the
+      // channel balances refresh. A router.refresh() would not: in a static export it re-reads a
+      // build-time payload that holds no user data.
+      await upsertRecurringSplit({ sourceChannelId, mode, destinations: built }).unwrap();
+    } catch (e) {
+      setError(apiErrorMessage(e, t.saveFailed));
     } finally {
       setBusy(false);
     }
@@ -99,15 +95,15 @@ export function IncomeSplitPanel({ t, lang, overview }: { t: Dict; lang: Lang; o
     setBusy(true);
     setError(null);
     try {
-      const result = await apiFetch(`/api/recurring-channel-splits/${sourceId}`, { method: "DELETE" });
-      if (!result.ok && result.status !== 404) {
-        setError(await responseError(result, t.saveFailed));
-        return;
-      }
+      await deleteRecurringSplit(sourceChannelId).unwrap();
       setDestinations([]);
-      router.refresh();
-    } catch {
-      setError(t.saveFailed);
+    } catch (e) {
+      // A split that is already gone is the state the user asked for.
+      if ((e as { status?: number }).status === 404) {
+        setDestinations([]);
+      } else {
+        setError(apiErrorMessage(e, t.saveFailed));
+      }
     } finally {
       setBusy(false);
     }
@@ -175,9 +171,4 @@ export function IncomeSplitPanel({ t, lang, overview }: { t: Dict; lang: Lang; o
       )}
     </details>
   );
-}
-
-async function responseError(result: Response, fallback: string): Promise<string> {
-  const payload = (await result.json().catch(() => null)) as { error?: string } | null;
-  return payload?.error || fallback;
 }

@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { apiFetch } from "@/lib/api";
-import { useRouter } from "next/navigation";
 import { Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmCard } from "@/components/ConfirmCard";
@@ -14,6 +12,7 @@ import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { type Draft, type EntrySource } from "@/lib/drafts";
 import { fill } from "@/lib/insights";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
+import { useUndoBatchMutation } from "@/store/api";
 
 /**
  * One-tap confirm inside the thread, drawn as a torn receipt. The ConfirmCard is the only write
@@ -52,7 +51,6 @@ export function SaveCard({
   onSaved?: (ids: number[]) => void;
   onUndone?: (ids: number[]) => void;
 }) {
-  const router = useRouter();
   const [state, setState] = useState<SaveCardState>(() =>
     initialUndone ? "undone" : initialSavedIds?.length ? "saved" : "open",
   );
@@ -60,6 +58,7 @@ export function SaveCard({
   const [saved, setSaved] = useState<number[]>(() => initialSavedIds ?? []);
   const undoing = useRef(false);
   const confirmRef = useRef<(() => void) | null>(null);
+  const [undoBatch] = useUndoBatchMutation();
 
   useEffect(() => {
     if (state === "open") registerConfirm?.(() => confirmRef.current?.());
@@ -78,15 +77,12 @@ export function SaveCard({
     undoing.current = true;
     setState((s) => nextSaveState(s, "undo"));
     try {
-      const result = await apiFetch("/api/entries/undo-batch", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ids: saved }),
-      });
-      if (!result.ok) throw new Error("delete");
+      // The mutation invalidates the Ledger tag, so the undone rows leave the list. A
+      // router.refresh() would not: in a static export it re-reads a build-time payload that
+      // holds no user data.
+      await undoBatch({ ids: saved }).unwrap();
       setState((s) => nextSaveState(s, "undoOk"));
       onUndoneExternal?.(saved);
-      router.refresh();
     } catch {
       toast.error(t.deleteFailed);
       undoing.current = false;

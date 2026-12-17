@@ -43,24 +43,3 @@ if(stash.toString()==="")return;
 sessionStorage.setItem(${JSON.stringify(AUTH_LINK_STORAGE_KEY)},stash.toString());
 history.replaceState(null,"","/auth/confirm");
 }catch(e){}})();`;
-
-/** The stashed parameters, or an empty map when there are none. */
-export function readStashedAuthLinkParams(): URLSearchParams {
-  if (typeof window === "undefined") return new URLSearchParams();
-  try {
-    const raw = window.sessionStorage.getItem(AUTH_LINK_STORAGE_KEY);
-    return raw ? new URLSearchParams(raw) : new URLSearchParams();
-  } catch {
-    return new URLSearchParams();
-  }
-}
-
-/** Removes the stash once the page has taken the parameters from it. */
-export function clearStashedAuthLinkParams(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.removeItem(AUTH_LINK_STORAGE_KEY);
-  } catch {
-    // Nothing to clean up.
-  }
-}

@@ -1,15 +1,14 @@
 "use client";
 
 import { useId, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { ChannelOverviewRow } from "@/lib/channels";
-import { apiFetch } from "@/lib/api";
 import { egpTextToPiasters } from "@/lib/drafts";
 import type { Dict } from "@/lib/i18n";
+import { apiErrorMessage, useCreateChannelTransferMutation } from "@/store/api";
 
 /** Manual Channel Transfer: a real move of money between two channels in this Pay Cycle. */
 export function ChannelTransferForm({
@@ -23,7 +22,6 @@ export function ChannelTransferForm({
   today: string;
   defaultFromId: number | null;
 }) {
-  const router = useRouter();
   const ids = useId();
   const active = channels.filter((channel) => !channel.archived);
   const [fromChannelId, setFromChannelId] = useState(String(defaultFromId ?? active[0]?.channelId ?? ""));
@@ -34,6 +32,7 @@ export function ChannelTransferForm({
   const [batchId, setBatchId] = useState(() => crypto.randomUUID());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [createChannelTransfer] = useCreateChannelTransferMutation();
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -45,29 +44,22 @@ export function ChannelTransferForm({
     setBusy(true);
     setError(null);
     try {
-      const result = await apiFetch("/api/channel-transfers", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          date,
-          amount: piasters,
-          fromChannelId: Number(fromChannelId),
-          toChannelId: Number(toChannelId),
-          note: note.trim(),
-          batchId,
-        }),
-      });
-      if (!result.ok) {
-        const payload = (await result.json().catch(() => null)) as { error?: string } | null;
-        setError(payload?.error || t.saveFailed);
-        return;
-      }
+      // The mutation invalidates the Channels, Dashboard and Ledger tags, so the balances refresh.
+      // A router.refresh() would not: in a static export it re-reads a build-time payload that
+      // holds no user data.
+      await createChannelTransfer({
+        date,
+        amount: piasters,
+        fromChannelId: Number(fromChannelId),
+        toChannelId: Number(toChannelId),
+        note: note.trim(),
+        batchId,
+      }).unwrap();
       setAmount("");
       setNote("");
       setBatchId(crypto.randomUUID());
-      router.refresh();
-    } catch {
-      setError(t.saveFailed);
+    } catch (e) {
+      setError(apiErrorMessage(e, t.saveFailed));
     } finally {
       setBusy(false);
     }

@@ -116,8 +116,10 @@ describe("two-user isolation", () => {
     const target = aTxnIds[0];
     expect((await send("DELETE", `/api/entries/${target}`, undefined)).status).toBe(404);
     expect((await send("PATCH", `/api/entries/${target}`, { restore: true })).status).toBe(404);
-    const { rows } = await get(`/api/ledger?today=${TODAY}`, "a");
-    expect(rows.map((r: { id: number }) => r.id)).toContain(target);
+    // The row survives. The ledger is served a page at a time, so the assertion is against the
+    // database: the page the API returns may not reach this row.
+    const surviving = (await listTxns(db, aId, ...ALL)).map((t) => t.id);
+    expect(surviving).toContain(target);
   });
 
   it("GET /api/settings returns B's profile and fixed items only", async () => {

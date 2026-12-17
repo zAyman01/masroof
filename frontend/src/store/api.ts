@@ -28,6 +28,14 @@ export function apiRetryAfter(error: unknown): number | undefined {
   return typeof retry === "number" ? retry : undefined;
 }
 
+/** The message an API error carries, or a fallback. */
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  const body = (error as { data?: { error?: string; reason?: string } })?.data;
+  if (typeof body?.error === "string" && body.error) return body.error;
+  if (typeof body?.reason === "string" && body.reason) return body.reason;
+  return fallback;
+}
+
 export type ProfileDto = {
   id: number;
   name: string;
@@ -42,6 +50,20 @@ export type SettingsDto = {
   salary: number;
   payDay: number;
   fixedItems: Array<{ name: string; categoryKey: string; expected: number }>;
+};
+
+/**
+ * The body of a settings save.
+ *
+ * The read shape carries money in piasters; the write shape carries it as the EGP text the user
+ * typed, so the two are separate types rather than one with a cast.
+ */
+export type SaveSettingsBody = {
+  name: string;
+  language: "ar" | "en";
+  salary: string | number;
+  payDay: number;
+  fixedItems: Array<{ name: string; categoryKey: string; expected: string | number }>;
 };
 
 export type ChannelSetupDto = {
@@ -81,6 +103,22 @@ export type TelegramStatusDto = {
   linked: boolean;
   linkedAt: string | null;
 };
+
+/** One page of ledger rows, with the cursor that resumes after the last row. */
+export type LedgerPageDto = { rows: LedgerRow[]; nextCursor: string | null };
+
+/** Totals for a ledger window, and the same totals per calendar year and month. */
+export type LedgerTotalsDto = {
+  count: number;
+  spent: number;
+  income: number;
+  net: number;
+  years: Array<{ year: string; count: number; spent: number; income: number }>;
+  months: Array<{ month: string; count: number; spent: number; income: number }>;
+};
+
+/** The window a ledger request covers. */
+export type LedgerWindow = { today: string; year?: string; month?: string };
 
 type ChannelRow = { channelId: number; kindName: string; incomeReceived: number; transfersIn: number; transfersOut: number; expenses: number; remaining: number };
 type UnassignedRow = { income: number; expenses: number; remaining: number };
@@ -139,8 +177,28 @@ export const apiSlice = createApi({
       query: ({ today }) => ({ url: "insights", params: { today } }),
       providesTags: ["Insights"],
     }),
-    ledger: builder.query<{ rows: LedgerRow[] }, { today: string; year?: string; month?: string }>({
-      query: ({ today, year, month }) => ({ url: "ledger", params: { today, year, month } }),
+    ledger: builder.infiniteQuery<LedgerPageDto, LedgerWindow, string | undefined>({
+      // The ledger is served a page at a time: the newest rows first, and a cursor that resumes
+      // after the last row of the page.
+      infiniteQueryOptions: {
+        initialPageParam: undefined,
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      },
+      query({ queryArg, pageParam }) {
+        return {
+          url: "ledger",
+          params: {
+            today: queryArg.today,
+            year: queryArg.year,
+            month: queryArg.month,
+            cursor: pageParam,
+          },
+        };
+      },
+      providesTags: ["Ledger"],
+    }),
+    ledgerSummary: builder.query<LedgerTotalsDto, { year?: string; month?: string }>({
+      query: ({ year, month }) => ({ url: "ledger/summary", params: { year, month } }),
       providesTags: ["Ledger"],
     }),
     goals: builder.query<{ goals: GoalView[] }, { today: string }>({
@@ -155,8 +213,8 @@ export const apiSlice = createApi({
       query: ({ date }) => ({ url: "spending-channels/cycle", params: { date } }),
       providesTags: ["Channels"],
     }),
-    spendingChannels: builder.query<ChannelSetupDto, void>({
-      query: () => "spending-channels",
+    spendingChannels: builder.query<ChannelSetupDto, { includeArchived?: boolean } | void>({
+      query: (arg) => ({ url: "spending-channels", params: arg?.includeArchived ? { includeArchived: "true" } : {} }),
       providesTags: ["Channels"],
     }),
     recurringSplits: builder.query<RecurringSplitDto, void>({
@@ -201,15 +259,15 @@ export const apiSlice = createApi({
 
     // ---- writes ------------------------------------------------------------
     updateProfileLanguage: builder.mutation<unknown, { language: "ar" | "en" }>({
-      query: (body) => ({ url: "profile", method: "PATCH", body }),
+      query: (body) => ({ url: "settings/language", method: "PATCH", body }),
       invalidatesTags: ["Profile", "Settings"],
     }),
-    saveSettings: builder.mutation<unknown, Omit<SettingsDto, "fixedItems"> & { fixedItems: Array<{ name: string; categoryKey: string; expected: string }> }>({
+    saveSettings: builder.mutation<unknown, SaveSettingsBody>({
       query: (body) => ({ url: "settings", method: "POST", body }),
       invalidatesTags: ["Settings", "Profile", "Dashboard", "Ledger", "Goals"],
     }),
     createSpendingChannels: builder.mutation<unknown, { kindNames: string[]; incomeReceivingChannelKindName: string; incomeSplit?: unknown }>({
-      query: (body) => ({ url: "spending-channels", method: "POST", body }),
+      query: (body) => ({ url: "spending-channels/setup", method: "POST", body }),
       invalidatesTags: ["Channels", "Splits", "Dashboard"],
     }),
     upsertRecurringSplit: builder.mutation<unknown, RecurringSplitDto["recurringChannelSplits"][number]>({
@@ -220,7 +278,7 @@ export const apiSlice = createApi({
       query: (sourceId) => ({ url: `recurring-channel-splits/${sourceId}`, method: "DELETE" }),
       invalidatesTags: ["Splits", "Channels", "Dashboard"],
     }),
-    createGoal: builder.mutation<unknown, { name: string; target: string; saved: string; deadline?: string | null; monthlyContribution: string; savingsChannelId?: number }>({
+    createGoal: builder.mutation<unknown, { name: string; target: string | number; saved: string | number; deadline?: string | null; monthlyContribution: string | number; savingsChannelId?: number }>({
       query: (body) => ({ url: "goals", method: "POST", body }),
       invalidatesTags: ["Goals", "Dashboard", "Channels"],
     }),
@@ -232,7 +290,7 @@ export const apiSlice = createApi({
       query: (body) => ({ url: "channel-transfers", method: "POST", body }),
       invalidatesTags: ["Channels", "Dashboard", "Ledger"],
     }),
-    assignEntryChannel: builder.mutation<unknown, { id: number; spendingChannelId: number }>({
+    assignEntryChannel: builder.mutation<unknown, { id: number; spendingChannelId: number | null }>({
       query: ({ id, ...body }) => ({ url: `entries/${id}`, method: "PATCH", body }),
       invalidatesTags: ["Ledger", "Channels"],
     }),
@@ -244,7 +302,7 @@ export const apiSlice = createApi({
       query: ({ id }) => ({ url: `entries/${id}`, method: "DELETE" }),
       invalidatesTags: ["Ledger", "Dashboard"],
     }),
-    createEntries: builder.mutation<unknown, unknown>({
+    createEntries: builder.mutation<{ ids: number[] }, unknown>({
       query: (body) => ({ url: "entries", method: "POST", body }),
       invalidatesTags: ["Ledger", "Dashboard", "Channels"],
     }),
@@ -273,7 +331,8 @@ export const {
   useSettingsQuery,
   useDashboardQuery,
   useInsightsQuery,
-  useLedgerQuery,
+  useLedgerInfiniteQuery,
+  useLedgerSummaryQuery,
   useGoalsQuery,
   useChannelOverviewQuery,
   useChannelCycleQuery,

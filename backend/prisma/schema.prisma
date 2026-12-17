@@ -276,6 +276,8 @@ model Transaction {
 
   @@unique([userId, batchId, batchIndex], name: "transactions_batch_uq")
   @@index([userId, date], name: "transactions_user_date_idx")
+  @@index([userId, createdAt], name: "transactions_user_created_at_idx")
+  @@index([userId, date, deletedAt], name: "transactions_user_date_deleted_idx")
   @@index([spendingChannelId], name: "transactions_spending_channel_idx")
   @@map("transactions")
 }

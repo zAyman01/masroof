@@ -5,12 +5,12 @@ import { LedgerBreadcrumb, LedgerHeader, LedgerPeriods, LedgerSummaryStrip } fro
 import { LedgerView } from "@/components/LedgerView";
 import { localDigits } from "@/lib/i18n";
 import { fill } from "@/lib/insights";
-import { groupByMonth, monthName, parseYearParam, summarizeRows } from "@/lib/ledger-groups";
+import { monthName, parseYearParam } from "@/lib/ledger-groups";
 import { staticLedgerYearParams } from "@/lib/ledger-static-params";
 import { todayCairo } from "@/lib/today";
 import { useDict, useLang } from "@/lib/use-dict";
 import { useRequireProfile } from "@/lib/use-profile";
-import { useLedgerQuery } from "@/store/api";
+import { useLedgerInfiniteQuery, useLedgerSummaryQuery } from "@/store/api";
 
 export function LedgerYearClient() {
   const params = useParams<{ year: string }>();
@@ -18,17 +18,23 @@ export function LedgerYearClient() {
   const lang = useLang();
   const profile = useRequireProfile();
   const year = parseYearParam(params.year);
-  const { data } = useLedgerQuery({ today: todayCairo(), year: year ?? undefined }, { skip: !profile || !year });
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useLedgerInfiniteQuery(
+    { today: todayCairo(), year: year ?? undefined },
+    { skip: !profile || !year },
+  );
+  // The totals and the month list cover the whole year, not the page on screen, so they come
+  // from the server.
+  const { data: totals } = useLedgerSummaryQuery({ year: year ?? undefined }, { skip: !profile || !year });
 
   if (!profile || !year) return null;
 
-  const rows = data?.rows ?? [];
+  const rows = data?.pages.flatMap((page) => page.rows) ?? [];
   const yearLabel = localDigits(year, lang);
-  const summary = summarizeRows(rows);
-  const months = groupByMonth(rows).map((m) => ({
-    key: m.key,
-    label: monthName(year, m.key, lang),
-    href: `/ledger/${year}/${m.key}`,
+  const summary = totals ?? { count: 0, spent: 0, income: 0, net: 0 };
+  const months = (totals?.months ?? []).map((m) => ({
+    key: m.month,
+    label: monthName(year, m.month, lang),
+    href: `/ledger/${year}/${m.month}`,
     count: m.count,
     spent: m.spent,
     income: m.income,
@@ -71,6 +77,8 @@ export function LedgerYearClient() {
             lang={lang}
           />
         }
+        onLoadMore={hasNextPage ? () => void fetchNextPage() : undefined}
+        loadingMore={isFetchingNextPage}
       />
     </div>
   );

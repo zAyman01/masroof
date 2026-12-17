@@ -1,15 +1,14 @@
 "use client";
 
 import { useId, useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiFetch } from "@/lib/api";
 import { egpTextToPiasters } from "@/lib/drafts";
 import { formatMoney } from "@masroof/domain/money";
 import type { Dict, Lang } from "@/lib/i18n";
+import { apiErrorMessage, useContributeGoalMutation } from "@/store/api";
 
 /**
  * One explicit Contribute action: claims money already sitting in the goal's Savings channel and
@@ -34,11 +33,11 @@ export function ContributeForm({
   archived: boolean;
   unattributed: number;
 }) {
-  const router = useRouter();
   const ids = useId();
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [contributeGoal] = useContributeGoalMutation();
 
   if (remaining <= 0) return null;
 
@@ -56,24 +55,16 @@ export function ContributeForm({
     setBusy(true);
     setError(null);
     try {
-      const result = await apiFetch(`/api/goals/${goalId}/contribute`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ amount: piasters }),
-      });
-      if (!result.ok) {
-        const payload = (await result.json().catch(() => null)) as { error?: string } | null;
-        setError(payload?.error || t.saveFailed);
-        return;
-      }
-      const payload = (await result.json()) as { claimed: number; transferred: number };
+      // The mutation invalidates the Goals, Dashboard, Channels and Ledger tags, so the goal and
+      // the channel balances refresh. A router.refresh() would not: in a static export it
+      // re-reads a build-time payload that holds no user data.
+      const payload = await contributeGoal({ id: goalId, amount: piasters }).unwrap();
       toast.success(`${t.goalContributed} · ${goalName}`, {
         description: `${t.claimed} ${formatMoney(payload.claimed, lang)} · ${t.transferOffshoot} ${formatMoney(payload.transferred, lang)}`,
       });
       setAmount("");
-      router.refresh();
-    } catch {
-      setError(t.saveFailed);
+    } catch (e) {
+      setError(apiErrorMessage(e, t.saveFailed));
     } finally {
       setBusy(false);
     }
