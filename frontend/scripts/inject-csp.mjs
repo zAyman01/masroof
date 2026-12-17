@@ -109,7 +109,9 @@ function policyFor(hashes) {
   ];
   // Only meaningful when the API is reached over TLS; it would break a local http:// preview.
   if (API_ORIGIN.startsWith("https://")) directives.push("upgrade-insecure-requests");
-  return directives.join("; ");
+  // The trailing semicolon matters: the policy is terminated, so the last directive is never
+  // read as part of the one before it.
+  return `${directives.join("; ")};`;
 }
 
 function metaTagFor(policy) {

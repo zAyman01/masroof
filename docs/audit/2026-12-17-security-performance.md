@@ -301,6 +301,15 @@ reason: they read everything, every time.
 - The tokens a turn costs are counted, so the monthly ceilings are real numbers rather than a
   guess.
 
+Measured with Lighthouse against the built export: **performance 0.97**, **accessibility 1.00**,
+and best practices 0.78, which is the local test server rather than the product - it is not
+serving over TLS and is not compressing, and the deployed site does both.
+
+One thing the audit flagged and then verified: the export writes `login.html` and
+`ledger/2026/01.html`, while the app links to `/login` and `/ledger/2026/01`. If the host did not
+resolve those, every deep link would have been a dead end. Checked against the live site, and
+`/`, `/login`, `/login/`, `/dashboard` and `/ledger/2026/01` all answer `200`.
+
 ## Accepted risks
 
 | Risk | Why it is accepted | The control that covers it |
@@ -343,5 +352,3 @@ Everything else in this report ships with the code. These need an account:
    stays useful.
 4. **Buy the domain** and point both services at it, so "one registrable domain" is true by
    design rather than by accident.
-5. **Add a `Secure` cookie for the frontend** once the domain is in place. The API already sends
-   it.
