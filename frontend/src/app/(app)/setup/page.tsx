@@ -1,6 +1,7 @@
 "use client";
 
 import { ConnectTelegram } from "@/components/ConnectTelegram";
+import { ChangePasswordForm } from "@/components/auth/ChangePasswordForm";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SetupForm, type SetupInitial } from "@/components/SetupForm";
 import type { SetupIncomeSplit } from "@/components/SetupForm";
@@ -76,6 +77,7 @@ export default function SetupPage() {
       {profile && <InstallPrompt t={t} />}
       {profile && <ConnectTelegram lang={lang} />}
       <SetupForm t={t} lang={lang} initial={initial} fixedCategories={fixedCategories} />
+      {profile && <ChangePasswordForm t={t} />}
     </div>
   );
 }

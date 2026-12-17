@@ -41,7 +41,7 @@ export function ForgotPasswordForm({
     setBusy(true);
     setError(undefined);
     try {
-      await requestRecovery({ email: trimmed }).unwrap();
+      await requestRecovery({ email: trimmed, lang }).unwrap();
     } catch (e) {
       setBusy(false);
       const reason = apiFailureReason(e);
@@ -62,7 +62,7 @@ export function ForgotPasswordForm({
     setBusy(true);
     setError(undefined);
     try {
-      await requestRecovery({ email: sentEmail }).unwrap();
+      await requestRecovery({ email: sentEmail, lang }).unwrap();
     } catch (e) {
       setBusy(false);
       const reason = apiFailureReason(e);

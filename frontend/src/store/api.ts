@@ -240,13 +240,16 @@ export const apiSlice = createApi({
     signIn: builder.mutation<AuthOk | AuthFailure, { email: string; password: string }>({
       query: (body) => ({ url: "auth/signin", method: "POST", body }),
     }),
-    signUp: builder.mutation<AuthOk | AuthFailure, { email: string; password: string; confirmPassword: string; next?: string }>({
+    signUp: builder.mutation<
+      AuthOk | AuthFailure,
+      { email: string; password: string; confirmPassword: string; next?: string; lang?: "ar" | "en" }
+    >({
       query: (body) => ({ url: "auth/signup", method: "POST", body }),
     }),
-    resendConfirmation: builder.mutation<AuthOk | AuthFailure, { email: string; next?: string }>({
+    resendConfirmation: builder.mutation<AuthOk | AuthFailure, { email: string; next?: string; lang?: "ar" | "en" }>({
       query: (body) => ({ url: "auth/resend", method: "POST", body }),
     }),
-    requestRecovery: builder.mutation<AuthOk | AuthFailure, { email: string }>({
+    requestRecovery: builder.mutation<AuthOk | AuthFailure, { email: string; lang?: "ar" | "en" }>({
       query: (body) => ({ url: "auth/recovery", method: "POST", body }),
     }),
     confirmLink: builder.mutation<
@@ -257,6 +260,12 @@ export const apiSlice = createApi({
     }),
     completeReset: builder.mutation<AuthOk | AuthFailure, { password: string; confirmPassword: string }>({
       query: (body) => ({ url: "auth/reset", method: "POST", body }),
+    }),
+    changePassword: builder.mutation<
+      AuthOk | AuthFailure,
+      { currentPassword: string; password: string; confirmPassword: string }
+    >({
+      query: (body) => ({ url: "auth/password", method: "POST", body }),
     }),
     signOut: builder.mutation<{ ok: boolean }, void>({
       query: () => ({ url: "auth/signout", method: "POST" }),
@@ -352,6 +361,7 @@ export const {
   useRequestRecoveryMutation,
   useConfirmLinkMutation,
   useCompleteResetMutation,
+  useChangePasswordMutation,
   useSignOutMutation,
   useUpdateProfileLanguageMutation,
   useSaveSettingsMutation,

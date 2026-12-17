@@ -9,10 +9,11 @@ import { useCooldown } from "@/components/auth/use-cooldown";
 import { FieldError } from "@/components/FieldError";
 import { useReduced } from "@/components/motion/MotionRoot";
 import { NotebookLoader } from "@/components/NotebookLoader";
+import { PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, passwordStrength } from "@masroof/domain/password-strength";
+import { PasswordStrengthMeter } from "@/components/auth/PasswordStrengthMeter";
 import { apiFailureReason, apiRetryAfter, useResendConfirmationMutation, useSignUpMutation } from "@/store/api";
 import type { Dict, Lang } from "@/lib/i18n";
 import { localDigits } from "@/lib/i18n";
-import { validateNewPassword } from "@/lib/password";
 import { safeNext } from "@/lib/safe-next";
 
 /**
@@ -41,10 +42,18 @@ export function SignupForm({
   const [signUp] = useSignUpMutation();
   const [resendConfirmation] = useResendConfirmationMutation();
 
-  function mapPasswordError(reason: "password_too_short" | "password_too_long" | "password_mismatch" | "weak_password"): string {
+  function mapPasswordError(
+    reason:
+      | "password_too_short"
+      | "password_too_long"
+      | "password_mismatch"
+      | "weak_password"
+      | "password_breached",
+  ): string {
     if (reason === "password_too_short") return t.passwordTooShort;
     if (reason === "password_too_long") return t.passwordTooLong;
     if (reason === "password_mismatch") return t.passwordMismatch;
+    if (reason === "password_breached") return t.passwordBreached;
     return t.passwordWeak;
   }
 
@@ -53,14 +62,16 @@ export function SignupForm({
     const trimmed = email.trim();
     if (!trimmed) return setError(t.loginInvalidEmail);
 
-    const pwCheck = validateNewPassword(password, confirmPassword);
-    if (pwCheck !== "ok") return setError(mapPasswordError(pwCheck));
+    if (password.length < PASSWORD_MIN_CHARS) return setError(t.passwordTooShort);
+    if (password.length > PASSWORD_MAX_CHARS) return setError(t.passwordTooLong);
+    if (password !== confirmPassword) return setError(t.passwordMismatch);
+    if (passwordStrength(password).level === "weak") return setError(t.passwordWeak);
 
     setBusy(true);
     setError(undefined);
 
     try {
-      const res = await signUp({ email: trimmed, password, confirmPassword, next }).unwrap();
+      const res = await signUp({ email: trimmed, password, confirmPassword, next, lang }).unwrap();
       if (res.ok && res.confirmed) {
         const target = next ? safeNext(next) : "/setup";
         window.location.assign(target);
@@ -89,7 +100,7 @@ export function SignupForm({
     setError(undefined);
     setResendNotice(undefined);
     try {
-      await resendConfirmation({ email: submittedEmail, next }).unwrap();
+      await resendConfirmation({ email: submittedEmail, next, lang }).unwrap();
     } catch (e) {
       setResending(false);
       const reason = apiFailureReason(e);
@@ -212,6 +223,7 @@ export function SignupForm({
             <p id={`${ids}-pw-hint`} className="text-xs text-ink-2">
               {t.passwordHint}
             </p>
+            <PasswordStrengthMeter password={password} t={t} />
           </div>
 
           <div className="grid gap-2">

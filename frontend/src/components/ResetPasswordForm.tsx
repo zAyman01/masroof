@@ -8,9 +8,10 @@ import { PasswordInput } from "@/components/auth/PasswordInput";
 import { FieldError } from "@/components/FieldError";
 import { useReduced } from "@/components/motion/MotionRoot";
 import { NotebookLoader } from "@/components/NotebookLoader";
+import { PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, passwordStrength } from "@masroof/domain/password-strength";
+import { PasswordStrengthMeter } from "@/components/auth/PasswordStrengthMeter";
 import { apiFailureReason, useCompleteResetMutation, useSignOutMutation } from "@/store/api";
 import type { Dict, Lang } from "@/lib/i18n";
-import { validateNewPassword } from "@/lib/password";
 
 /**
  * Sets a new password during an isolated recovery session.
@@ -26,18 +27,29 @@ export function ResetPasswordForm({ t, lang }: { t: Dict; lang: Lang }) {
   const [completeReset] = useCompleteResetMutation();
   const [signOut] = useSignOutMutation();
 
-  function mapPasswordError(reason: "password_too_short" | "password_too_long" | "password_mismatch" | "same_password" | "weak_password"): string {
+  function mapPasswordError(
+    reason:
+      | "password_too_short"
+      | "password_too_long"
+      | "password_mismatch"
+      | "same_password"
+      | "weak_password"
+      | "password_breached",
+  ): string {
     if (reason === "password_too_short") return t.passwordTooShort;
     if (reason === "password_too_long") return t.passwordTooLong;
     if (reason === "password_mismatch") return t.passwordMismatch;
     if (reason === "same_password") return t.passwordSameAsOld;
+    if (reason === "password_breached") return t.passwordBreached;
     return t.passwordWeak;
   }
 
   async function submit() {
     if (busy) return;
-    const pwCheck = validateNewPassword(password, confirmPassword);
-    if (pwCheck !== "ok") return setError(mapPasswordError(pwCheck));
+    if (password.length < PASSWORD_MIN_CHARS) return setError(t.passwordTooShort);
+    if (password.length > PASSWORD_MAX_CHARS) return setError(t.passwordTooLong);
+    if (password !== confirmPassword) return setError(t.passwordMismatch);
+    if (passwordStrength(password).level === "weak") return setError(t.passwordWeak);
 
     setBusy(true);
     setError(undefined);
@@ -110,6 +122,7 @@ export function ResetPasswordForm({ t, lang }: { t: Dict; lang: Lang }) {
             <p id={`${ids}-pw-hint`} className="text-xs text-ink-2">
               {t.passwordHint}
             </p>
+            <PasswordStrengthMeter password={password} t={t} />
           </div>
 
           <div className="grid gap-2">
