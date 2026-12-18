@@ -128,18 +128,28 @@ describe("safeToSpend", () => {
       fixedItems: [{ categoryId: RENT, expected: 100_000 }],
     });
     const r = safeToSpend(s);
-    expect(r.fixed).toBe(90_000 + 100_000); // shopping fixed actual 90k; rent max(100k expected, 0)
-    expect(r.variable).toBe(40_000 + 10_000);
+    expect(r.fixed).toBe(90_000 + 100_000); // shopping fixed actual 90k; rent max(100k expected, 40k paid)
+    expect(r.variable).toBe(10_000); // the rent payment sits inside its reserve
   });
 
-  it("fixed item pointing at a variable category is ignored (no double counting)", () => {
+  it("a fixed item in a variable category reserves, and its payment is not counted twice", () => {
     const s = snap({
       current: [txn(GROC, 300_000, "2026-11-05")],
       fixedItems: [{ categoryId: GROC, expected: 500_000 }],
     });
     const r = safeToSpend(s);
-    expect(r.fixed).toBe(0);
-    expect(r.variable).toBe(300_000);
+    expect(r.fixed).toBe(500_000); // the reserve wins over the 300k paid
+    expect(r.variable).toBe(0); // 300k is inside the reserve
+  });
+
+  it("a fixed item in a variable category tracks payments above the reserve", () => {
+    const s = snap({
+      current: [txn(GROC, 700_000, "2026-11-05")],
+      fixedItems: [{ categoryId: GROC, expected: 500_000 }],
+    });
+    const r = safeToSpend(s);
+    expect(r.fixed).toBe(700_000);
+    expect(r.variable).toBe(0);
   });
 
   it("overspent", () => {

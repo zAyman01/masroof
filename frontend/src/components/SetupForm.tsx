@@ -4,25 +4,26 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
+import { CategoryPicker } from "@/components/CategoryPicker";
 import { FieldError } from "@/components/FieldError";
 import { IncomeSplitEditor, type IncomeSplitDestination, type IncomeSplitMode } from "@/components/IncomeSplitEditor";
+import { NumInput } from "@/components/NumInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { catName, type CategoryOption } from "@/lib/category-options";
+import { activeCategories, type CategoryOption } from "@/lib/category-options";
+import { channelKindName } from "@/lib/channel-kind";
 import { egpTextToPiasters } from "@/lib/drafts";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
+import { applyLang, writeLangCookie } from "@/lib/lang-client";
 import { foldText, normalizeDigits } from "@masroof/domain/text";
+import { useAppDispatch, setLang } from "@/store";
 import { useCreateSpendingChannelsMutation, useSaveSettingsMutation, useUpdateProfileLanguageMutation } from "@/store/api";
 
 const CHANNEL_KIND_PRESETS = ["Payroll card", "Cash", "Spending", "Savings"] as const;
 /** Every user has a source: the card/cash their salary lands on. New setups start here. */
 const DEFAULT_SOURCE_KIND = "Payroll card";
-
-function setLangCookie(l: Lang) {
-  document.cookie = `masroof-lang=${l}; path=/; max-age=31536000; samesite=lax`;
-}
 
 type ItemRow = { rowId: number; name: string; categoryKey: string; expected: string; saved: boolean };
 
@@ -49,20 +50,26 @@ export function SetupForm({
   t,
   lang,
   initial,
-  fixedCategories,
+  categories,
 }: {
   t: Dict;
   lang: Lang;
   initial: SetupInitial | null;
-  fixedCategories: CategoryOption[];
+  categories: CategoryOption[];
 }) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const ids = useId();
-  const firstKey = fixedCategories[0]?.key ?? "rent";
+  const firstKey = activeCategories(categories, "expense")[0]?.key ?? "other";
   const [name, setName] = useState(initial?.name ?? "");
   const [language, setLanguage] = useState<Lang>(initial?.language ?? lang);
   const [salary, setSalary] = useState(initial?.salary ?? "");
   const [payDay, setPayDay] = useState(initial?.payDay ?? "");
+  // Categories typed on this screen before a profile exists: they are created by the first save.
+  const [stagedCategories, setStagedCategories] = useState<
+    { key: string; name: string; kind: "expense" | "income"; nature: "fixed" | "variable" }[]
+  >([]);
+  const nextStagedKey = useRef(0);
   const [channelKinds, setChannelKinds] = useState<string[]>(() => {
     const saved = initial?.spendingChannels?.map((channel) => channel.kindName) ?? [];
     return saved.length > 0 ? saved : [DEFAULT_SOURCE_KIND];
@@ -88,6 +95,24 @@ export function SetupForm({
 
   const update = (rowId: number, patch: Partial<ItemRow>) =>
     setItems((xs) => xs.map((x) => (x.rowId === rowId ? { ...x, ...patch } : x)));
+
+  const stagedOptions: CategoryOption[] = stagedCategories.map((c, i) => ({
+    id: -1 - i,
+    key: c.key,
+    nameAr: c.name,
+    nameEn: c.name,
+    kind: c.kind,
+    nature: c.nature,
+    archived: false,
+    custom: true,
+  }));
+
+  /** Keeps a new category in the form until the first save creates the profile and the row. */
+  function stageCategory(input: { name: string; kind: "expense" | "income"; nature: "fixed" | "variable" }): CategoryOption {
+    const key = `new:${nextStagedKey.current++}`;
+    setStagedCategories((xs) => [...xs, { ...input, key }]);
+    return { id: -1, key, nameAr: input.name, nameEn: input.name, kind: input.kind, nature: input.nature, archived: false, custom: true };
+  }
 
   const incomeSourceOptions = channelKinds.map((kindName) => ({ key: foldText(kindName), kindName }));
   const effectiveIncomeSourceKey =
@@ -135,26 +160,17 @@ export function SetupForm({
     setOtherOpen(false);
   }
 
-  async function onLanguageSelect(l: Lang) {
-    if (busy || l === language) return;
+  function onLanguageSelect(l: Lang) {
+    if (l === language) return;
     setLanguage(l);
     setErrors((e) => ({ ...e, form: undefined }));
-    if (!initial) {
-      setLangCookie(l);
-      router.refresh();
-      return;
-    }
-    setBusy(true);
-    try {
-      // The API's language patch sits under /api/settings, not /api/profile.
-      await updateProfileLanguage({ language: l }).unwrap();
-      setLangCookie(l);
-      window.location.assign("/setup");
-    } catch {
-      setLanguage(lang);
-      setErrors((e) => ({ ...e, form: t.errSaveFailed }));
-      setBusy(false);
-    }
+    // The dictionaries are already in the bundle: switch now, no request, no reload.
+    writeLangCookie(l);
+    dispatch(setLang(l));
+    applyLang(l);
+    // A saved profile also remembers the choice, for emails and other devices. The cookie
+    // already drives this screen, so a failure is not worth blocking the switch.
+    if (initial) void updateProfileLanguage({ language: l }).unwrap().catch(() => undefined);
   }
 
   function validate(): Errors {
@@ -193,20 +209,16 @@ export function SetupForm({
         language,
         salary: salary.replace(/\s+/g, ""),
         payDay: Number(normalizeDigits(payDay.trim())),
+        ...(stagedCategories.length > 0 ? { newCategories: stagedCategories } : {}),
         fixedItems: items
           .filter((i) => i.name.trim())
           .map((i) => ({ name: i.name.trim(), categoryKey: i.categoryKey, expected: i.expected.replace(/\s+/g, "") })),
       }).unwrap();
       const incomeReceivingChannelKindName = kindNameForKey(effectiveIncomeSourceKey) || DEFAULT_SOURCE_KIND;
       await createSpendingChannels({ kindNames: channelKinds, incomeReceivingChannelKindName, incomeSplit }).unwrap();
-      setLangCookie(language);
+      writeLangCookie(language);
       toast.success(t.setupSaved);
       const destination = incomeSplit ? "/channels" : "/dashboard";
-      if (language !== lang) {
-        // Full navigation so <html lang dir>, RootLayout, MotionRoot and AppShell reload in the new language.
-        window.location.assign(destination);
-        return;
-      }
       router.push(destination);
     } catch {
       setErrors({ form: t.errSaveFailed });
@@ -243,13 +255,14 @@ export function SetupForm({
 
         <div className="space-y-2">
           <Label htmlFor={fieldId("salary")}>{t.salary}</Label>
-          <Input
+          <NumInput
             id={fieldId("salary")}
+            lang={lang}
             className="num h-11"
             inputMode="decimal"
             placeholder={t.placeholderSalary}
             value={salary}
-            onChange={(e) => setSalary(e.target.value)}
+            onChange={setSalary}
             aria-invalid={!!errors.salary}
             aria-describedby={errors.salary ? errId("salary") : undefined}
           />
@@ -258,13 +271,14 @@ export function SetupForm({
 
         <div className="space-y-2">
           <Label htmlFor={fieldId("payDay")}>{t.payDay}</Label>
-          <Input
+          <NumInput
             id={fieldId("payDay")}
+            lang={lang}
             className="num h-11"
             inputMode="numeric"
             placeholder={t.placeholderPayDay}
             value={payDay}
-            onChange={(e) => setPayDay(e.target.value)}
+            onChange={setPayDay}
             aria-invalid={!!errors.payDay}
             aria-describedby={`${fieldId("payDay")}-hint${errors.payDay ? ` ${errId("payDay")}` : ""}`}
           />
@@ -317,7 +331,7 @@ export function SetupForm({
                 aria-pressed={selected}
                 onClick={() => toggleChannelKind(kindName)}
               >
-                {kindName}
+                {channelKindName(kindName, lang)}
               </button>
             );
           })}
@@ -378,7 +392,7 @@ export function SetupForm({
                 setIncomeSplitDestinations([]);
               }}
             >
-              {incomeSourceOptions.map((channel) => <option key={channel.key} value={channel.key}>{channel.kindName}</option>)}
+              {incomeSourceOptions.map((channel) => <option key={channel.key} value={channel.key}>{channelKindName(channel.kindName, lang)}</option>)}
             </NativeSelect>
             <p className="text-xs text-ink-2">{t.incomeReceivingChannelHint}</p>
           </div>
@@ -394,6 +408,7 @@ export function SetupForm({
           {incomeSplitEnabled && channelKinds.length >= 2 && (
             <IncomeSplitEditor
               t={t}
+              lang={lang}
               channels={incomeSourceOptions}
               sourceKey={effectiveIncomeSourceKey}
               mode={incomeSplitMode}
@@ -442,28 +457,30 @@ export function SetupForm({
               </div>
               <div className="space-y-2">
                 <Label htmlFor={fieldId(`ic-${item.rowId}`)}>{t.fixedCategory}</Label>
-                <NativeSelect
+                <CategoryPicker
                   id={fieldId(`ic-${item.rowId}`)}
+                  t={t}
+                  lang={lang}
+                  categories={categories}
+                  extraOptions={stagedOptions}
+                  onCreate={initial ? undefined : stageCategory}
                   value={item.categoryKey}
+                  onChange={(key) => update(item.rowId, { categoryKey: key })}
+                  kind="expense"
+                  nature="fixed"
                   disabled={item.saved}
-                  onChange={(e) => update(item.rowId, { categoryKey: e.target.value })}
-                >
-                  {fixedCategories.map((c) => (
-                    <option key={c.key} value={c.key}>
-                      {catName(c, lang)}
-                    </option>
-                  ))}
-                </NativeSelect>
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor={fieldId(`ie-${item.rowId}`)}>{t.fixedExpected}</Label>
-                <Input
+                <NumInput
                   id={fieldId(`ie-${item.rowId}`)}
+                  lang={lang}
                   className="num h-11"
                   inputMode="decimal"
                   placeholder={t.placeholderFixedExpected}
                   value={item.expected}
-                  onChange={(e) => update(item.rowId, { expected: e.target.value })}
+                  onChange={(expected) => update(item.rowId, { expected })}
                 />
               </div>
               <div className="col-span-2 flex justify-end sm:col-span-1">

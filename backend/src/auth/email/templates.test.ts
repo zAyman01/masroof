@@ -31,7 +31,7 @@ describe("buildAuthEmail", () => {
     expect(email.html).toContain("#b0353a");
     expect(email.html).toContain("border-radius:6px");
     expect(email.html).toContain("Alexandria");
-    expect(email.html).toContain("https://masroof-ai.com/brand/mark.svg");
+    expect(email.html).toContain("https://masroof-ai.com/brand/mark-day-160.png");
     // Plain-text alternative carries the link too.
     expect(email.text).toContain(URL);
     expect(email.text).toContain("٢٤ ساعة");
@@ -77,7 +77,7 @@ describe("buildAuthEmail", () => {
       url: URL,
       origin: "javascript:alert(1)",
     });
-    expect(email.html).toContain("https://masroof-ai.com/brand/mark.svg");
+    expect(email.html).toContain("https://masroof-ai.com/brand/mark-day-160.png");
     expect(email.html).not.toContain("javascript:");
   });
 });

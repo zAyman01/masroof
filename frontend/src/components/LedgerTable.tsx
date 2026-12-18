@@ -5,6 +5,7 @@ import { formatMoney } from "@masroof/domain/money";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import { catName } from "@/lib/category-options";
+import { channelKindName } from "@/lib/channel-kind";
 import type { LedgerRow } from "@/lib/dashboard";
 import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";
 import { pageTotal } from "@/lib/ledger-page";
@@ -145,7 +146,7 @@ export const LedgerTable = memo(function LedgerTable({
                         .filter((channel) => !channel.archived || channel.id === r.spendingChannelId)
                         .map((channel) => (
                           <option key={channel.id} value={channel.id}>
-                            {channel.kindName}
+                            {channelKindName(channel.kindName, lang)}
                           </option>
                         ))}
                     </NativeSelect>

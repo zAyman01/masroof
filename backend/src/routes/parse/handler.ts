@@ -4,6 +4,7 @@ import { MissingApiKeyError, type ModelClient } from "@/ai/model";
 import { getGuardModel, getModel } from "@/ai/openrouter-agent";
 import { parseEntries, ParseError } from "@/ai/parser";
 import { listMerchantMemoryKeys, listRecentTxns, getUser } from "@/db/repo";
+import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
 import { clientIp, enforceRateLimit, rateLimitResponse } from "@/rate-limit";
 import { CONFIG } from "@masroof/domain/config";
@@ -138,11 +139,15 @@ export async function handleParse(req: Request, userId: number | null, deps: Par
 
     const client = deps.getClient();
     const nowMs = now.getTime();
+    const categories = await getCategories(db, userId);
     const ctx = {
       today: todayCairo(now),
       memory: await listMerchantMemoryKeys(db, userId),
       recent: await listRecentTxns(db, userId, nowMs - CONFIG.duplicateWindowMin * MINUTE_MS),
       nowMs,
+      customCategories: categories
+        .filter((c) => c.userId !== null && !c.archived)
+        .map((c) => ({ key: c.key, name: c.nameAr, kind: c.kind })),
     };
     const drafts = await parseEntries(text, ctx, client);
     return Response.json({ drafts });

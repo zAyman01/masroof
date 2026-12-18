@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
 import { ChannelTransferRecovery, type ChannelConflict } from "@/components/ChannelTransferRecovery";
+import { CategoryPicker } from "@/components/CategoryPicker";
+import { NumInput } from "@/components/NumInput";
 import { toast } from "sonner";
 import type { Draft } from "@/lib/drafts";
 import { Button } from "@/components/ui/button";
@@ -11,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SpendingChannelPicker, type SpendingChannelOption } from "@/components/SpendingChannelPicker";
-import { catName, type CategoryOption } from "@/lib/category-options";
+import { type CategoryOption } from "@/lib/category-options";
 import {
   buildEntriesPayload,
   egpTextToPiasters,
@@ -179,7 +181,6 @@ export function ConfirmCard({
           const entryFlagged = flags.some((f) => flagField(f) === "entry");
           const amountFlagged = flags.includes("amount_invalid") || (showErrors && !amountOk);
           const dateFlagged = flags.includes("date_out_of_range");
-          const options = categories.filter((c) => c.kind === d.type);
           const fid = (k: string) => `${ids}-${d.draftId}-${k}`;
           const reasonsId = fid("reasons");
           return (
@@ -224,15 +225,16 @@ export function ConfirmCard({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor={fid("amount")}>{t.amount}</Label>
-                  <Input
+                  <NumInput
                     id={fid("amount")}
+                    lang={lang}
                     className={cn("num h-11 text-lg font-semibold", amountFlagged && AMBER)}
                     inputMode="decimal"
                     placeholder={t.placeholderAmount}
                     value={row.amountText}
                     disabled={submitting}
                     aria-invalid={showErrors && !amountOk}
-                    onChange={(e) => patch(d.draftId, {}, e.target.value)}
+                    onChange={(amountText) => patch(d.draftId, {}, amountText)}
                   />
                   {showErrors && !amountOk && (
                     <p role="alert" className="text-xs font-medium text-destructive">
@@ -254,18 +256,17 @@ export function ConfirmCard({
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor={fid("cat")}>{t.category}</Label>
-                  <NativeSelect
+                  <CategoryPicker
                     id={fid("cat")}
+                    t={t}
+                    lang={lang}
+                    categories={categories}
                     value={d.categoryKey}
+                    onChange={(categoryKey) => patch(d.draftId, { categoryKey })}
+                    kind={d.type}
+                    nature="variable"
                     disabled={submitting}
-                    onChange={(e) => patch(d.draftId, { categoryKey: e.target.value })}
-                  >
-                    {options.map((c) => (
-                      <option key={c.key} value={c.key}>
-                        {catName(c, lang)}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                  />
                 </div>
                 {spendingChannels.length > 0 && (
                   <SpendingChannelPicker

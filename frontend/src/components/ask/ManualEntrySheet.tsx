@@ -3,12 +3,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ImagePlusIcon, XIcon } from "lucide-react";
 import { FieldError } from "@/components/FieldError";
+import { CategoryPicker } from "@/components/CategoryPicker";
+import { NumInput } from "@/components/NumInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SpendingChannelPicker, type SpendingChannelOption } from "@/components/SpendingChannelPicker";
-import { catName, type CategoryOption } from "@/lib/category-options";
+import { type CategoryOption } from "@/lib/category-options";
 import { formToDraft, type Draft, type FormFields } from "@/lib/drafts";
 import {
   MAX_RECEIPTS_PER_MESSAGE,
@@ -100,7 +102,6 @@ export function ManualEntrySheet({
     onDraft(draft, receiptIds);
   }
 
-  const options = categories.filter((c) => c.kind === form.type);
   return (
     <dialog
       ref={ref}
@@ -130,15 +131,16 @@ export function ManualEntrySheet({
         >
           <div className="space-y-2 sm:col-span-2">
             <Label htmlFor={`${ids}-amount`}>{t.amount}</Label>
-            <Input
+            <NumInput
               id={`${ids}-amount`}
+              lang={lang}
               className="num h-12 text-lg font-semibold"
               inputMode="decimal"
               placeholder={t.placeholderAmount}
               value={form.amount}
               aria-invalid={!!error}
               aria-describedby={error ? `${ids}-amount-err` : undefined}
-              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              onChange={(amount) => setForm({ ...form, amount })}
             />
             <FieldError id={`${ids}-amount-err`} text={error ?? undefined} />
           </div>
@@ -158,13 +160,16 @@ export function ManualEntrySheet({
           </div>
           <div className="space-y-2">
             <Label htmlFor={`${ids}-cat`}>{t.category}</Label>
-            <NativeSelect id={`${ids}-cat`} value={form.categoryKey} onChange={(e) => setForm({ ...form, categoryKey: e.target.value })}>
-              {options.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {catName(c, lang)}
-                </option>
-              ))}
-            </NativeSelect>
+            <CategoryPicker
+              id={`${ids}-cat`}
+              t={t}
+              lang={lang}
+              categories={categories}
+              value={form.categoryKey}
+              onChange={(categoryKey) => setForm({ ...form, categoryKey })}
+              kind={form.type}
+              nature="variable"
+            />
           </div>
           {spendingChannels.length > 0 && (
             <SpendingChannelPicker

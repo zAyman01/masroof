@@ -591,5 +591,16 @@
   "loginAsideLine2": "مواصلات",
   "loginAsideLine3": "كارت شحن",
   "savedStamp": "اتسجّل",
-  "askPrivacyNote": "المساعد يقرأ سجلّاتك عشان يجاوبك. رسائلك وإجاباته بتتبعت لمزوّد نموذج خارجي، من غير تدريب على بياناتك. صور الفواتير ما تُقراش أبدًا."
+  "askPrivacyNote": "المساعد يقرأ سجلّاتك عشان يجاوبك. رسائلك وإجاباته بتتبعت لمزوّد نموذج خارجي، من غير تدريب على بياناتك. صور الفواتير ما تُقراش أبدًا.",
+  "newCategory": "تصنيف جديد",
+  "categoryNamePlaceholder": "اسم التصنيف",
+  "addCategory": "إضافة التصنيف",
+  "categoryCreateFailed": "ما قدرناش نضيف التصنيف. جرّب تاني.",
+  "manageCategories": "إدارة التصنيفات",
+  "categoryArchive": "أرشفة",
+  "categoryRestore": "استعادة",
+  "categoryArchivedTag": "مؤرشف",
+  "allCategories": "كل التصنيفات",
+  "categoryFilterLabel": "التصنيف",
+  "categorySave": "حفظ"
 }

@@ -67,6 +67,15 @@ function encodeCursor(cursor: TxnCursor): string {
   return `${cursor.date}|${cursor.id}`;
 }
 
+/**
+ * Resolves a `?category=<key>` filter against the profile's categories. Returns undefined when
+ * no filter is asked for, null when the key is unknown (the caller answers 400), or the id.
+ */
+function readCategory(categories: { id: number; key: string }[], raw: string | undefined): number | null | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  return categories.find((c) => c.key === raw)?.id ?? null;
+}
+
 ledgerRoute.get("/", async (c) => {
   const userId = c.var.userId;
   if (userId === null) return c.json({ error: "no profile" }, 409);
@@ -83,10 +92,10 @@ ledgerRoute.get("/", async (c) => {
 
     const limit = parsePageSize(c.req.query("limit"));
     const cursor = parseCursor(c.req.query("cursor"));
-    const [page, categories] = await Promise.all([
-      listTxnsPage(db, userId, parsed.window.from, parsed.window.to, { limit, cursor }),
-      getCategories(db),
-    ]);
+    const categories = await getCategories(db, userId);
+    const categoryId = readCategory(categories, c.req.query("category"));
+    if (categoryId === null) return c.json({ error: "unknown category" }, 400);
+    const page = await listTxnsPage(db, userId, parsed.window.from, parsed.window.to, { limit, cursor, categoryId });
     const catMap = Object.fromEntries(categories.map((cat) => [cat.id, cat]));
     return c.json({
       rows: ledgerRows(page.rows, catMap),
@@ -111,7 +120,10 @@ ledgerRoute.get("/summary", async (c) => {
   try {
     const parsed = readWindow(c.req.query("year"), c.req.query("month"));
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-    return c.json(await ledgerTotals(c.var.db, userId, parsed.window.from, parsed.window.to));
+    const categories = await getCategories(c.var.db, userId);
+    const categoryId = readCategory(categories, c.req.query("category"));
+    if (categoryId === null) return c.json({ error: "unknown category" }, 400);
+    return c.json(await ledgerTotals(c.var.db, userId, parsed.window.from, parsed.window.to, categoryId));
   } catch (e) {
     console.error("ledger summary failed", e instanceof Error ? e.name : typeof e);
     return c.json({ error: "could not load ledger summary" }, 500);

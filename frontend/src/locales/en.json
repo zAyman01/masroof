@@ -591,5 +591,16 @@
   "loginAsideLine2": "Microbus fare",
   "loginAsideLine3": "Phone top-up",
   "savedStamp": "Logged",
-  "askPrivacyNote": "The assistant reads your records to answer you. Your messages and its replies are sent to an external model provider, and your data is not used for training. Receipt photos are never read."
+  "askPrivacyNote": "The assistant reads your records to answer you. Your messages and its replies are sent to an external model provider, and your data is not used for training. Receipt photos are never read.",
+  "newCategory": "New category",
+  "categoryNamePlaceholder": "Category name",
+  "addCategory": "Add category",
+  "categoryCreateFailed": "We couldn't add that category. Try again.",
+  "manageCategories": "Manage categories",
+  "categoryArchive": "Archive",
+  "categoryRestore": "Restore",
+  "categoryArchivedTag": "Archived",
+  "allCategories": "All categories",
+  "categoryFilterLabel": "Category",
+  "categorySave": "Save"
 }

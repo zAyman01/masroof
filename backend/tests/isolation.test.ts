@@ -4,7 +4,7 @@ import type { VerifyToken } from "@/auth/verify";
 import type { AgentModel, ChatContent, ChatPart } from "@/ai/model";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
-import { createUserForAuthAccount, getFindingStates, insertTxns, listTxns, upsertGoal } from "@/db/repo";
+import { createUserForAuthAccount, getFindingStates, getTxn, insertTxns, listTxns, upsertGoal } from "@/db/repo";
 import { generateKarim, loadLedger } from "@/db/seed-data";
 import { handleAgent } from "@/routes/agent/handler";
 import { getFindings } from "@/services/coach";
@@ -125,6 +125,50 @@ describe("two-user isolation", () => {
   it("GET /api/settings returns B's profile and fixed items only", async () => {
     const body = await get("/api/settings");
     expect(body).toMatchObject({ name: "Bilal", salary: 900_000, payDay: 1, fixedItems: [] });
+  });
+
+  it("a custom category is private to its owner", async () => {
+    const created = await send("POST", "/api/categories", { name: "Gym", kind: "expense", nature: "variable" });
+    expect(created.status).toBe(201);
+    const { category } = await created.json();
+
+    const bCats = (await get("/api/categories")).categories;
+    expect(bCats.some((c: { id: number }) => c.id === category.id)).toBe(true);
+    const aCats = (await get("/api/categories", "a")).categories;
+    expect(aCats.some((c: { id: number }) => c.id === category.id)).toBe(false);
+
+    // A cannot rename, re-nature or archive B's category.
+    expect((await send("PATCH", `/api/categories/${category.id}`, { name: "Taken" }, "a")).status).toBe(404);
+    expect((await send("PATCH", `/api/categories/${category.id}`, { archived: true }, "a")).status).toBe(404);
+    // The seeded list is immutable for everyone.
+    const seeded = bCats.find((c: { custom: boolean }) => !c.custom);
+    expect((await send("PATCH", `/api/categories/${seeded.id}`, { name: "Mine now" })).status).toBe(404);
+  });
+
+  it("re-creating the same category name reuses the row, and archive is reversible", async () => {
+    const first = await (await send("POST", "/api/categories", { name: "Courses", kind: "expense" })).json();
+    const second = await (await send("POST", "/api/categories", { name: "  courses ", kind: "expense" })).json();
+    expect(second.category.id).toBe(first.category.id);
+
+    expect((await send("PATCH", `/api/categories/${first.category.id}`, { archived: true })).status).toBe(200);
+    const archived = (await get("/api/categories")).categories.find((c: { id: number }) => c.id === first.category.id);
+    expect(archived.archived).toBe(true);
+    // Typing the same name again restores it instead of making a duplicate.
+    const restored = await (await send("POST", "/api/categories", { name: "Courses", kind: "expense" })).json();
+    expect(restored.category.id).toBe(first.category.id);
+    expect(restored.category.archived).toBe(false);
+  });
+
+  it("changing a category's nature keeps past records' nature", async () => {
+    const { category } = await (await send("POST", "/api/categories", { name: "Padel", kind: "expense", nature: "variable" })).json();
+    const [txnId] = await insertTxns(db, bId, "b-padel", [
+      { date: "2026-11-10", amount: 12_345, type: "expense", categoryId: category.id, merchantNorm: "padel", note: "", source: "form" },
+    ]);
+    expect((await getTxn(db, bId, txnId!))?.nature).toBe("variable");
+
+    expect((await send("PATCH", `/api/categories/${category.id}`, { nature: "fixed" })).status).toBe(200);
+    // The record keeps the nature it was reported with; only new ones use the new one.
+    expect((await getTxn(db, bId, txnId!))?.nature).toBe("variable");
   });
 
   it("agent month_summary for B cites only B's transactions", async () => {

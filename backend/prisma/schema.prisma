@@ -141,6 +141,7 @@ model User {
   conversation    Conversation?
   telegramLinkTokens TelegramLinkToken[]
   pendingDrafts   PendingDraft[]
+  categories      Category[]
 
   @@map("users")
 }
@@ -283,8 +284,13 @@ model ChannelOpeningEntry {
 model Category {
   id             Int              @id @default(autoincrement())
   key            String           @unique
+  /// Null for the seeded system categories; set for a user's own category.
+  userId         Int?             @map("user_id")
+  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
   nameAr         String           @map("name_ar")
   nameEn         String           @map("name_en")
+  /// Hidden from pickers and the assistant, kept for history and filters.
+  archived       Boolean          @default(false)
   kind           CategoryKind
   nature         Nature
   essential      Boolean
@@ -293,6 +299,7 @@ model Category {
   merchantMemory MerchantMemory[]
   targets        Target[]
 
+  @@index([userId], name: "categories_user_idx")
   @@map("categories")
 }
 

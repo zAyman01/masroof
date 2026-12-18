@@ -46,7 +46,6 @@ export { originsFromEnv };
  * signed in; /api/auth/session is not listed, so it stays behind the normal auth chain.
  */
 const PUBLIC_API_PATHS = [
-  "/api/categories",
   "/api/auth/signin",
   "/api/auth/signup",
   "/api/auth/resend",
@@ -56,7 +55,7 @@ const PUBLIC_API_PATHS = [
   "/api/auth/signout",
 ];
 
-/** Builds the Hono app. Public: /health and /api/categories. Every other /api route needs a session. */
+/** Builds the Hono app. Public: /health. Every /api route needs a session. */
 export function createApp(opts: AppOptions = {}) {
   const getDb = opts.getDb ?? (() => defaultGetDb());
   // Created on first authed request, so /health needs no JWT_SECRET at boot and tests can

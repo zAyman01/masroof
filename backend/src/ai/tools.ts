@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getCategories, SEED_CATEGORIES } from "../db/categories";
+import { getCategories } from "../db/categories";
 import type { Db } from "../db/client";
 import { getTxn, getUser, listFixedItems, listGoals, listMerchantMemoryKeys, listRecentTxns, listTargets, listTxns, type TargetKind } from "../db/repo";
 import { CONFIG } from "@masroof/domain/config";
@@ -163,9 +163,6 @@ export const PRIVATE_NOTE = "[private note]";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MINUTE_MS = 60_000;
 const ALL = "all_expenses";
-const CATEGORY_KEYS = SEED_CATEGORIES.map((c) => c.key) as [string, ...string[]];
-const EXPENSE_KEYS = SEED_CATEGORIES.filter((c) => c.kind === "expense").map((c) => c.key) as [string, ...string[]];
-const FIXED_EXPENSE_KEYS = SEED_CATEGORIES.filter((c) => c.kind === "expense" && c.nature === "fixed").map((c) => c.key) as [string, ...string[]];
 const PERIODS = ["current", "last", "last3"] as const;
 type Period = (typeof PERIODS)[number];
 
@@ -231,12 +228,12 @@ function categoryName(c: Category, locale: Locale): string {
 
 type CategoryPick = { key: string; name: string; match: (t: Txn) => boolean };
 
-async function pickCategory(db: Db, key: string, locale: Locale): Promise<CategoryPick> {
+async function pickCategory(db: Db, userId: number, key: string, locale: Locale): Promise<CategoryPick | null> {
   if (key === ALL) {
     return { key, name: locale === "ar" ? "كل المصروفات" : "All expenses", match: (t) => t.type === "expense" };
   }
-  const c = (await getCategories(db)).find((x) => x.key === key);
-  if (!c) throw new Error(`Unknown category: ${key}`);
+  const c = (await getCategories(db, userId)).find((x) => x.key === key);
+  if (!c) return null;
   return { key, name: categoryName(c, locale), match: (t) => t.categoryId === c.id && t.type === c.kind };
 }
 
@@ -302,8 +299,7 @@ function defineTool<S extends z.ZodType>(t: {
 const NO_ARGS = { type: "object", properties: {} };
 const CATEGORY_PARAM = {
   type: "string",
-  enum: [...CATEGORY_KEYS, ALL],
-  description: `Category key, or "${ALL}" for every expense.`,
+  description: `Category key from the user's categories, or "${ALL}" for every expense.`,
 };
 const PERIOD_PARAM = {
   type: "string",
@@ -328,6 +324,7 @@ const parseEntriesTool = defineTool({
     // The model only ever saw the user's words with the identifiers masked. The API needs what
     // the user actually said, so the placeholders go back before the text is parsed.
     const original = ctx.restore ? ctx.restore(text) : text;
+    const categories = await getCategories(ctx.db, ctx.userId);
     const drafts = await parseEntries(
       original,
       {
@@ -335,6 +332,9 @@ const parseEntriesTool = defineTool({
         memory: await listMerchantMemoryKeys(ctx.db, ctx.userId),
         recent: await listRecentTxns(ctx.db, ctx.userId, nowMs - CONFIG.duplicateWindowMin * MINUTE_MS),
         nowMs,
+        customCategories: categories
+          .filter((c) => c.userId !== null && !c.archived)
+          .map((c) => ({ key: c.key, name: c.nameAr, kind: c.kind })),
       },
       ctx.model,
     );
@@ -551,11 +551,12 @@ const monthSummaryTool = defineTool({
 const categoryTotalTool = defineTool({
   name: "category_total",
   description: "Total, count and per-cycle average for one category over a period, with record ids.",
-  schema: z.strictObject({ category: z.enum([...CATEGORY_KEYS, ALL]), period: z.enum(PERIODS) }),
+  schema: z.strictObject({ category: z.string().min(1), period: z.enum(PERIODS) }),
   parameters: { type: "object", properties: { category: CATEGORY_PARAM, period: PERIOD_PARAM }, required: ["category", "period"] },
   async run(ctx, { category, period }) {
     const s = await buildSnapshot(ctx.db, ctx.userId, ctx.today);
-    const pick = await pickCategory(ctx.db, category, ctx.locale ?? "ar");
+    const pick = await pickCategory(ctx.db, ctx.userId, category, ctx.locale ?? "ar");
+    if (!pick) return { error: "Unknown category.", evidenceIds: [] };
     const { ids, ...p } = periodSummary(s, pick, period);
     return { category, name: pick.name, ...p, evidenceIds: evidence(ids) };
   },
@@ -565,7 +566,7 @@ const comparePeriodsTool = defineTool({
   name: "compare_periods",
   description:
     "Compare one category between two periods: a.total, b.total, difference.amount (a minus b), changePct, with record ids. Use a=current, b=last for 'this month vs last month'.",
-  schema: z.strictObject({ category: z.enum([...CATEGORY_KEYS, ALL]), a: z.enum(PERIODS), b: z.enum(PERIODS) }),
+  schema: z.strictObject({ category: z.string().min(1), a: z.enum(PERIODS), b: z.enum(PERIODS) }),
   parameters: {
     type: "object",
     properties: { category: CATEGORY_PARAM, a: PERIOD_PARAM, b: PERIOD_PARAM },
@@ -573,7 +574,8 @@ const comparePeriodsTool = defineTool({
   },
   async run(ctx, { category, a, b }) {
     const s = await buildSnapshot(ctx.db, ctx.userId, ctx.today);
-    const pick = await pickCategory(ctx.db, category, ctx.locale ?? "ar");
+    const pick = await pickCategory(ctx.db, ctx.userId, category, ctx.locale ?? "ar");
+    if (!pick) return { error: "Unknown category.", evidenceIds: [] };
     const { ids: idsA, ...pa } = periodSummary(s, pick, a);
     const { ids: idsB, ...pb } = periodSummary(s, pick, b);
     return {
@@ -595,7 +597,7 @@ const searchRecordsTool = defineTool({
   schema: z.strictObject({
     filters: z
       .strictObject({
-        category: z.enum(CATEGORY_KEYS).optional(),
+        category: z.string().optional(),
         merchant: z.string().trim().min(1).max(MERCHANT_MAX).optional(),
         from: date.optional(),
         to: date.optional(),
@@ -612,7 +614,7 @@ const searchRecordsTool = defineTool({
       filters: {
         type: "object",
         properties: {
-          category: { type: "string", enum: [...CATEGORY_KEYS], description: "Category key." },
+          category: { type: "string", description: "Category key." },
           merchant: { type: "string", description: "Part of the merchant name." },
           from: { type: "string", description: "First date, YYYY-MM-DD." },
           to: { type: "string", description: "Last date, YYYY-MM-DD." },
@@ -630,7 +632,7 @@ const searchRecordsTool = defineTool({
   },
   async run(ctx, { filters: f }) {
     const locale = ctx.locale ?? "ar";
-    const cats = await getCategories(ctx.db);
+    const cats = await getCategories(ctx.db, ctx.userId);
     const byId = new Map(cats.map((c) => [c.id, c]));
     const cat = f.category ? cats.find((c) => c.key === f.category) : undefined;
     const type = f.type ?? cat?.kind ?? "expense";
@@ -716,7 +718,7 @@ const getSettingsOverviewTool = defineTool({
       getUser(ctx.db, ctx.userId),
       listFixedItems(ctx.db, ctx.userId),
       listTargets(ctx.db, ctx.userId),
-      getCategories(ctx.db),
+      getCategories(ctx.db, ctx.userId),
     ]);
     const catById = new Map(cats.map((c) => [c.id, c]));
     return {
@@ -879,7 +881,7 @@ const proposeFixedItemTool = defineTool({
   schema: z.strictObject({
     fixedItemId: z.number().int().positive().optional(),
     name: z.string().trim().min(1).max(60),
-    categoryKey: z.enum(FIXED_EXPENSE_KEYS),
+    categoryKey: z.string().min(1),
     expected: egp,
   }),
   parameters: {
@@ -887,7 +889,7 @@ const proposeFixedItemTool = defineTool({
     properties: {
       fixedItemId: { type: "integer", description: "Optional existing fixed item id from get_settings_overview to edit/rename in place." },
       name: { type: "string", description: "Name of the fixed bill, e.g. Rent or Fiber internet." },
-      categoryKey: { type: "string", enum: [...FIXED_EXPENSE_KEYS], description: "Fixed expense category key." },
+      categoryKey: { type: "string", description: "Expense category key from the user's categories." },
       expected: { type: "number", description: "Expected monthly amount in EGP." },
     },
     required: ["name", "categoryKey", "expected"],
@@ -900,9 +902,9 @@ const proposeFixedItemTool = defineTool({
         return { error: "Could not find the fixed item to update. Call get_settings_overview first.", evidenceIds: [] };
       }
     }
-    const cat = (await getCategories(ctx.db)).find((c) => c.key === args.categoryKey);
-    if (!cat || cat.kind !== "expense" || cat.nature !== "fixed") {
-      return { error: "Unknown fixed expense category.", evidenceIds: [] };
+    const cat = (await getCategories(ctx.db, ctx.userId)).find((c) => c.key === args.categoryKey);
+    if (!cat || cat.kind !== "expense") {
+      return { error: "Unknown expense category.", evidenceIds: [] };
     }
     ctx.onAction?.({
       kind: "upsert_fixed_item",
@@ -929,7 +931,7 @@ const proposeTargetTool = defineTool({
   schema: z
     .strictObject({
       kind: z.enum(["weekly_allowance", "category_cap", "goal_boost", "bill_review"]),
-      categoryKey: z.enum(EXPENSE_KEYS).optional(),
+      categoryKey: z.string().optional(),
       amount: egp.optional(),
     })
     .superRefine((t, c) => {
@@ -944,14 +946,14 @@ const proposeTargetTool = defineTool({
     type: "object",
     properties: {
       kind: { type: "string", enum: ["weekly_allowance", "category_cap", "goal_boost", "bill_review"] },
-      categoryKey: { type: "string", enum: [...EXPENSE_KEYS], description: "Expense category key (required for category_cap)." },
+      categoryKey: { type: "string", description: "Expense category key (required for category_cap)." },
       amount: { type: "number", description: "Limit or boost amount in EGP (required unless kind is bill_review)." },
     },
     required: ["kind"],
   },
   async run(ctx, args) {
     const locale = ctx.locale ?? "ar";
-    const cat = args.categoryKey ? (await getCategories(ctx.db)).find((c) => c.key === args.categoryKey) : undefined;
+    const cat = args.categoryKey ? (await getCategories(ctx.db, ctx.userId)).find((c) => c.key === args.categoryKey) : undefined;
     const targetAmount = args.kind === "bill_review" ? null : (args.amount ?? null);
     ctx.onAction?.({
       kind: "create_target",
@@ -1020,7 +1022,7 @@ const proposeEntryUndoTool = defineTool({
     // One row by id, not the user's whole history read into memory.
     const match = await getTxn(ctx.db, ctx.userId, entryId);
     if (!match) return { error: "Entry not found.", evidenceIds: [] };
-    const cat = (await getCategories(ctx.db)).find((c) => c.id === match.categoryId);
+    const cat = (await getCategories(ctx.db, ctx.userId)).find((c) => c.id === match.categoryId);
     ctx.onAction?.({
       kind: "delete_entry",
       entryId: match.id,
@@ -1050,7 +1052,7 @@ const proposeEntryEditTool = defineTool({
       entryId: z.number().int().positive(),
       amount: egp.optional(),
       type: z.enum(["expense", "income"]).optional(),
-      categoryKey: z.enum(CATEGORY_KEYS).optional(),
+      categoryKey: z.string().optional(),
       date: date.optional(),
       merchantNorm: z.string().trim().max(MERCHANT_MAX).optional(),
       note: z.string().trim().max(NOTE_MAX).optional(),
@@ -1071,7 +1073,7 @@ const proposeEntryEditTool = defineTool({
       entryId: { type: "integer", description: "The transaction id from search_records." },
       amount: { type: "number", description: "New amount in EGP." },
       type: { type: "string", enum: ["expense", "income"], description: "Entry type." },
-      categoryKey: { type: "string", enum: [...CATEGORY_KEYS], description: "Category key matching the entry type." },
+      categoryKey: { type: "string", description: "Category key matching the entry type." },
       date: { type: "string", description: "New date YYYY-MM-DD (not in the future)." },
       merchantNorm: { type: "string", description: "Updated merchant/place text." },
       note: { type: "string", description: "Updated note text." },
@@ -1086,7 +1088,7 @@ const proposeEntryEditTool = defineTool({
     if (args.date !== undefined && (!isRealDate(args.date) || args.date > ctx.today)) {
       return { error: "Date must be a real YYYY-MM-DD calendar date on or before today.", evidenceIds: [] };
     }
-    const cats = await getCategories(ctx.db);
+    const cats = await getCategories(ctx.db, ctx.userId);
     const curCat = cats.find((c) => c.id === match.categoryId);
     const nextType = args.type ?? match.type;
     let nextCat = args.categoryKey !== undefined ? cats.find((c) => c.key === args.categoryKey) : curCat;
@@ -1202,7 +1204,7 @@ const proposeFixedItemDropTool = defineTool({
     if (!existing) {
       return { error: "Could not find the fixed item to drop. Call get_settings_overview first.", evidenceIds: [] };
     }
-    const cat = (await getCategories(ctx.db)).find((c) => c.id === existing.categoryId);
+    const cat = (await getCategories(ctx.db, ctx.userId)).find((c) => c.id === existing.categoryId);
     ctx.onAction?.({
       kind: "delete_fixed_item",
       fixedItemId: existing.id,
@@ -1237,7 +1239,7 @@ const proposeTargetDropTool = defineTool({
     if (!existing) {
       return { error: "Budget target not found. Call get_settings_overview first.", evidenceIds: [] };
     }
-    const cat = existing.categoryId !== null ? (await getCategories(ctx.db)).find((c) => c.id === existing.categoryId) : undefined;
+    const cat = existing.categoryId !== null ? (await getCategories(ctx.db, ctx.userId)).find((c) => c.id === existing.categoryId) : undefined;
     ctx.onAction?.({
       kind: "delete_target",
       targetId: existing.id,
@@ -1264,7 +1266,7 @@ const proposeFindingActionTool = defineTool({
     findingKey: z.string().trim().min(1).max(200),
     decision: z.enum(["apply", "dismiss", "snooze", "not_helpful"]),
     targetKind: z.enum(["weekly_allowance", "category_cap", "goal_boost", "bill_review"]).optional(),
-    categoryKey: z.enum(EXPENSE_KEYS).optional(),
+    categoryKey: z.string().optional(),
     amount: egp.optional(),
   }),
   parameters: {
@@ -1273,7 +1275,7 @@ const proposeFindingActionTool = defineTool({
       findingKey: { type: "string", description: "The finding key from get_findings." },
       decision: { type: "string", enum: ["apply", "dismiss", "snooze", "not_helpful"] },
       targetKind: { type: "string", enum: ["weekly_allowance", "category_cap", "goal_boost", "bill_review"], description: "Target type when decision is 'apply'." },
-      categoryKey: { type: "string", enum: [...EXPENSE_KEYS], description: "Expense category key when targetKind is category_cap." },
+      categoryKey: { type: "string", description: "Expense category key when targetKind is category_cap." },
       amount: { type: "number", description: "Target amount in EGP when decision is 'apply' (not needed for bill_review)." },
     },
     required: ["findingKey", "decision"],
@@ -1305,7 +1307,7 @@ const proposeFindingActionTool = defineTool({
       };
     }
 
-    const cats = await getCategories(ctx.db);
+    const cats = await getCategories(ctx.db, ctx.userId);
     const defaultTargetKind: TargetKind =
       match.card === "review" || match.type === "PriceIncrease" || match.type === "CommitmentRatio"
         ? "bill_review"

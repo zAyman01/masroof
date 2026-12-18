@@ -56,6 +56,10 @@ _Avoid_: Calendar month, billing cycle
 An optional kind of place a **User Profile** receives, holds, transfers, or spends money from, identified by user-chosen kind name; no separate bank, provider, visa, card number, or account name is required.
 _Avoid_: Account, wallet, money source, messaging channel
 
+**Channel Kind Preset**:
+One of the four suggested **Spending Channel** kind names (Payroll card, Cash, Spending, Savings); the interface translates them for display while the stored kind name stays the user's own data.
+_Avoid_: Default account, bank name
+
 **Spending Channel Remaining**:
 The amount recorded for a **Spending Channel** within one **Pay Cycle**, not a verified real-world or carried-over bank balance.
 _Avoid_: Bank balance, credit limit, opening balance
@@ -103,6 +107,14 @@ _Avoid_: Auto-transfer, double deduction
 **Opening Entry**:
 A labelled, non-income/non-expense balance converted into a **Savings Channel** the first time a legacy goal's existing `saved` is claimed after channels ship. Excluded from income, expense, and **Safe-to-Spend** totals.
 _Avoid_: Income, expense, transfer
+
+**Category**:
+A named bucket that gives a record its kind (expense or income) and nature (fixed or variable). Every **User Profile** starts from the seeded list and may add its own **Custom Category**.
+_Avoid_: Tag, label, type
+
+**Custom Category**:
+A **Category** one **User Profile** creates for itself, with a single name used in every language; it can be renamed, re-natured or archived, and no other profile can see or change it.
+_Avoid_: Tag, label, free-text category
 
 **Fixed Commitment**:
 A recurring obligation (such as rent, utilities, or an installment) reserved from **Pay Cycle** income before calculating daily spending room.

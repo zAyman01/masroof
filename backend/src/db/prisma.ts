@@ -11,7 +11,7 @@ import {
   type TxnSource,
   type TxnType,
 } from "../../generated/prisma/client";
-import type { Category, Piasters, Txn } from "@masroof/domain/types";
+import type { Piasters, Txn } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
 import { PrismaTelegramStore } from "../telegram/prisma-store";
 import type { TelegramStore } from "../telegram/store";
@@ -51,6 +51,9 @@ import type {
   UpdateUser,
   TxnPatch,
   User,
+  CategoryPatch,
+  CategoryRow,
+  NewCategory,
 } from "./types";
 
 type Client = PrismaClient | Prisma.TransactionClient;
@@ -136,22 +139,87 @@ export class PrismaDb implements Db {
     });
   }
 
-  async listCategories(): Promise<Category[]> {
-    const rows = await this.client.category.findMany({ orderBy: { id: "asc" } });
+  async listCategories(userId?: number | null): Promise<CategoryRow[]> {
+    const where = userId === null || userId === undefined ? { userId: null } : { OR: [{ userId: null }, { userId }] };
+    const rows = await this.client.category.findMany({ where, orderBy: { id: "asc" } });
     return rows.map((c) => ({
       id: c.id,
       key: c.key,
+      userId: c.userId,
+      archived: c.archived,
       nameAr: c.nameAr,
       nameEn: c.nameEn,
       kind: c.kind,
       nature: c.nature,
       essential: c.essential,
-    })) as Category[];
+    })) as CategoryRow[];
   }
 
   async categoryIdByKey(key: string): Promise<number | null> {
     const row = await this.client.category.findUnique({ where: { key }, select: { id: true } });
     return row?.id ?? null;
+  }
+
+  async getCategory(id: number): Promise<CategoryRow | null> {
+    const c = await this.client.category.findUnique({ where: { id } });
+    if (!c) return null;
+    return {
+      id: c.id,
+      key: c.key,
+      userId: c.userId,
+      archived: c.archived,
+      nameAr: c.nameAr,
+      nameEn: c.nameEn,
+      kind: c.kind,
+      nature: c.nature,
+      essential: c.essential,
+    } as CategoryRow;
+  }
+
+  async createCategory(category: NewCategory): Promise<CategoryRow> {
+    const c = await this.client.category.create({
+      data: {
+        userId: category.userId,
+        key: category.key,
+        nameAr: category.nameAr,
+        nameEn: category.nameEn,
+        kind: category.kind as CategoryKind,
+        nature: category.nature as Nature,
+        essential: false,
+      },
+    });
+    return {
+      id: c.id,
+      key: c.key,
+      userId: c.userId,
+      archived: c.archived,
+      nameAr: c.nameAr,
+      nameEn: c.nameEn,
+      kind: c.kind,
+      nature: c.nature,
+      essential: c.essential,
+    } as CategoryRow;
+  }
+
+  async updateCategory(userId: number, id: number, patch: CategoryPatch): Promise<CategoryRow | null> {
+    const { count } = await this.client.category.updateMany({
+      where: { id, userId },
+      data: {
+        ...(patch.nameAr !== undefined ? { nameAr: patch.nameAr } : {}),
+        ...(patch.nameEn !== undefined ? { nameEn: patch.nameEn } : {}),
+        ...(patch.nature !== undefined ? { nature: patch.nature as Nature } : {}),
+        ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
+      },
+    });
+    return count === 0 ? null : this.getCategory(id);
+  }
+
+  async pinCategoryNature(userId: number, categoryId: number, nature: Nature): Promise<number> {
+    const { count } = await this.client.transaction.updateMany({
+      where: { userId, categoryId, natureOverride: null },
+      data: { natureOverride: nature },
+    });
+    return count;
   }
 
   async createUser(u: NewUser): Promise<number> {
@@ -273,7 +341,7 @@ export class PrismaDb implements Db {
     userId: number,
     from: string,
     to: string,
-    page: { limit: number; cursor?: TxnCursor | null },
+    page: { limit: number; cursor?: TxnCursor | null; categoryId?: number },
   ): Promise<TxnPage> {
     const cursor = page.cursor ?? null;
     const rows = await this.client.transaction.findMany({
@@ -281,6 +349,7 @@ export class PrismaDb implements Db {
         userId,
         deletedAt: null,
         date: { gte: from, lte: to },
+        ...(page.categoryId !== undefined ? { categoryId: page.categoryId } : {}),
         ...(cursor
           ? { OR: [{ date: { lt: cursor.date } }, { date: cursor.date, id: { lt: cursor.id } }] }
           : {}),
@@ -299,7 +368,8 @@ export class PrismaDb implements Db {
   }
 
   /** Totals over a window of the ledger, computed in the database rather than in JavaScript. */
-  async ledgerTotals(userId: number, from: string, to: string): Promise<LedgerTotals> {
+  async ledgerTotals(userId: number, from: string, to: string, categoryId?: number): Promise<LedgerTotals> {
+    const categoryFilter = categoryId !== undefined ? Prisma.sql`AND "category_id" = ${categoryId}` : Prisma.empty;
     const rows = await this.client.$queryRaw<
       Array<{ year: string; month: string; count: number; spent: string; income: string }>
     >`
@@ -314,6 +384,7 @@ export class PrismaDb implements Db {
         AND "deleted_at" IS NULL
         AND "date" >= ${from}
         AND "date" <= ${to}
+        ${categoryFilter}
       GROUP BY 1, 2
       ORDER BY 1 DESC, 2 DESC
     `;

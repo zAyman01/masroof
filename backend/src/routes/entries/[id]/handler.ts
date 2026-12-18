@@ -149,7 +149,7 @@ type ApplyEntryEditRequest = { tx: Db; userId: number; id: number; existing: Exi
 
 async function applyEntryEdit(request: ApplyEntryEditRequest): Promise<void> {
   const { tx, userId, id, existing, edit } = request;
-  const categories = await getCategories(tx);
+  const categories = await getCategories(tx, userId);
   const nextType = edit.type ?? existing.type;
   let nextCategoryId = existing.categoryId;
 

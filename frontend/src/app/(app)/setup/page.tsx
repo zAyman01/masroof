@@ -1,6 +1,7 @@
 "use client";
 
 import { ConnectTelegram } from "@/components/ConnectTelegram";
+import { CategoryManager } from "@/components/CategoryManager";
 import { ChangePasswordForm } from "@/components/auth/ChangePasswordForm";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SetupForm, type SetupInitial } from "@/components/SetupForm";
@@ -29,7 +30,6 @@ export default function SetupPage() {
   const { data: splitsData } = useRecurringSplitsQuery(undefined, { skip: !profile });
 
   if (!categoriesData) return null;
-  const fixedCategories = categoriesData.categories.filter((c) => c.kind === "expense" && c.nature === "fixed");
 
   let initial: SetupInitial | null = null;
   if (profile && settingsData && channelSetup && splitsData) {
@@ -76,7 +76,8 @@ export default function SetupPage() {
     <div className="space-y-8">
       {profile && <InstallPrompt t={t} />}
       {profile && <ConnectTelegram lang={lang} />}
-      <SetupForm t={t} lang={lang} initial={initial} fixedCategories={fixedCategories} />
+      <SetupForm t={t} lang={lang} initial={initial} categories={categoriesData.categories} />
+      {profile && <CategoryManager t={t} categories={categoriesData.categories} />}
       {profile && <ChangePasswordForm t={t} />}
     </div>
   );

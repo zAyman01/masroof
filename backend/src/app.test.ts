@@ -43,8 +43,9 @@ describe("auth", () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "auth unavailable" });
   });
-  it("/api/categories needs no token", async () => {
-    const res = await get("/api/categories");
+  it("/api/categories needs a session", async () => {
+    expect((await get("/api/categories")).status).toBe(401);
+    const res = await get("/api/categories", { authorization: "Bearer ok:new" });
     expect(res.status).toBe(200);
     expect((await res.json()).categories.length).toBeGreaterThan(0);
   });
@@ -90,7 +91,7 @@ describe("cors", () => {  const preflight = (origin: string) =>
 
 describe("security headers", () => {
   it("sets the hardening headers on an API response", async () => {
-    const res = await get("/api/categories");
+    const res = await get("/api/categories", { authorization: "Bearer ok:new" });
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("x-frame-options")).toBe("DENY");
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
@@ -101,11 +102,6 @@ describe("security headers", () => {
   it("marks an authenticated response as no-store", async () => {
     const res = await get("/api/profile", { authorization: "Bearer ok:new" });
     expect(res.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("leaves the public category list cacheable", async () => {
-    const res = await get("/api/categories");
-    expect(res.headers.get("cache-control")).toContain("public");
   });
 });
 

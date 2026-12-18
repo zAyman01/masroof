@@ -59,30 +59,34 @@ function perDay(available: Piasters, days: number): Piasters {
 }
 
 /**
- * fixed = Σ over every category c that has an expected fixed item or a fixed-nature
- * expense this cycle of max(expected_c, actual_c).
- *  - expected_c = Σ fixed_items.expected for c.
- *  - actual_c   = Σ expense txns of c whose effective nature is 'fixed'. A txn's `nature`
- *    already applies nature_override, so a 'fixed' txn in a variable category counts toward
- *    that category's fixed actual and a 'variable' txn in a fixed category does not.
+ * fixed = Σ over every category c that has a fixed item or a fixed-nature expense this
+ * cycle of max(expected_c, paid_c).
+ *  - expected_c = Σ fixed_items.expected for c, whatever c's nature is: a commitment is
+ *    fixed because it is a fixed item, not because its category was seeded fixed.
+ *  - paid_c     = Σ expense txns of c, of any effective nature, when c has a fixed item:
+ *    the reserve already covers them. Without a fixed item it is only the fixed-nature
+ *    expenses. A txn's `nature` already applies nature_override.
  * Income txns never count (the salary category has nature 'fixed' but is income).
+ * `safeToSpend` leaves the payments in reserved categories out of its variable sum, so
+ * money is never counted twice.
  * `txns` defaults to the current cycle; pass a completed cycle's txns to get that cycle's fixed total.
  */
 export function fixedTotal(s: LedgerSnapshot, txns: Txn[] = s.current.txns): Piasters {
   const expected = new Map<number, Piasters>();
   for (const f of s.fixedItems) {
-    if (s.categories[f.categoryId]?.nature !== "fixed") continue;
     expected.set(f.categoryId, (expected.get(f.categoryId) ?? 0) + f.expected);
   }
   const actual = new Map<number, Piasters>();
+  const paid = new Map<number, Piasters>();
   for (const t of txns) {
-    if (t.type === "expense" && t.nature === "fixed") {
-      actual.set(t.categoryId, (actual.get(t.categoryId) ?? 0) + t.amount);
-    }
+    if (t.type !== "expense") continue;
+    if (t.nature === "fixed") actual.set(t.categoryId, (actual.get(t.categoryId) ?? 0) + t.amount);
+    if (expected.has(t.categoryId)) paid.set(t.categoryId, (paid.get(t.categoryId) ?? 0) + t.amount);
   }
   let total = 0;
   for (const id of new Set([...expected.keys(), ...actual.keys()])) {
-    total += Math.max(expected.get(id) ?? 0, actual.get(id) ?? 0);
+    const exp = expected.get(id) ?? 0;
+    total += expected.has(id) ? Math.max(exp, paid.get(id) ?? 0) : (actual.get(id) ?? 0);
   }
   return total;
 }
@@ -93,7 +97,14 @@ export function safeToSpend(s: LedgerSnapshot): SafeToSpend {
   const income = sum(txns.filter((t) => t.type === "income").map((t) => t.amount));
   const fixed = fixedTotal(s);
   const goal = sum(s.goals.map((g) => g.monthlyContribution));
-  const variable = sum(txns.filter((t) => t.type === "expense" && t.nature === "variable").map((t) => t.amount));
+  // A fixed item's reserve already covers its category's payments (fixedTotal takes the
+  // larger of expected and paid), so those expenses must not be subtracted again here.
+  const reserved = new Set(s.fixedItems.map((f) => f.categoryId));
+  const variable = sum(
+    txns
+      .filter((t) => t.type === "expense" && t.nature === "variable" && !reserved.has(t.categoryId))
+      .map((t) => t.amount),
+  );
   const available = income - fixed - goal - variable;
   const days = daysRemaining(s.today, s.current.cycle);
   return {

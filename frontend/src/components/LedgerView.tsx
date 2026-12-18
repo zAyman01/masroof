@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { SearchIcon } from "lucide-react";
 import { Ledger } from "@/components/Ledger";
 import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
 import type { LedgerRow } from "@/lib/dashboard";
+import { catName, type CategoryOption } from "@/lib/category-options";
 import { fill } from "@/lib/insights";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { filterRows, type LedgerFilter } from "@/lib/ledger-filter";
@@ -47,6 +49,9 @@ export function LedgerView({
   userId,
   onLoadMore,
   loadingMore = false,
+  categories,
+  categoryKey,
+  onCategoryChange,
 }: {
   rows: LedgerRow[];
   t: Dict;
@@ -61,11 +66,16 @@ export function LedgerView({
   /** Fetches the next page of records. The ledger is served a page at a time. */
   onLoadMore?: () => void;
   loadingMore?: boolean;
+  /** The category filter. When given it is shown on every ledger view and filters on the server. */
+  categories?: CategoryOption[];
+  categoryKey?: string;
+  onCategoryChange?: (key: string) => void;
 }) {
   const router = useRouter();
   const id = useId();
   const [f, setF] = useState<LedgerFilter>({ query: "", type: "all", nature: "all" });
-  const filtering = f.query.trim() !== "" || (showFilters && (f.type !== "all" || f.nature !== "all"));
+  const categoryFiltering = Boolean(categoryKey);
+  const filtering = f.query.trim() !== "" || categoryFiltering || (showFilters && (f.type !== "all" || f.nature !== "all"));
   const shown = useMemo(
     () => filterRows(rows, showFilters ? f : { query: f.query, type: "all", nature: "all" }),
     [rows, f, showFilters],
@@ -98,6 +108,22 @@ export function LedgerView({
             className="field ps-7"
           />
         </div>
+        {categories && onCategoryChange && (
+          <div className="max-w-xs">
+            <label htmlFor={`${id}-cat`} className="sr-only">
+              {t.categoryFilterLabel}
+            </label>
+            <NativeSelect id={`${id}-cat`} value={categoryKey ?? ""} onChange={(e) => onCategoryChange(e.target.value)}>
+              <option value="">{t.allCategories}</option>
+              {categories.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {catName(c, lang)}
+                  {c.archived ? ` (${t.categoryArchivedTag})` : ""}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        )}
         {showFilters && (
           <>
             <Chips

@@ -137,7 +137,8 @@ function matchKeyword(haystack: string, allowed: ReadonlySet<string>): string | 
 /**
  * Category key for an entry. Order: merchant memory (a user's correction beats every rule),
  * then keyword rules on the merchant, then keyword rules on the note, then Gemini's guess. A key is only accepted if it is known and of the
- * entry's kind: income never gets an expense category and vice versa. Fallback is `other`
+ * entry's kind: income never gets an expense category and vice versa. `extraKeys` are the
+ * user's own categories, so a guess or memory entry can name one. Fallback is `other`
  * (expense) or `other_income` (income). Memory is looked up by `merchantNorm` only.
  */
 export function categorize(
@@ -146,8 +147,10 @@ export function categorize(
   guess: string,
   memory: Record<string, string>,
   type: "income" | "expense" = "expense",
+  extraKeys: readonly string[] = [],
 ): string {
-  const allowed = type === "income" ? INCOME_SET : EXPENSE_SET;
+  const base = type === "income" ? INCOME_SET : EXPENSE_SET;
+  const allowed: ReadonlySet<string> = extraKeys.length > 0 ? new Set([...base, ...extraKeys]) : base;
   const fallback = type === "income" ? "other_income" : "other";
 
   if (Object.hasOwn(memory, merchantNorm)) {

@@ -59,7 +59,7 @@ export async function handlePostTarget(req: Request, userId: number | null, deps
     const db = await deps.getDb();
     let categoryId: number | null = null;
     if (categoryKey !== undefined) {
-      const cat = (await getCategories(db)).find((c) => c.key === categoryKey);
+      const cat = (await getCategories(db, userId)).find((c) => c.key === categoryKey);
       if (!cat || cat.kind !== "expense") return error(400, "unknown expense category");
       categoryId = cat.id;
     }

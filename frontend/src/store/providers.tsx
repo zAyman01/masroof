@@ -3,9 +3,9 @@
 import { useEffect, type ReactNode } from "react";
 import { Provider } from "react-redux";
 import { usePathname } from "next/navigation";
-import { store, setLang, useAppDispatch } from "@/store";
+import { setLang, store, useAppDispatch } from "@/store";
 import { useProfileQuery } from "@/store/api";
-import { readLangCookie, writeLangCookie } from "@/lib/lang-client";
+import { readLangCookie } from "@/lib/lang-client";
 import { isPublicPath } from "@/lib/public-paths";
 
 /**
@@ -21,20 +21,15 @@ function LangSync() {
   const { data } = useProfileQuery(undefined, { skip: isPublic });
 
   useEffect(() => {
+    // An explicit choice on this device wins; the profile only fills in when no cookie exists
+    // (a fresh device), so switching language is never reverted by a profile refetch.
     const cookieLang = readLangCookie();
-    if (cookieLang) dispatch(setLang(cookieLang));
-  }, [dispatch]);
-
-  useEffect(() => {
-    const profile = data?.profile;
-    if (!profile) return;
-    // On a public page an explicit cookie choice wins, so the header toggle works without
-    // touching the backend. Everywhere else the profile decides.
-    if (isPublic) return;
-    if (profile.language !== store.getState().lang.lang) {
-      dispatch(setLang(profile.language));
-      writeLangCookie(profile.language);
+    if (cookieLang) {
+      dispatch(setLang(cookieLang));
+      return;
     }
+    const profile = data?.profile;
+    if (profile && !isPublic) dispatch(setLang(profile.language));
   }, [data, dispatch, isPublic]);
 
   return null;

@@ -1,5 +1,9 @@
+"use client";
+
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { channelKindName } from "@/lib/channel-kind";
+import { useLang } from "@/lib/use-dict";
 
 export type SpendingChannelOption = { id: number; kindName: string; archived?: boolean };
 
@@ -21,6 +25,7 @@ export function SpendingChannelPicker({
   onChange: (spendingChannelId: number | null) => void;
 }) {
   const active = channels.filter((channel) => !channel.archived || channel.id === value);
+  const lang = useLang();
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
@@ -28,7 +33,7 @@ export function SpendingChannelPicker({
         <option value="">{unassignedLabel}</option>
         {active.map((channel) => (
           <option key={channel.id} value={channel.id}>
-            {channel.kindName}
+            {channelKindName(channel.kindName, lang)}
           </option>
         ))}
       </NativeSelect>

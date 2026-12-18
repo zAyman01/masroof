@@ -22,3 +22,10 @@ export function writeLangCookie(lang: Lang): void {
   if (typeof document === "undefined") return;
   document.cookie = `${LANG_COOKIE}=${lang}; path=/; max-age=${YEAR}; samesite=lax`;
 }
+
+/** Applies a language to the document itself, the way LANG_INIT_SCRIPT does before the first paint. */
+export function applyLang(lang: Lang): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.setAttribute("lang", lang);
+  document.documentElement.setAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+}

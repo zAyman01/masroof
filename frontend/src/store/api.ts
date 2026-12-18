@@ -65,6 +65,8 @@ export type SaveSettingsBody = {
   salary: string | number;
   payDay: number;
   fixedItems: Array<{ name: string; categoryKey: string; expected: string | number }>;
+  /** Categories made on the setup screen before a profile exists; fixedItems may use their key. */
+  newCategories?: Array<{ key: string; name: string; kind: "expense" | "income"; nature: "fixed" | "variable" }>;
 };
 
 export type ChannelSetupDto = {
@@ -119,7 +121,7 @@ export type LedgerTotalsDto = {
 };
 
 /** The window a ledger request covers. */
-export type LedgerWindow = { today: string; year?: string; month?: string };
+export type LedgerWindow = { today: string; year?: string; month?: string; category?: string };
 
 type ChannelRow = { channelId: number; kindName: string; incomeReceived: number; transfersIn: number; transfersOut: number; expenses: number; remaining: number };
 type UnassignedRow = { income: number; expenses: number; remaining: number };
@@ -197,14 +199,15 @@ export const apiSlice = createApi({
             today: queryArg.today,
             year: queryArg.year,
             month: queryArg.month,
+            category: queryArg.category,
             cursor: pageParam,
           },
         };
       },
       providesTags: ["Ledger"],
     }),
-    ledgerSummary: builder.query<LedgerTotalsDto, { year?: string; month?: string }>({
-      query: ({ year, month }) => ({ url: "ledger/summary", params: { year, month } }),
+    ledgerSummary: builder.query<LedgerTotalsDto, { year?: string; month?: string; category?: string }>({
+      query: ({ year, month, category }) => ({ url: "ledger/summary", params: { year, month, category } }),
       providesTags: ["Ledger"],
     }),
     goals: builder.query<{ goals: GoalView[] }, { today: string }>({
@@ -276,6 +279,20 @@ export const apiSlice = createApi({
     updateProfileLanguage: builder.mutation<unknown, { language: "ar" | "en" }>({
       query: (body) => ({ url: "settings/language", method: "PATCH", body }),
       invalidatesTags: ["Profile", "Settings"],
+    }),
+    createCategory: builder.mutation<
+      { category: CategoryOption },
+      { name: string; kind: "expense" | "income"; nature?: "fixed" | "variable" }
+    >({
+      query: (body) => ({ url: "categories", method: "POST", body }),
+      invalidatesTags: ["Categories", "Insights", "Dashboard"],
+    }),
+    updateCategory: builder.mutation<
+      { category: CategoryOption },
+      { id: number; name?: string; nature?: "fixed" | "variable"; archived?: boolean }
+    >({
+      query: ({ id, ...body }) => ({ url: `categories/${id}`, method: "PATCH", body }),
+      invalidatesTags: ["Categories", "Insights", "Dashboard", "Ledger"],
     }),
     saveSettings: builder.mutation<unknown, SaveSettingsBody>({
       query: (body) => ({ url: "settings", method: "POST", body }),
@@ -364,6 +381,8 @@ export const {
   useChangePasswordMutation,
   useSignOutMutation,
   useUpdateProfileLanguageMutation,
+  useCreateCategoryMutation,
+  useUpdateCategoryMutation,
   useSaveSettingsMutation,
   useCreateSpendingChannelsMutation,
   useUpsertRecurringSplitMutation,

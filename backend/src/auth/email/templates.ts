@@ -126,8 +126,11 @@ export function buildAuthEmail(input: BuildAuthEmailInput): BuiltAuthEmail {
   const origin = normalizeOrigin(input.origin);
   const copy = COPY[input.kind][lang];
   const safeUrl = escapeHtml(input.url);
-  const logoUrl = `${origin}/brand/mark.svg`;
+  const logoUrl = `${origin}/brand/mark-day-160.png`;
   const wordmark = lang === "ar" ? "مصروف" : "Masroof";
+  // The Arabic wordmark is followed by the Latin name; the English one already is it.
+  const wordmarkSuffix =
+    lang === "ar" ? `<span style="color:#737985;font-weight:400;font-size:15px;"> — Masroof</span>` : "";
   const brandAlt = "Masroof — مصروف";
 
   const html = `<!DOCTYPE html>
@@ -161,7 +164,7 @@ export function buildAuthEmail(input: BuildAuthEmailInput): BuiltAuthEmail {
           <tr>
             <td class="px" align="${start}" style="padding:24px 36px 18px 36px;border-bottom:1px solid #c6d1e1;">
               <img src="${escapeHtml(logoUrl)}" width="40" height="40" alt="${escapeHtml(brandAlt)}" style="display:inline-block;vertical-align:middle;border:0;border-radius:6px;">
-              <span style="display:inline-block;vertical-align:middle;margin-${start}:12px;font-family:${FONT_STACK};font-size:20px;font-weight:700;color:#1d2128;">${wordmark}<span style="color:#737985;font-weight:400;font-size:15px;"> — Masroof</span></span>
+              <span style="display:inline-block;vertical-align:middle;margin-${start}:12px;font-family:${FONT_STACK};font-size:20px;font-weight:700;color:#1d2128;">${wordmark}${wordmarkSuffix}</span>
             </td>
           </tr>
           <tr>

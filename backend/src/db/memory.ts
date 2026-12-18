@@ -1,4 +1,4 @@
-import type { Category, Nature, Piasters, Txn } from "@masroof/domain/types";
+import type { Nature, Piasters, Txn } from "@masroof/domain/types";
 import { MemoryTelegramStore } from "../telegram/memory-store";
 import { SEED_CATEGORIES } from "./categories";
 import type {
@@ -21,6 +21,9 @@ import type {
   NewTarget,
   NewTxn,
   NewUser,
+  NewCategory,
+  CategoryPatch,
+  CategoryRow,
   ChannelTransfer,
   ChannelTransferPatch,
   NewChannelTransfer,
@@ -57,7 +60,7 @@ type CounterRow = { key: string; count: number; expiresAt: number };
 
 type Data = {
   users: UserRow[];
-  categories: Category[];
+  categories: CategoryRow[];
   fixedItems: (FixedItem & { userId: number })[];
   transactions: TxnRow[];
   spendingChannels: (SpendingChannel & { userId: number })[];
@@ -122,18 +125,52 @@ export class MemoryDb implements Db {
   }
 
   async seedCategories(): Promise<void> {
-    const seen = new Set(this.data.categories.map((c) => c.key));
+    const seen = new Set(this.data.categories.filter((c) => c.userId === null).map((c) => c.key));
     for (const c of SEED_CATEGORIES) {
-      if (!seen.has(c.key)) this.data.categories.push({ ...c, id: nextId(this.data.categories) });
+      if (!seen.has(c.key)) this.data.categories.push({ ...c, id: nextId(this.data.categories), userId: null, archived: false });
     }
   }
 
-  async listCategories(): Promise<Category[]> {
-    return clone([...this.data.categories].sort((a, b) => a.id - b.id));
+  async listCategories(userId?: number | null): Promise<CategoryRow[]> {
+    const rows = this.data.categories.filter((c) => c.userId === null || (userId !== null && userId !== undefined && c.userId === userId));
+    return clone([...rows].sort((a, b) => a.id - b.id));
   }
 
   async categoryIdByKey(key: string): Promise<number | null> {
     return this.data.categories.find((c) => c.key === key)?.id ?? null;
+  }
+
+  async getCategory(id: number): Promise<CategoryRow | null> {
+    const row = this.data.categories.find((c) => c.id === id);
+    return row ? clone(row) : null;
+  }
+
+  async createCategory(category: NewCategory): Promise<CategoryRow> {
+    const row: CategoryRow = {
+      ...category,
+      id: nextId(this.data.categories),
+      essential: false,
+      archived: false,
+    };
+    this.data.categories.push(row);
+    return clone(row);
+  }
+
+  async updateCategory(userId: number, id: number, patch: CategoryPatch): Promise<CategoryRow | null> {
+    const row = this.data.categories.find((c) => c.id === id && c.userId === userId);
+    if (!row) return null;
+    Object.assign(row, patch);
+    return clone(row);
+  }
+
+  async pinCategoryNature(userId: number, categoryId: number, nature: Nature): Promise<number> {
+    let pinned = 0;
+    for (const txn of this.data.transactions) {
+      if (txn.userId !== userId || txn.categoryId !== categoryId || txn.natureOverride != null) continue;
+      txn.natureOverride = nature;
+      pinned += 1;
+    }
+    return pinned;
   }
 
   async createUser(u: NewUser): Promise<number> {
@@ -232,11 +269,18 @@ export class MemoryDb implements Db {
     userId: number,
     from: string,
     to: string,
-    page: { limit: number; cursor?: TxnCursor | null },
+    page: { limit: number; cursor?: TxnCursor | null; categoryId?: number },
   ): Promise<TxnPage> {
     const cursor = page.cursor ?? null;
     const all = this.data.transactions
-      .filter((t) => t.userId === userId && t.deletedAt === null && t.date >= from && t.date <= to)
+      .filter(
+        (t) =>
+          t.userId === userId &&
+          t.deletedAt === null &&
+          t.date >= from &&
+          t.date <= to &&
+          (page.categoryId === undefined || t.categoryId === page.categoryId),
+      )
       .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
     const after = cursor
       ? all.filter((t) => t.date < cursor.date || (t.date === cursor.date && t.id < cursor.id))
@@ -249,12 +293,13 @@ export class MemoryDb implements Db {
     };
   }
 
-  async ledgerTotals(userId: number, from: string, to: string): Promise<LedgerTotals> {
+  async ledgerTotals(userId: number, from: string, to: string, categoryId?: number): Promise<LedgerTotals> {
     const years = new Map<string, { count: number; spent: number; income: number }>();
     const months = new Map<string, { count: number; spent: number; income: number }>();
     for (const t of this.data.transactions) {
       if (t.userId !== userId || t.deletedAt !== null) continue;
       if (t.date < from || t.date > to) continue;
+      if (categoryId !== undefined && t.categoryId !== categoryId) continue;
       const year = t.date.slice(0, 4);
       const month = t.date.slice(5, 7);
       const yearEntry = years.get(year) ?? { count: 0, spent: 0, income: 0 };

@@ -23,6 +23,18 @@ export type NewUser = Omit<User, "id" | "incomeReceivingChannelId" | "lastSpendi
 };
 export type UpdateUser = Partial<Omit<User, "id">>;
 
+/** A Category plus the ownership facts only the storage layer knows. */
+export type CategoryRow = Category & { userId: number | null; archived: boolean };
+export type NewCategory = {
+  userId: number;
+  key: string;
+  nameAr: string;
+  nameEn: string;
+  kind: "expense" | "income";
+  nature: Nature;
+};
+export type CategoryPatch = Partial<{ nameAr: string; nameEn: string; nature: Nature; archived: boolean }>;
+
 export type NewTxn = {
   date: string;
   amount: Piasters;
@@ -265,8 +277,18 @@ export interface Db {
   /** Serializes channel-ledger mutations across processes; total-only callers don't need it. */
   lockUserForChannelMutation(userId: number): Promise<void>;
   seedCategories(): Promise<void>;
-  listCategories(): Promise<Category[]>;
+  /** Seeded categories plus, when `userId` is given, that profile's own (archived included). */
+  listCategories(userId?: number | null): Promise<CategoryRow[]>;
   categoryIdByKey(key: string): Promise<number | null>;
+  getCategory(id: number): Promise<CategoryRow | null>;
+  createCategory(category: NewCategory): Promise<CategoryRow>;
+  /** Only the owner's own rows can be patched; seeded rows and other users' rows return null. */
+  updateCategory(userId: number, id: number, patch: CategoryPatch): Promise<CategoryRow | null>;
+  /**
+   * Freezes the effective nature of a category's existing records before its nature changes,
+   * so past cycles keep the numbers they were reported with. Returns how many rows were pinned.
+   */
+  pinCategoryNature(userId: number, categoryId: number, nature: Nature): Promise<number>;
 
   createUser(u: NewUser): Promise<number>;
   /** User id linked to this AuthAccount, or null. */
@@ -286,10 +308,10 @@ export interface Db {
     userId: number,
     from: string,
     to: string,
-    page: { limit: number; cursor?: TxnCursor | null },
+    page: { limit: number; cursor?: TxnCursor | null; categoryId?: number },
   ): Promise<TxnPage>;
   /** Totals over a window of the ledger, and the same totals per calendar year and month. */
-  ledgerTotals(userId: number, from: string, to: string): Promise<LedgerTotals>;
+  ledgerTotals(userId: number, from: string, to: string, categoryId?: number): Promise<LedgerTotals>;
   /** One record by id, scoped to the user. */
   getTxn(userId: number, id: number): Promise<Txn | null>;
   listRecentTxns(userId: number, sinceMs: number): Promise<RecentTxnRow[]>;

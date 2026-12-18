@@ -290,7 +290,7 @@ async function sendChatText(
         },
         afterSec,
       );
-      const categories = await getCategories(deps.db);
+      const categories = await getCategories(deps.db, userId);
       return deps.telegram.sendMessage(
         chatId,
         `${out.text}\n\n${renderPendingBatch(savedPending, categories, locale)}`,
@@ -402,7 +402,7 @@ async function handleDraftEditCallback(
     const field = rest[0] as DraftEditField;
     if (field === "type") return deps.telegram.sendMessage(chatId, tgCopy.chooseTypePrompt(index, locale), typeKeyboard(index, locale));
     if (field === "category") {
-      const categories = await getCategories(deps.db);
+      const categories = await getCategories(deps.db, userId);
       const draftKind = pendingDraft.editedDrafts[index]?.type ?? "expense";
       return deps.telegram.sendMessage(
         chatId,
@@ -441,7 +441,7 @@ async function sendEditKeyboard(
   deps: TelegramDeps,
 ): Promise<void> {
   if (pendingDraft.editedDrafts.length === 0) return deps.telegram.sendMessage(chatId, tgCopy.noDraftsToEdit(locale));
-  const categories = await getCategories(deps.db);
+  const categories = await getCategories(deps.db, pendingDraft.userId);
   if (pendingDraft.editedDrafts.length === 1) {
     return deps.telegram.sendMessage(chatId, renderPendingBatch(pendingDraft, categories, locale), editKeyboard(0, locale));
   }
@@ -475,7 +475,7 @@ async function applyTelegramTypeChange(
 ): Promise<void> {
   const current = pendingDraft.editedDrafts[index];
   if (!current) return;
-  const categories = await getCategories(deps.db);
+  const categories = await getCategories(deps.db, userId);
   const categoryKind = categories.find((category) => category.key === current.categoryKey)?.kind;
   const fallback =
     categories.find((category) => category.kind === type && category.key === (type === "income" ? "salary" : "other")) ??
@@ -506,7 +506,7 @@ async function updateEditedDraft(
       inline_keyboard: [[{ text: tgButtons(locale).cancel, callback_data: "draft:cancel" }]],
     });
   }
-  const categories = await getCategories(deps.db);
+  const categories = await getCategories(deps.db, userId);
   return deps.telegram.sendMessage(
     chatId,
     renderPendingBatch(updated, categories, locale),
@@ -526,7 +526,7 @@ async function clearEditing(
     { editingDraftIndex: null, editingField: null },
     Math.floor(deps.now().getTime() / 1000),
   );
-  const categories = await getCategories(deps.db);
+  const categories = await getCategories(deps.db, pendingDraft.userId);
   return deps.telegram.sendMessage(
     chatId,
     renderPendingBatch(pendingDraft, categories, locale),
