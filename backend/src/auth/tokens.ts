@@ -6,8 +6,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
  */
 export const OPAQUE_TOKEN_BYTES = 32;
 
-export function newOpaqueToken(bytes: number = OPAQUE_TOKEN_BYTES): string {
-  return randomBytes(bytes).toString("base64url");
+export function newOpaqueToken(): string {
+  return randomBytes(OPAQUE_TOKEN_BYTES).toString("base64url");
 }
 
 export function hashToken(raw: string): string {

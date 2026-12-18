@@ -1,19 +1,23 @@
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
+import { REFRESH_TOKEN_TTL_SEC } from "./sessions";
 import { isProduction } from "./env";
 
 /**
- * The session is relayed, not reissued: the browser holds Supabase's own access and refresh
- * tokens in two httpOnly cookies and the API verifies them exactly as it always has. Supabase
- * stays the identity provider, so revoking a session from the account side still works.
+ * Session cookies: the browser holds our own access JWT and the opaque refresh token in two
+ * httpOnly cookies, host-only on the API origin. The access JWT is short-lived, and the
+ * middleware rotates both cookies when it is about to expire.
  */
 export const SESSION_COOKIE = "masroof-session";
 export const REFRESH_COOKIE = "masroof-refresh";
 
-/** Supabase access tokens live about an hour; refresh a minute early so a request never races expiry. */
+/** Refresh a minute early so a request never races expiry. */
 const REFRESH_MARGIN_MS = 60_000;
+// The access cookie outlives its 15-minute token on purpose: the refresh flow needs the
+// (possibly expired) token present to decide to rotate, so expiring the cookie first would
+// sign an idle user out instead of refreshing them.
 const ACCESS_COOKIE_MAX_AGE = 60 * 60;
-const REFRESH_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
+const REFRESH_COOKIE_MAX_AGE = REFRESH_TOKEN_TTL_SEC;
 
 export type SessionTokens = { accessToken: string; refreshToken: string };
 

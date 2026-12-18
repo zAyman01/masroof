@@ -1,11 +1,11 @@
 "use client";
 
-import { passwordStrength, type PasswordRule } from "@masroof/domain/password-strength";
+import { passwordStrength, type PasswordRule, type PasswordStrengthLevel } from "@masroof/domain/password-strength";
 import type { Dict } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /** How many of the three segments a level fills. */
-const SEGMENTS: Record<"weak" | "medium" | "strong", number> = { weak: 1, medium: 2, strong: 3 };
+const SEGMENTS: Record<PasswordStrengthLevel, number> = { weak: 1, medium: 2, strong: 3 };
 
 /**
  * Live strength meter for a new password.

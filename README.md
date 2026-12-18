@@ -167,8 +167,8 @@ cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
 ```
 
-Minimum variables to boot and sign in:
-- `backend/.env`: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `JWT_SECRET` (32+ characters), `RESEND_API_KEY`, `OPENROUTER_API_KEY`, `WHISPER_API_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` (required for **Receipt** uploads).
+Minimum variables for the full local flow:
+- `backend/.env`: `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET` (32+ characters), `RESEND_API_KEY` (auth emails), `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (receipt uploads), `OPENROUTER_API_KEY` (assistant and parsing), and `WHISPER_API_KEY` (voice).
 - `frontend/.env`: `NEXT_PUBLIC_API_URL` (the API origin, default `http://127.0.0.1:3001`) and optional `NEXT_PUBLIC_APP_URL` (default `http://localhost:3000`). The frontend is a static site: every value is read at build time.
 
 ### 3. Set up the database
@@ -236,7 +236,7 @@ Set these in the Render Dashboard, not in a committed file.
 | `masroof-api` | `FRONTEND_ORIGINS` | yes | Comma-separated CORS allowlist, e.g. `https://masroof-ai.com`. |
 | `masroof-api` | `APP_ORIGIN` | yes | The frontend origin, used in emailed links and Telegram replies. |
 | `masroof-api` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | yes | Bot credentials. |
-| `masroof-api` | `TELEGRAM_WEBHOOK_URL` | yes | e.g. `https://masroof-api.onrender.com/telegram/webhook`. **Set this in production** — without it the API falls back to long-polling, which stops working when a Free instance sleeps. |
+| `masroof-api` | `TELEGRAM_WEBHOOK_URL` | yes | e.g. `https://api.masroof-ai.com/telegram/webhook`. **Set this in production** — without it the API falls back to long-polling, which stops working when a Free instance sleeps. |
 | `masroof-web` | `NEXT_PUBLIC_API_URL` | yes | The API origin the browser calls directly. Build-time: it is inlined into the bundle. |
 | `masroof-web` | `NEXT_PUBLIC_APP_URL` | yes | Build-time. `metadataBase` and Open Graph image URLs. |
 
@@ -291,7 +291,7 @@ Both services share one registrable domain: `masroof-ai.com` serves the frontend
 
 | Variable | Needed for | Notes |
 |---|---|---|
-| `NEXT_PUBLIC_API_URL` | Required | The API origin the browser calls directly (e.g. `https://masroof-api.onrender.com`). Build-time: it is inlined into the bundle. Must be on the same registrable domain as the frontend, or the session cookie becomes cross-site and browsers block it. |
+| `NEXT_PUBLIC_API_URL` | Required | The API origin the browser calls directly (e.g. `https://api.masroof-ai.com`). Build-time: it is inlined into the bundle. Must be on the same registrable domain as the frontend, or the session cookie becomes cross-site and browsers block it. |
 | `NEXT_PUBLIC_APP_URL` | Optional | Public app URL used by `metadataBase` and Open Graph images. Defaults to `http://localhost:3000` in development. |
 
 > Never commit `.env` or `.env.local` files; they are gitignored.

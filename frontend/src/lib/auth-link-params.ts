@@ -1,10 +1,10 @@
 /**
  * Keeps the confirmation token out of the address bar.
  *
- * Supabase sends the confirmation and recovery material in the query string, so the link the user
- * clicks lands on `/auth/confirm?token_hash=...`. The token is single-use and is only spent when
- * the user presses the button, but until the page hydrates it sits in the address bar, where a
- * screenshot or a shoulder-surfer could read it.
+ * The confirmation and recovery material arrives in the query string of the link the user
+ * clicks, so the page lands on `/auth/confirm?token_hash=...`. The token is single-use and is
+ * only spent when the user presses the button, but until the page hydrates it sits in the
+ * address bar, where a screenshot or a shoulder-surfer could read it.
  *
  * A small inline script in the document head stashes the query string in sessionStorage and
  * rewrites the address bar before the first paint. The page reads the parameters from the live

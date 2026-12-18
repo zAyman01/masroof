@@ -51,7 +51,7 @@ const COPY: Record<AuthEmailKind, Record<EmailLang, Copy>> = {
       fallback: "لو الزر مش شغال، انسخ الرابط ده وحطه في المتصفح:",
       footer:
         "وصلك الإيميل ده لأن حد أنشأ حساب في مصروف بالبريد ده. لو مش إنت، تجاهل الرسالة.",
-      support: "لأي مساعدة، ردّ على الإيميل ده أو راسلنا على support@masroof-ai.com",
+      support: `لأي مساعدة، ردّ على الإيميل ده أو راسلنا على ${SUPPORT_ADDRESS}`,
     },
     en: {
       subject: "Confirm your email for Masroof",
@@ -64,7 +64,7 @@ const COPY: Record<AuthEmailKind, Record<EmailLang, Copy>> = {
       fallback: "If the button doesn't work, copy this link into your browser:",
       footer:
         "You received this email because someone created a Masroof account with this address. If that wasn't you, you can ignore it.",
-      support: "Need help? Reply to this email or write to support@masroof-ai.com",
+      support: `Need help? Reply to this email or write to ${SUPPORT_ADDRESS}`,
     },
   },
   reset_password: {
@@ -79,7 +79,7 @@ const COPY: Record<AuthEmailKind, Record<EmailLang, Copy>> = {
       fallback: "لو الزر مش شغال، انسخ الرابط ده وحطه في المتصفح:",
       footer:
         "وصلك الإيميل ده لأن حد طلب إعادة تعيين كلمة السر. لو مش إنت، تجاهل الرسالة وكلمة السر هتفضل زي ما هي.",
-      support: "لأي مساعدة، ردّ على الإيميل ده أو راسلنا على support@masroof-ai.com",
+      support: `لأي مساعدة، ردّ على الإيميل ده أو راسلنا على ${SUPPORT_ADDRESS}`,
     },
     en: {
       subject: "Reset your Masroof password",
@@ -92,7 +92,7 @@ const COPY: Record<AuthEmailKind, Record<EmailLang, Copy>> = {
       fallback: "If the button doesn't work, copy this link into your browser:",
       footer:
         "You received this email because someone requested a password reset. If that wasn't you, ignore it and your password will stay the same.",
-      support: "Need help? Reply to this email or write to support@masroof-ai.com",
+      support: `Need help? Reply to this email or write to ${SUPPORT_ADDRESS}`,
     },
   },
 };
@@ -202,7 +202,7 @@ export function buildAuthEmail(input: BuildAuthEmailInput): BuiltAuthEmail {
           <tr>
             <td class="px" align="${start}" style="padding:20px 36px 24px 36px;border-top:1px solid #c6d1e1;background-color:#fcfbf8;text-align:${start};">
               <p style="margin:0 0 6px 0;font-family:${FONT_STACK};font-size:12px;line-height:1.7;color:#737985;">${escapeHtml(copy.footer)}</p>
-              <p style="margin:0;font-family:${FONT_STACK};font-size:12px;line-height:1.7;color:#737985;"><a href="${escapeHtml(origin)}" target="_blank" style="color:#0d6150;text-decoration:none;font-weight:600;">masroof-ai.com</a></p>
+              <p style="margin:0;font-family:${FONT_STACK};font-size:12px;line-height:1.7;color:#737985;"><a href="${escapeHtml(origin)}" target="_blank" style="color:#0d6150;text-decoration:none;font-weight:600;">${escapeHtml(origin.replace(/^https?:\/\//, ""))}</a></p>
             </td>
           </tr>
         </table>

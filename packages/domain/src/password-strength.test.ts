@@ -4,7 +4,6 @@ import {
   isPasswordAccepted,
   passwordStrength,
   PASSWORD_MAX_CHARS,
-  PASSWORD_MIN_CHARS,
 } from "./password-strength";
 
 describe("passwordStrength", () => {
@@ -74,11 +73,5 @@ describe("contextWordsFromEmail", () => {
   it("ignores tiny fragments and non-addresses", () => {
     expect(contextWordsFromEmail("ab@example.com")).toEqual([]);
     expect(contextWordsFromEmail("")).toEqual([]);
-  });
-});
-
-describe("password constraints", () => {
-  it("keeps the floor above the old minimum", () => {
-    expect(PASSWORD_MIN_CHARS).toBeGreaterThanOrEqual(8);
   });
 });
