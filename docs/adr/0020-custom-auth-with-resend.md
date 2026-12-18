@@ -61,8 +61,7 @@ the Auth product is in question.
   no longer configured or used.
 - **The API stays on Render's free plan.** The cold starts are accepted for now (the static site is
   always up; the first API call after a sleep pays the wake-up), and the plan is revisited when
-  traffic reaches the agreed "green flag". Migrating the DB and cutover are recorded in the
-  deployment notes.
+  traffic reaches the agreed "green flag".
 
 ## Considered Options
 
@@ -106,6 +105,10 @@ the Auth product is in question.
   discards it otherwise - a forged cookie must not lock a user out of their own account.
 - **Password reset revokes every session** of the account and starts a fresh one, so a user who
   resets is signed in only on the device that completed the reset.
+- **The cutover wiped the pre-existing profiles.** The old `User` rows and their ledger data
+  belonged to Supabase Auth identities that cannot be migrated (the passwords live in Supabase),
+  so they were dumped to a local JSON backup and truncated before the `auth_account_id` migration
+  was applied. Auth accounts start empty; everyone signs up again.
 - The API now requires `JWT_SECRET` and, for signup and recovery emails, `RESEND_API_KEY`; both are
   server-side secrets. The frontend still needs no auth secret: the browser only holds the httpOnly
   cookies.
