@@ -6,6 +6,9 @@ import { PrototypeSwitcher } from "@/components/PrototypeSwitcher";
 
 export function Terms({variant,ar,toggle}:{variant:string;ar:boolean;toggle:()=>void}) {
   const [kind, choose] = useState(0);
+  const [repeat, setRepeat] = useState(false);
+  const hybrid = variant==="D";
+  const compact = hybrid && repeat;
   const [action, setAction] = useState("");
   function confirm(value:string) {
     setAction(value);
@@ -20,7 +23,7 @@ export function Terms({variant,ar,toggle}:{variant:string;ar:boolean;toggle:()=>
   const options = [
     [t("قسط","Installment"),t("اشتريت حاجة بالتقسيط؟","Bought something in installments?"),t("موبايل بتسدّده على 6 شهور","A phone paid off over 6 months")],
     [t("دين عليّا","Money I owe"),t("استلفت من حد؟","Borrowed from someone?"),t("سلفة من منى من غير ميعاد ثابت","Money borrowed from Mona, no fixed dates")],
-    [short?t("جمعية","Gam’eya"):t("جمعية","Gam’eya · Savings circle"),t("داخل جمعية؟","Joined a savings circle?"),t("كل واحد بيدفع كل شهر، وكل شهر واحد بيقبض المبلغ كله بالدور.","Everyone contributes monthly. Each month one member takes the whole pot, in turn.")],
+    [short||compact?t("جمعية","Gam’eya"):t("جمعية","Gam’eya · Savings circle"),t("داخل جمعية؟","Joined a savings circle?"),t("كل واحد بيدفع كل شهر، وكل شهر واحد بيقبض المبلغ كله بالدور.","Everyone contributes monthly. Each month one member takes the whole pot, in turn.")],
     [t("فاتورة متكررة","Recurring bill"),t("بتدفعها كل شهر؟","Ongoing household bill?"),t("زي فاتورة النت، طول ما الخدمة شغالة","An internet bill for as long as you use the service")],
   ];
   const circle=kind===2, debt=kind===1;
@@ -37,13 +40,16 @@ export function Terms({variant,ar,toggle}:{variant:string;ar:boolean;toggle:()=>
       <h1 className="page-title">{action?t("تأكيد التسجيل","Confirm entry"):chat?t("عايز تسجّل إيه؟","What are you tracking?"):t("أقساط وجمعيات","Installments & Gam’eya")}</h1>
     </header>
     {!action ? <>
-      <section className={short?"compact":""}>
+      {hybrid && <button className="show-marks" onClick={()=>setRepeat(!repeat)}>
+        {repeat?t("اعرض الأمثلة","Show examples"):t("اختصر المرة الجاية","Preview repeat visit")}
+      </button>}
+      <section className={short||compact?"compact":""}>
         {options.map(([name,question,example],i)=><button key={i} aria-pressed={kind===i} onClick={()=>{
           choose(i);
           requestAnimationFrame(()=>document.querySelector(".terms article")?.scrollIntoView({block:"center"}));
         }}>
           <b>{chat?question:name}</b>
-          {variant==="C" && <small>{example}</small>}
+          {(variant==="C" || (hybrid&&!compact)) && <small>{example}</small>}
         </button>)}
       </section>
       <article>
@@ -52,14 +58,14 @@ export function Terms({variant,ar,toggle}:{variant:string;ar:boolean;toggle:()=>
         {kind===3?<p>{t("سجّلها في وسائل الصرف ← المصاريف الثابتة. مفيش آخر قسط.","Use Spending Channels → Fixed costs. There’s no final installment.")}</p>:<>
           {kind===0 && <>
             <div className="line">{short?t("مقدم","Down payment"):chat?t("دفعت كام مقدّم؟","How much did you pay upfront?"):t("المقدّم وقت الشراء","Down payment at purchase")}<b>{money(1500)}</b></div>
-            {!short && <small>{t("المقدّم غير أول قسط.","The down payment is separate from the first installment.")}</small>}
+            {!short && !compact && <small>{t("المقدّم غير أول قسط.","The down payment is separate from the first installment.")}</small>}
           </>}
           {circle && <>
-            {short && <details><summary>{t("يعني إيه جمعية؟","What’s a Gam’eya?")}</summary>{options[2][2]}</details>}
+            {(short||compact) && <details><summary>{t("يعني إيه جمعية؟","What’s a Gam’eya?")}</summary>{options[2][2]}</details>}
             <div className="line">{short?t("دوري","My turn"):chat?t("هقبض إمتى؟","When do I get paid out?"):t("دوري في القبض","My payout date")}<b>{date}</b></div>
             <div className="line">{t("المبلغ المتوقع قبل الخصم","Expected gross payout")}<b>{money(20000)}</b></div>
           </>}
-          <div className="line">{short?t("المتبقي","Remaining"):chat?t("فاضل كام؟","How much is left?"):circle?t("فاضل عليّا في الجمعية","Contributions left to pay"):debt?t("فاضل عليّا لمنى","Still owed to Mona"):t("فاضل عليّا في الأقساط","Left to pay in installments")}<strong>{money(left)}</strong></div>
+          <div className="line">{compact?t("فاضل عليّا","Left to pay"):short?t("المتبقي","Remaining"):chat?t("فاضل كام؟","How much is left?"):circle?t("فاضل عليّا في الجمعية","Contributions left to pay"):debt?t("فاضل عليّا لمنى","Still owed to Mona"):t("فاضل عليّا في الأقساط","Left to pay in installments")}<strong>{money(left)}</strong></div>
           {debt?<p>{t("مفيش ميعاد متفق عليه","No agreed due date")}</p>:<>
             <p>{circle?t("فاضل 4 اشتراكات من 10","4 of 10 contributions left"):t("فاضل 3 أقساط من 6","3 of 6 installments left")}</p>
             <div className="line">{circle?t("الاشتراك الجاي","Next contribution"):t("القسط الجاي","Next installment")}<b>{money(due)}</b></div>
@@ -82,6 +88,6 @@ export function Terms({variant,ar,toggle}:{variant:string;ar:boolean;toggle:()=>
       <p>{t("مثال بس، مفيش حركة هتتسجّل.","Preview only. No transaction will be recorded.")}</p>
       <button className="pay" onClick={()=>confirm("")}>{t("رجوع للمثال","Back to example")}</button>
     </article>}
-    <PrototypeSwitcher labels={[t("A · مختصر","A · Short"),t("B · أسئلة","B · Questions"),t("C · أمثلة","C · Examples")]}/>
+    <PrototypeSwitcher labels={[t("A · مختصر","A · Short"),t("B · أسئلة","B · Questions"),t("C · أمثلة","C · Examples"),t("D · أول مرة وتكرار","D · First / repeat")]}/>
   </main>;
 }
