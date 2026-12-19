@@ -21,7 +21,7 @@ export function EvidenceChips({ ids, t, lang }: { ids: number[]; t: Dict; lang: 
             <Link
               href={`/ledger#txn-${id}`}
               dir="ltr"
-              className="num inline-flex h-7 items-center rounded-sm border border-dashed border-green/45 px-2 text-xs font-medium text-green outline-none transition-colors hover:border-green hover:bg-green-soft focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="num relative inline-flex h-7 items-center rounded-sm border border-dashed border-green/45 px-2 text-xs font-medium text-green outline-none transition-colors after:absolute after:-inset-2 hover:border-green hover:bg-green-soft focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               {localDigits(`#${id}`, lang)}
             </Link>

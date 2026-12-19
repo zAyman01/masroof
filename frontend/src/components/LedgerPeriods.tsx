@@ -70,24 +70,24 @@ export function LedgerSummaryStrip({
     <dl className="grid grid-cols-2 gap-4 border-b border-rule pb-4 sm:grid-cols-4">
       <div className="space-y-0.5">
         <dt className="text-xs font-medium text-ink-2">{t.recordsTitle}</dt>
-        <dd className="num font-display text-xl font-bold text-ink">
+        <dd className="num truncate font-display text-lg font-bold text-ink sm:text-xl">
           {fill(t.filterCount, { n: localDigits(count, lang) })}
         </dd>
       </div>
       <div className="space-y-0.5">
         <dt className="text-xs font-medium text-ink-2">{t.ledgerSpent}</dt>
-        <dd className="num font-display text-xl font-bold text-ink">{money(spent)}</dd>
+        <dd className="num truncate font-display text-lg font-bold text-ink sm:text-xl">{money(spent)}</dd>
       </div>
       <div className="space-y-0.5">
         <dt className="text-xs font-medium text-ink-2">{t.ledgerIncome}</dt>
-        <dd className={cn("num font-display text-xl font-bold", income > 0 ? "text-green" : "text-ink")}>
+        <dd className={cn("num truncate font-display text-lg font-bold sm:text-xl", income > 0 ? "text-green" : "text-ink")}>
           {income > 0 ? "+" : ""}
           {money(income)}
         </dd>
       </div>
       <div className="space-y-0.5">
         <dt className="text-xs font-medium text-ink-2">{t.ledgerNet}</dt>
-        <dd className={cn("num font-display text-xl font-bold", net > 0 && "text-green", net < 0 && "text-margin")}>
+        <dd className={cn("num truncate font-display text-lg font-bold sm:text-xl", net > 0 && "text-green", net < 0 && "text-margin")}>
           {netSigned}
         </dd>
       </div>

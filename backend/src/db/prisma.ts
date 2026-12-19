@@ -541,6 +541,11 @@ export class PrismaDb implements Db {
     return toSpendingChannel(row);
   }
 
+  async renameSpendingChannel(userId: number, id: number, kindName: string, normalizedKindName: string): Promise<boolean> {
+    const result = await this.client.spendingChannel.updateMany({ where: { id, userId }, data: { kindName, normalizedKindName } });
+    return result.count > 0;
+  }
+
   async setSpendingChannelArchived(userId: number, id: number, archived: boolean): Promise<boolean> {
     const result = await this.client.spendingChannel.updateMany({ where: { id, userId }, data: { archived } });
     return result.count > 0;

@@ -357,6 +357,25 @@ function sumAmounts(values: number[]): number {
   return values.reduce((total, amount) => total + amount, 0);
 }
 
+/** Renames one channel in place, so its transactions, transfers and split references keep pointing at it. */
+export async function renameSpendingChannel(db: Db, userId: number, channelId: number, kindName: string): Promise<SpendingChannel> {
+  const trimmed = kindName.trim();
+  if (!trimmed) throw new ChannelTransferValidationError("channel name is required");
+  const normalized = normalizedKindName(trimmed);
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    const channel = await tx.findSpendingChannel(userId, channelId);
+    if (!channel) throw new ChannelTransferValidationError("unknown channel");
+    const sibling = (await tx.listSpendingChannels(userId, true)).find(
+      (candidate) => candidate.id !== channelId && candidate.normalizedKindName === normalized,
+    );
+    if (sibling) throw new ChannelTransferValidationError("channel name already exists");
+    if (!(await tx.renameSpendingChannel(userId, channelId, trimmed, normalized))) {
+      throw new ChannelTransferValidationError("unknown channel");
+    }
+    return { ...channel, kindName: trimmed, normalizedKindName: normalized };
+  });
+}
+
 export async function replaceSpendingChannels(db: Db, userId: number, kindNames: string[]): Promise<SpendingChannel[]> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
     const currentIncomeReceivingChannelId = (await getUser(tx, userId)).incomeReceivingChannelId;

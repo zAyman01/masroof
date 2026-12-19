@@ -105,8 +105,8 @@ export function SpendingChannelSummaryCard({ t, lang, today }: { t: Dict; lang: 
       <div className="divide-y divide-dashed divide-rule border-y border-dashed border-rule">
         {filteredRows.map((row) => (
           <div key={row.key} className="flex items-center justify-between gap-4 py-3">
-            <span className="font-medium">{row.name}</span>
-            <span className="num font-display text-lg font-bold">{formatMoney(metricValue(row, metric), lang)}</span>
+            <span className="min-w-0 truncate font-medium">{row.name}</span>
+            <span className="num shrink-0 whitespace-nowrap font-display text-lg font-bold">{formatMoney(metricValue(row, metric), lang)}</span>
           </div>
         ))}
       </div>

@@ -332,6 +332,7 @@ export interface Db {
   listSpendingChannels(userId: number, includeArchived?: boolean): Promise<SpendingChannel[]>;
   findSpendingChannel(userId: number, id: number): Promise<SpendingChannel | null>;
   createSpendingChannel(userId: number, kindName: string, normalizedKindName: string): Promise<SpendingChannel>;
+  renameSpendingChannel(userId: number, id: number, kindName: string, normalizedKindName: string): Promise<boolean>;
   setSpendingChannelArchived(userId: number, id: number, archived: boolean): Promise<boolean>;
   removeSpendingChannel(userId: number, id: number): Promise<boolean>;
   spendingChannelReferences(userId: number, id: number): Promise<number>;

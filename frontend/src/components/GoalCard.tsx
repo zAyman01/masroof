@@ -65,7 +65,7 @@ export function GoalCard({
   return (
     <article className="space-y-5">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 dir="auto" className="font-display text-2xl font-bold">{goal.name}</h3>
+        <h3 dir="auto" className="min-w-0 break-words font-display text-2xl font-bold">{goal.name}</h3>
         <p className="flex items-center gap-1.5 text-sm text-ink-2">
           <CalendarIcon className="size-4" aria-hidden />
           {goal.deadline ? <span className="num">{fill(t.goalBy, { date: longDate(goal.deadline, lang) })}</span> : t.goalNoDeadline}

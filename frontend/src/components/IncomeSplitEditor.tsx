@@ -71,7 +71,7 @@ export function IncomeSplitEditor({
           const row = destinations.find((destination) => destination.key === channel.key);
           const fieldId = `${ids}-destination-${idPart(channel.key)}`;
           return (
-            <div key={channel.key} className="grid grid-cols-[1fr_8rem] items-end gap-2">
+            <div key={channel.key} className="grid grid-cols-[minmax(0,1fr)_7rem] items-end gap-2 sm:grid-cols-[1fr_8rem]">
               <Label htmlFor={fieldId}>{channelKindName(channel.kindName, lang)}</Label>
               <NumInput
                 id={fieldId}

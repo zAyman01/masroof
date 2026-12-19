@@ -111,7 +111,7 @@ export function IncomeSplitPanel({ t, lang, overview }: { t: Dict; lang: Lang; o
 
   return (
     <details className="rounded-lg border border-dashed border-rule p-4" open={saved === null}>
-      <summary className="cursor-pointer font-display text-xl font-bold">{t.incomeSplit}</summary>
+      <summary className="flex min-h-11 cursor-pointer items-center font-display text-xl font-bold">{t.incomeSplit}</summary>
       <p className="mt-1 text-sm text-ink-2">{t.incomeSplitHint}</p>
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -135,7 +135,7 @@ export function IncomeSplitPanel({ t, lang, overview }: { t: Dict; lang: Lang; o
         {active.map((channel) => {
           const applied = appliedFor(channel.channelId);
           return (
-            <div key={channel.channelId} className="grid grid-cols-[1fr_8rem] items-end gap-2">
+            <div key={channel.channelId} className="grid grid-cols-[minmax(0,1fr)_7rem] items-end gap-2 sm:grid-cols-[1fr_8rem]">
               <Label htmlFor={`income-split-${channel.channelId}`}>
                 {channel.kindName}
                 {applied > 0 && <span className="num ms-2 text-xs text-ink-2">{formatMoney(applied, lang)}</span>}

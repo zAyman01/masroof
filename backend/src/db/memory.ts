@@ -450,6 +450,14 @@ export class MemoryDb implements Db {
     return clone(created);
   }
 
+  async renameSpendingChannel(userId: number, id: number, kindName: string, normalizedKindName: string): Promise<boolean> {
+    const row = this.data.spendingChannels.find((channel) => channel.userId === userId && channel.id === id);
+    if (!row) return false;
+    row.kindName = kindName;
+    row.normalizedKindName = normalizedKindName;
+    return true;
+  }
+
   async setSpendingChannelArchived(userId: number, id: number, archived: boolean): Promise<boolean> {
     const row = this.data.spendingChannels.find((channel) => channel.userId === userId && channel.id === id);
     if (!row) return false;

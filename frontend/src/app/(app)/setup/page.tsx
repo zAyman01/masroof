@@ -1,84 +1,56 @@
 "use client";
 
-import { ConnectTelegram } from "@/components/ConnectTelegram";
-import { CategoryManager } from "@/components/CategoryManager";
-import { ChangePasswordForm } from "@/components/auth/ChangePasswordForm";
-import { InstallPrompt } from "@/components/pwa/InstallPrompt";
-import { SetupForm, type SetupInitial } from "@/components/SetupForm";
-import type { SetupIncomeSplit } from "@/components/SetupForm";
-import { piastersToEgpText } from "@/lib/drafts";
-import { foldText } from "@masroof/domain/text";
+import Link from "next/link";
+import { LoadCard, LoadErrorCard } from "@/components/LoadCard";
+import { SetupForm } from "@/components/SetupForm";
+import { buttonVariants } from "@/components/ui/button";
 import { useDict, useLang } from "@/lib/use-dict";
-import { useProfile } from "@/lib/use-profile";
-import {
-  useCategoriesQuery,
-  useProfileQuery,
-  useRecurringSplitsQuery,
-  useSettingsQuery,
-  useSpendingChannelsQuery,
-} from "@/store/api";
+import { cn } from "@/lib/utils";
+import { useCategoriesQuery, useProfileQuery } from "@/store/api";
 
+/**
+ * First-run onboarding. A user who already has a profile gets a short
+ * "you're set up" card instead of the wizard: onboarding saved its data, and
+ * editing it belongs to Settings and Channels, never to an empty form.
+ */
 export default function SetupPage() {
-  // The setup page is where a user without a profile lands, so it must not redirect itself.
-  const { data: profileData } = useProfileQuery();
-  const profile = profileData?.profile ?? null;
-  const lang = useLang();
   const t = useDict();
-  const { data: categoriesData } = useCategoriesQuery();
-  const { data: settingsData } = useSettingsQuery(undefined, { skip: !profile });
-  const { data: channelSetup } = useSpendingChannelsQuery(undefined, { skip: !profile });
-  const { data: splitsData } = useRecurringSplitsQuery(undefined, { skip: !profile });
+  const lang = useLang();
+  const { data: profileData, isError: profileError, isFetching: profileFetching, refetch: refetchProfile } = useProfileQuery();
+  const { data: categoriesData, isError: categoriesError, isFetching: categoriesFetching, refetch: refetchCategories } = useCategoriesQuery();
 
-  if (!categoriesData) return null;
-
-  let initial: SetupInitial | null = null;
-  if (profile && settingsData && channelSetup && splitsData) {
-    const s = settingsData;
-    const spendingChannels = channelSetup.spendingChannels;
-    const kindNameById = new Map(spendingChannels.map((channel) => [channel.id, channel.kindName]));
-    const incomeReceivingChannelId = channelSetup.incomeReceivingChannelId;
-    const receivingChannel = spendingChannels.find((channel) => channel.id === incomeReceivingChannelId);
-    const savedSplit = splitsData.recurringChannelSplits.find((split) => split.sourceChannelId === incomeReceivingChannelId);
-    const incomeSourceKey = receivingChannel ? foldText(receivingChannel.kindName) : undefined;
-    const incomeSplit: SetupIncomeSplit | undefined =
-      savedSplit && incomeSourceKey
-        ? {
-            sourceKey: incomeSourceKey,
-            mode: savedSplit.mode,
-            destinations: savedSplit.destinations
-              .filter((destination) => kindNameById.has(destination.channelId))
-              .map((destination) => ({
-                key: foldText(kindNameById.get(destination.channelId) ?? ""),
-                value:
-                  savedSplit.mode === "percentage"
-                    ? String((destination.shareBasisPoints ?? 0) / 100)
-                    : piastersToEgpText(destination.flatAmount ?? 0),
-              })),
-          }
-        : undefined;
-    initial = {
-      name: s.name,
-      language: s.language,
-      salary: piastersToEgpText(s.salary),
-      payDay: String(s.payDay),
-      fixedItems: s.fixedItems.map((i) => ({
-        name: i.name,
-        categoryKey: i.categoryKey,
-        expected: piastersToEgpText(i.expected),
-      })),
-      spendingChannels,
-      incomeSourceKey,
-      incomeSplit,
-    };
+  if (!profileData) {
+    return profileError && !profileFetching ? (
+      <LoadErrorCard message={t.loadFailed} retryLabel={t.retry} onRetry={() => void refetchProfile()} />
+    ) : (
+      <LoadCard label={t.loaderOpening} />
+    );
   }
 
-  return (
-    <div className="space-y-8">
-      {profile && <InstallPrompt t={t} />}
-      {profile && <ConnectTelegram lang={lang} />}
-      <SetupForm t={t} lang={lang} initial={initial} categories={categoriesData.categories} />
-      {profile && <CategoryManager t={t} categories={categoriesData.categories} />}
-      {profile && <ChangePasswordForm t={t} />}
-    </div>
-  );
+  if (profileData.profile) {
+    return (
+      <div className="sheet ruled pad-margin space-y-4 py-8 pe-5">
+        <h1 className="font-display text-2xl font-bold">{t.setupCompleteTitle}</h1>
+        <p className="text-ink-2">{t.setupCompleteBody}</p>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/dashboard" className={cn(buttonVariants(), "h-11")}>
+            {t.goDashboard}
+          </Link>
+          <Link href="/settings" className={cn(buttonVariants({ variant: "outline" }), "h-11")}>
+            {t.settingsTitle}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!categoriesData) {
+    return categoriesError && !categoriesFetching ? (
+      <LoadErrorCard message={t.loadFailed} retryLabel={t.retry} onRetry={() => void refetchCategories()} />
+    ) : (
+      <LoadCard label={t.loaderOpening} />
+    );
+  }
+
+  return <SetupForm t={t} lang={lang} categories={categoriesData.categories} />;
 }

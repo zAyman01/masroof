@@ -6,6 +6,7 @@ import {
   handleListRecoverableIncome,
   handleListSpendingChannels,
   handleRecoverIncomeReceivingChannel,
+  handleRenameSpendingChannel,
   handleReplaceSpendingChannels,
   handleSaveChannelSetup,
 } from "./handler";
@@ -17,4 +18,5 @@ spendingChannelsRoute.get("/overview", (c) => handleChannelOverview(c.var.userId
 spendingChannelsRoute.get("/recoverable-income", (c) => handleListRecoverableIncome(c.var.userId, c.var.db, c.req.query("date")));
 spendingChannelsRoute.post("/recover-income", (c) => handleRecoverIncomeReceivingChannel(c.req.raw, c.var.userId, c.var.db));
 spendingChannelsRoute.put("/", (c) => handleReplaceSpendingChannels(c.req.raw, c.var.userId, c.var.db));
+spendingChannelsRoute.patch("/:id", (c) => handleRenameSpendingChannel(c.req.raw, c.req.param("id"), c.var.userId, c.var.db));
 spendingChannelsRoute.post("/setup", (c) => handleSaveChannelSetup(c.req.raw, c.var.userId, c.var.db));

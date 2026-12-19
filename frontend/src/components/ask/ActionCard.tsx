@@ -95,11 +95,11 @@ function doneCopy(action: AgentAction, t: Dict): { text: string; href: string; l
     case "update_profile":
       return {
         text: action.kind === "upsert_fixed_item" ? t.actionDoneFixed : t.actionDoneProfile,
-        href: "/setup",
+        href: action.kind === "upsert_fixed_item" ? "/channels?view=fixed" : "/settings",
         linkLabel: t.actionViewSetup,
       };
     case "delete_fixed_item":
-      return { text: t.actionDoneFixedDeleted, href: "/setup", linkLabel: t.actionViewSetup };
+      return { text: t.actionDoneFixedDeleted, href: "/channels?view=fixed", linkLabel: t.actionViewSetup };
     case "create_target":
       return { text: t.actionDoneTarget, href: "/insights", linkLabel: t.actionViewInsights };
     case "delete_target":

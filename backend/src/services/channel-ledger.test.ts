@@ -12,6 +12,7 @@ import {
   insertChannelAwareTxns,
   insertChannelTransfer,
   recoverIncomeReceivingChannel,
+  renameSpendingChannel,
   replaceSpendingChannels,
   saveChannelSetup,
   saveRecurringChannelSplit,
@@ -501,6 +502,25 @@ describe("Goal claims against a Savings channel", () => {
     const overview = await channelOverview(db, userId, today, today);
     expect(overview.savings.actual).toBe(7000);
     expect(overview.savings.claimed).toBe(2000);
+  });
+
+  it("renames a channel in place and keeps its records attached", async () => {
+    const { db, userId, channels, incomeCategory } = await setup();
+    const cash = idFor(channels, "Cash");
+    await insertChannelAwareTxns(db, userId, "income", [
+      { date: today, amount: 100, type: "income", categoryId: incomeCategory.id, spendingChannelId: cash, merchantNorm: "", note: "", source: "form" },
+    ]);
+
+    const renamed = await renameSpendingChannel(db, userId, cash, "Wallet");
+    expect(renamed).toMatchObject({ id: cash, kindName: "Wallet", normalizedKindName: "wallet" });
+    expect((await listTxns(db, userId, cycle.start, cycle.end)).every((txn) => txn.spendingChannelId === cash)).toBe(true);
+  });
+
+  it("rejects renaming a channel onto another channel's name", async () => {
+    const { db, userId, channels } = await setup();
+    const cash = idFor(channels, "Cash");
+
+    await expect(renameSpendingChannel(db, userId, cash, "spending")).rejects.toMatchObject({ name: "ChannelTransferValidationError" });
   });
 });
 

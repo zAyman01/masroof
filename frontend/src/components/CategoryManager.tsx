@@ -65,7 +65,7 @@ function CategoryRow({
         <option value="fixed">{t.tagFixed}</option>
         <option value="variable">{t.tagVariable}</option>
       </NativeSelect>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="outline"

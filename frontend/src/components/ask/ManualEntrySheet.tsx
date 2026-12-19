@@ -110,7 +110,7 @@ export function ManualEntrySheet({
         if (e.target === ref.current) onClose();
       }}
       aria-labelledby={`${ids}-title`}
-      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-1.5rem))] overflow-hidden rounded-2xl border border-rule paper-stock p-0 text-ink shadow-[var(--shadow-2)] backdrop:bg-black/45 max-sm:mb-0 max-sm:max-h-[calc(100dvh-env(safe-area-inset-top)-1rem)] max-sm:w-full max-sm:rounded-b-none"
+      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-1.5rem))] overflow-hidden rounded-2xl border border-rule paper-stock p-0 text-ink shadow-[var(--shadow-2)] backdrop:bg-black/45 max-sm:mb-0 max-sm:max-h-[calc(100dvh-env(safe-area-inset-top)-1rem)] max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none"
     >
       <div className="flex max-h-[90dvh] flex-col max-sm:max-h-[calc(100dvh-env(safe-area-inset-top)-1rem)]">
         <header className="flex items-center justify-between gap-3 border-b border-rule px-5 py-4">
@@ -218,7 +218,7 @@ export function ManualEntrySheet({
               <Button
                 type="button"
                 variant="outline"
-                className="h-10 bg-paper"
+                className="h-11 bg-paper"
                 onClick={() => fileRef.current?.click()}
                 disabled={uploading || receipts.length >= MAX_RECEIPTS_PER_MESSAGE}
               >
@@ -236,7 +236,7 @@ export function ManualEntrySheet({
                     <button
                       type="button"
                       onClick={() => setReceipts((list) => list.filter((x) => x.id !== r.id))}
-                      className="absolute -top-1.5 -end-1.5 grid size-6 place-items-center rounded-full border border-rule bg-paper text-ink shadow-[var(--shadow-1)] hover:bg-paper-2"
+                      className="absolute -top-1.5 -end-1.5 grid size-6 place-items-center rounded-full border border-rule bg-paper text-ink shadow-[var(--shadow-1)] after:absolute after:-inset-2.5 hover:bg-paper-2"
                     >
                       <XIcon className="size-3" aria-hidden />
                       <span className="sr-only">{t.askPhotoRemove}</span>

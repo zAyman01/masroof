@@ -16,10 +16,10 @@ const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
  * Desktop navigation from `lg`: the notebook's edge. Each screen is an index tab; the active tab is
  * paper-coloured, marked with a red edge and pokes out over the page edge.
  */
-export function Sidebar({ t, hasSpendingChannels = false }: { t: Dict; hasSpendingChannels?: boolean }) {
+export function Sidebar({ t }: { t: Dict }) {
   const pathname = usePathname();
   const signOut = useSignOut();
-  const items = navigationItems(hasSpendingChannels);
+  const items = navigationItems();
   return (
     <aside className="fixed inset-y-0 start-0 z-30 hidden w-60 flex-col border-e border-rule bg-paper-2 py-4 ps-3 shadow-[inset_-10px_0_18px_-16px_rgb(0_0_0/0.35)] lg:flex rtl:shadow-[inset_10px_0_18px_-16px_rgb(0_0_0/0.35)]">
       <Link href="/dashboard" className={cn("mb-6 me-3 rounded-md px-2 py-1", focusRing)}>

@@ -50,7 +50,7 @@ export type SettingsDto = {
   language: "ar" | "en";
   salary: number;
   payDay: number;
-  fixedItems: Array<{ name: string; categoryKey: string; expected: number }>;
+  fixedItems: Array<{ id: number; name: string; categoryKey: string; expected: number }>;
 };
 
 /**
@@ -296,7 +296,27 @@ export const apiSlice = createApi({
     }),
     saveSettings: builder.mutation<unknown, SaveSettingsBody>({
       query: (body) => ({ url: "settings", method: "POST", body }),
-      invalidatesTags: ["Settings", "Profile", "Dashboard", "Ledger", "Goals"],
+      invalidatesTags: ["Settings", "Profile", "Dashboard", "Ledger", "Goals", "Categories"],
+    }),
+    updateProfile: builder.mutation<{ name: string; language: "ar" | "en"; salary: number; payDay: number }, { name?: string; salary?: string | number; payDay?: number; language?: "ar" | "en" }>({
+      query: (body) => ({ url: "settings/profile", method: "PATCH", body }),
+      invalidatesTags: ["Profile", "Settings", "Dashboard"],
+    }),
+    saveFixedItem: builder.mutation<unknown, { id?: number; name: string; categoryKey: string; expected: string }>({
+      query: (body) => ({ url: "settings/fixed-items", method: "POST", body }),
+      invalidatesTags: ["Settings", "Dashboard", "Insights"],
+    }),
+    deleteFixedItem: builder.mutation<unknown, number>({
+      query: (id) => ({ url: `settings/fixed-items/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Settings", "Dashboard", "Insights"],
+    }),
+    replaceSpendingChannels: builder.mutation<unknown, { kindNames: string[] }>({
+      query: (body) => ({ url: "spending-channels", method: "PUT", body }),
+      invalidatesTags: ["Channels", "Splits", "Dashboard"],
+    }),
+    renameSpendingChannel: builder.mutation<unknown, { id: number; kindName: string }>({
+      query: ({ id, ...body }) => ({ url: `spending-channels/${id}`, method: "PATCH", body }),
+      invalidatesTags: ["Channels", "Splits", "Dashboard"],
     }),
     createSpendingChannels: builder.mutation<unknown, { kindNames: string[]; incomeReceivingChannelKindName: string; incomeSplit?: unknown }>({
       query: (body) => ({ url: "spending-channels/setup", method: "POST", body }),
@@ -384,6 +404,11 @@ export const {
   useCreateCategoryMutation,
   useUpdateCategoryMutation,
   useSaveSettingsMutation,
+  useUpdateProfileMutation,
+  useSaveFixedItemMutation,
+  useDeleteFixedItemMutation,
+  useReplaceSpendingChannelsMutation,
+  useRenameSpendingChannelMutation,
   useCreateSpendingChannelsMutation,
   useUpsertRecurringSplitMutation,
   useDeleteRecurringSplitMutation,

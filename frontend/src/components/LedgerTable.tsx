@@ -114,7 +114,7 @@ export const LedgerTable = memo(function LedgerTable({
                           target="_blank"
                           rel="noreferrer"
                           data-cursor="zoom"
-                          className="block size-8 overflow-hidden rounded-sm border border-rule bg-paper-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          className="relative block size-8 overflow-hidden rounded-sm border border-rule bg-paper-2 outline-none after:absolute after:-inset-1.5 focus-visible:ring-2 focus-visible:ring-ring/50"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={safeUrl(e.url, { image: true })} alt={t.receiptPhoto} className="size-full object-cover" loading="lazy" />
@@ -126,7 +126,7 @@ export const LedgerTable = memo(function LedgerTable({
                     <div className="mt-1.5">
                       <Link
                         href={`/ask?chat=${encodeURIComponent(chatByTxn[r.id])}`}
-                        className="inline-flex min-h-8 items-center gap-1 rounded-full border border-green/35 bg-green-soft/60 px-2.5 py-1 text-[11px] font-bold text-green outline-none transition-colors hover:border-green hover:bg-green-soft focus-visible:ring-2 focus-visible:ring-ring/50"
+                        className="relative inline-flex min-h-8 items-center gap-1 rounded-full border border-green/35 bg-green-soft/60 px-2.5 py-1 text-[11px] font-bold text-green outline-none after:absolute after:-inset-1.5 transition-colors hover:border-green hover:bg-green-soft focus-visible:ring-2 focus-visible:ring-ring/50"
                       >
                         <MessageSquareTextIcon className="size-3" aria-hidden />
                         {t.ledgerOpenChat}

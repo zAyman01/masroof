@@ -69,7 +69,7 @@ export function ChannelTransferForm({
 
   return (
     <details className="rounded-lg border border-dashed border-rule p-4">
-      <summary className="cursor-pointer font-display text-xl font-bold">{t.addChannelTransfer}</summary>
+      <summary className="flex min-h-11 cursor-pointer items-center font-display text-xl font-bold">{t.addChannelTransfer}</summary>
       <p className="mt-1 text-sm text-ink-2">{t.transferHint}</p>
       <form onSubmit={submit} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-2">

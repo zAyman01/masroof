@@ -6,7 +6,7 @@ export const authInkButton =
   "inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-green px-6 text-base font-bold text-paper shadow-[0_3px_0_color-mix(in_srgb,var(--green)_55%,#000)] transition-[translate,background-color] duration-200 hover:-translate-y-0.5 active:translate-y-px disabled:pointer-events-none disabled:opacity-70 motion-reduce:transition-none";
 
 export const authInputClass =
-  "h-14 w-full rounded-md border-[1.5px] border-input bg-paper px-4 text-start rtl:text-right text-lg text-ink shadow-[inset_0_1px_0_rgb(0_0_0/0.04)] outline-none transition-[border-color] placeholder:text-pencil focus-visible:border-green focus-visible:ring-4 focus-visible:ring-green/20 aria-invalid:border-margin";
+  "h-14 w-full rounded-md border-[1.5px] border-input bg-paper px-4 text-start text-lg text-ink shadow-[inset_0_1px_0_rgb(0_0_0/0.04)] outline-none transition-[border-color] placeholder:text-pencil focus-visible:border-green focus-visible:ring-4 focus-visible:ring-green/20 aria-invalid:border-margin";
 
 export function AuthShell({ t, lang, children }: { t: Dict; lang: Lang; children: ReactNode }) {
   return (
