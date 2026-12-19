@@ -2,6 +2,7 @@
 
 // Throwaway mobile review: handwritten progress cards, with sample payments only.
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { CarFront, Check, HandCoins, PencilLine, Smartphone, UsersRound } from "lucide-react";
 import "./prototype.css";
 
@@ -111,6 +112,7 @@ export default function Daftar() {
           </svg>}
         </button>)}
       </nav>
+      {selected===0 && <Link className="kicker inline-flex min-h-11 items-center" href={`/prototype/daftar/schedule?lang=${ar?"ar":"en"}`}>{t("+ جدول أقساط جديد","+ New schedule")}</Link>}
       {groups[selected].ids.map(id=>{
         const p=plans[id];
         const Icon=icons[id];
