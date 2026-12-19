@@ -1,6 +1,6 @@
 "use client";
 
-// Throwaway: compare exceptions, inline edits and group selection via ?variant=A/B/C.
+// Throwaway: selected hybrid D, with the original A/B/C alternatives for comparison.
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -15,7 +15,9 @@ export default function Page() {
 
 function Schedule() {
   const params = useSearchParams();
-  const variant = params.get("variant") ?? "A";
+  const variant = params.get("variant") ?? "D";
+  const inline = variant==="B" || variant==="D";
+  const shortcuts = variant==="A" || variant==="D";
   const [ar, language] = useState(params.get("lang") !== "en");
   const [base, setBase] = useState("1000");
   const [count, setCount] = useState("6");
@@ -39,7 +41,6 @@ function Schedule() {
   const valid = ready && rows.every(r=>r.value);
   const total = rows.reduce((sum,r)=>sum+(r.value??0),0);
   const editing = stage==="edit";
-  const changed = rows.filter(r=>changes[r.i]!==undefined);
   function apply(ids:number[],text:string) {
     const next = {...changes};
     for(const id of ids) {
@@ -106,8 +107,8 @@ function Schedule() {
         }} disabled={n<4}>{t("جرّب ٣ تغييرات","Try 3 changes")}</button>
         <button className="ink" onClick={reset}>{t("دفعات متساوية","Equal payments")}</button>
       </div>}
-      {editing && variant==="A" && <details className="exception" open={changed.length>0 || undefined}>
-        <summary>{t("فيه دفعة مختلفة؟","Different payment?")}</summary>
+      {editing && shortcuts && <details className="exception">
+        <summary>{t("أول دفعة، آخر دفعة أو من تاريخ","First, last or from a date")}</summary>
         <div className="choose">
           <button aria-pressed={focus===0} onClick={()=>choose(0)}>{first}</button>
           <select aria-label={t("اختار دفعة","Choose payment")} value={focus} onChange={e=>choose(Number(e.target.value))}>
@@ -127,11 +128,11 @@ function Schedule() {
         </div>
         {editor}
       </>}
-      {editing && variant==="B" && <p className="kicker">{t("عدّل أي مبلغ في الجدول","Edit any amount below")}</p>}
+      {editing && inline && <p className="kicker">{t("عدّل أي مبلغ في الجدول","Edit any amount below")}</p>}
       <section>
         {rows.map(({i,date,value})=><div className={`entry ${changes[i]!==undefined?"changed":""}`} key={i}>
           <span>{i+1}</span><b>{date}</b>
-          {editing && variant==="B" ? <input aria-label={date} inputMode="decimal" value={changes[i]??base} onFocus={e=>e.target.select()} onChange={e=>apply([i],e.target.value)}/> :
+          {editing && inline ? <input aria-label={date} inputMode="decimal" value={changes[i]??base} onFocus={e=>e.target.select()} onChange={e=>apply([i],e.target.value)}/> :
             <span>{value?money(value):"—"}</span>}
           {editing && changes[i]!==undefined && <button aria-label={`${t("رجّع القسط","Reset")} ${date}`} onClick={()=>apply([i],base)}>↶</button>}
         </div>)}
@@ -145,6 +146,6 @@ function Schedule() {
         </button>}
       </div>
     </>}
-    <PrototypeSwitcher labels={[t("A · استثناءات","A · Exceptions"),t("B · جدول","B · Ledger"),t("C · تحديد","C · Select")]}/>
+    <PrototypeSwitcher labels={[t("D · اختصارات وجدول","D · A + B"),t("A · استثناءات","A · Exceptions"),t("B · جدول","B · Ledger"),t("C · تحديد","C · Select")]}/>
   </main>;
 }

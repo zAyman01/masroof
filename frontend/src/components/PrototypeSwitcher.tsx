@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 export function PrototypeSwitcher({ labels }: { labels: string[] }) {
   const router = useRouter();
   const params = useSearchParams();
-  const index = Math.max(0, labels.findIndex(label => label.startsWith(params.get("variant") ?? "A")));
+  const index = Math.max(0, labels.findIndex(label => label.startsWith(params.get("variant") ?? labels[0][0])));
   function cycle(step: number) {
     const query = new URLSearchParams(params);
     query.set("variant", labels[(index + step + labels.length) % labels.length][0]);
