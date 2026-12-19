@@ -1,3 +1,16 @@
+.daftar-demo.terms {
+  padding-bottom:100px;
+  & section {display:grid; margin-block:10px; gap:3px}
+  & .compact {grid-template-columns:1fr 1fr}
+  & section button {text-align:start; padding:6px 9px; border-radius:6px}
+  & section b, & summary {font:650 16px/1.5 var(--font-display)}
+  & small {display:block; font-size:13px}
+  & [aria-pressed=true] {background:var(--green-soft); color:var(--green)}
+  & article {display:grid; gap:9px}
+  & article strong {font-size:20px; width:fit-content}
+  & article p {font-size:14px}
+  & .receipt {border:1px solid var(--green); color:var(--green); border-radius:8px; font:650 16px/1.5 var(--font-display)}
+}
 .daftar-demo {
   --margin-x: 10px;
   --to-start: to left;

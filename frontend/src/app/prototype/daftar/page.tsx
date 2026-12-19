@@ -1,7 +1,9 @@
 "use client";
 
 // Throwaway mobile review: handwritten progress cards, with sample payments only.
-import { useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Terms } from "./Terms";
 import Link from "next/link";
 import { CarFront, Check, HandCoins, PencilLine, Smartphone, UsersRound } from "lucide-react";
 import "./prototype.css";
@@ -31,13 +33,19 @@ function PaymentMarks({ total, left, ar }: { total: number; left: number; ar: bo
   </>;
 }
 
-export default function Daftar() {
+export default function Page() {
+  return <Suspense><Daftar /></Suspense>;
+}
+
+function Daftar() {
+  const params = useSearchParams();
   const [ar, language] = useState(true);
   const [empty, blank] = useState(false);
   const [selected, select] = useState(0);
   const [paid, update] = useState([0,0,0,0]);
   const [editing, edit] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
+  if(params.has("variant")) return <Terms variant={params.get("variant")!} ar={ar} toggle={()=>language(!ar)}/>;
   const t = (arabic: string, english: string) => ar ? arabic : english;
   const money = (n: number) => <bdi>{n.toLocaleString("en-US", {maximumFractionDigits:2})} {t("ج.م","EGP")}</bdi>;
   const date = (day: number, month: number) => new Date(2027,month,day)
