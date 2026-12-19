@@ -1,20 +1,15 @@
 "use client";
 
-// Throwaway: which ?variant=A/B/C makes the next payment and finish line easiest to find?
-import { Suspense, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { PrototypeSwitcher } from "@/components/PrototypeSwitcher";
+// Throwaway mobile review: handwritten progress cards, with sample payments only.
+import { useRef, useState } from "react";
+import { CarFront, Check, HandCoins, PencilLine, Smartphone, UsersRound } from "lucide-react";
 import "./prototype.css";
 
-export default function Page() {
-  return <Suspense><Daftar /></Suspense>;
-}
+const icons = [Smartphone, UsersRound, CarFront, HandCoins];
 
-function Daftar() {
-  const variant = useSearchParams().get("variant") ?? "A";
+export default function Daftar() {
   const [ar, language] = useState(true);
   const [empty, blank] = useState(false);
-  const [screen, go] = useState("plans");
   const [selected, select] = useState(0);
   const [paid, update] = useState([0,0,0,0]);
   const [editing, edit] = useState(0);
@@ -34,21 +29,24 @@ function Daftar() {
     const due = Math.round((balance - Math.max(0,left-1)*p.amount)*100)/100;
     return {...p,i,balance,left,due,month:p.left-left};
   });
-  const ordered = [...plans].sort((a,b) =>
-    (a.left && a.day ? a.month*31+a.day : Infinity) - (b.left && b.day ? b.month*31+b.day : Infinity));
-  const thisCycle = ordered.filter(p=>p.day && !p.month && p.left);
+  const thisCycle = plans.filter(p=>p.day && !p.month && p.left);
   const total = empty ? 0 : thisCycle.reduce((n,p)=>n+p.due,0);
-  const current = plans[selected];
+  const upcoming = thisCycle[0];
+  const groups = [
+    {name:t("الأقساط","Installments"), ids:[0,2]},
+    {name:t("الجمعيات","Gam’eya"), ids:[1]},
+    {name:t("الديون","Debts"), ids:[3]},
+  ];
   const target = plans[editing];
   const title = t("أقساط وجمعيات","Installments & Gam’eya");
   const payday = t("قبل مرتب 25 يناير","Before payday · 25 Jan");
   const remaining = t("باقي","Remaining");
-  type Plan = typeof current;
+  type Plan = typeof target;
   function pay(p: Plan) {
-    return p.left ? <button className="pay" onClick={()=>{
+    return p.left ? <button className="pay" aria-label={`${t("سجّل دفعة","Record payment")} · ${p.name}`} onClick={()=>{
       edit(p.i);
       dialog.current?.showModal();
-    }}>{t("سجّل دفعة","Record payment")}</button> : null;
+    }}><PencilLine size={17}/>{t("سجّل دفعة","Record payment")}</button> : null;
   }
   function next(p: Plan) {
     if (!p.left) return t("خلصت","Settled");
@@ -57,67 +55,70 @@ function Daftar() {
   function finish(p: Plan) {
     return p.day && p.left ? <>{ar ? `باقي ${p.left} من ${p.total} · آخر دفعة` : `${p.left} of ${p.total} left · Last`} {date(p.day,p.month+p.left-1)}</> : null;
   }
-  function VariantA() {
-    return ordered.map(p=><article key={p.i}>
-      <strong>{next(p)}</strong>
-      <div className="line"><div><b>{p.name}</b><p>{p.kind}</p></div>{pay(p)}</div>
-      <p>{remaining} {money(p.balance)}</p><p>{finish(p)}</p>
-    </article>);
-  }
-  function VariantB() {
-    return [[0,2],[3],[1]].map((ids,i)=><section key={i}>
-      <h2>{[t("الأقساط","Installments"),t("ديون مرنة","Flexible debts"),t("الجمعيات","Gam’eya")][i]}</h2>
-      {ids.map(id=>{
+  return <main id="main" className="daftar-demo ruled" dir={t("rtl","ltr")} lang={t("ar","en")}>
+    <header className="page-head">
+      <div className="line">
+        <span className="kicker">{t("دفتر يناير 2027","January 2027")}</span>
+        <button onClick={()=>language(!ar)}>{t("English","عربي")}</button>
+      </div>
+      <h1 className="page-title">{title}</h1>
+    </header>
+    {empty ? <h2>{t("لسه مفيش أقساط أو جمعيات","No plans or circles yet")}</h2> : <>
+      <section className="summary" aria-live="polite">
+        <div>
+          <p>{payday}</p>
+          <strong>{money(total)}</strong>
+        </div>
+        {upcoming ? <button className="memo" aria-haspopup="dialog" onClick={()=>{
+          select(groups.findIndex(g=>g.ids.includes(upcoming.i)));
+          edit(upcoming.i);
+          dialog.current?.showModal();
+        }}>
+          <span className="tape" aria-hidden="true"/>
+          <small>{t("أقرب دفعة","Next up")}</small>
+          <b>{upcoming.name}</b>
+          <span>{upcoming.day} {t("يناير","Jan")} · {money(upcoming.due)}</span>
+        </button> : <span className="stamp">{t("مفيش دفعات قبل المرتب","Nothing due before payday")}</span>}
+      </section>
+      <nav aria-label={title}>
+        {groups.map((group,i)=><button key={i} aria-pressed={i===selected} onClick={()=>select(i)}>
+          {group.name}
+          {selected===i && <svg aria-hidden="true" viewBox="0 0 100 10" preserveAspectRatio="none">
+            <path d="M2 7Q41 -1 98 4Q63 4 21 9" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"/>
+          </svg>}
+        </button>)}
+      </nav>
+      {groups[selected].ids.map(id=>{
         const p=plans[id];
-        return <article key={id} className="card handwritten">
-          <div className="line"><b>{p.name}</b><small>{p.kind}</small></div>
-          <strong>{remaining} {money(p.balance)}</strong>
-          {!!p.day && <><progress max={p.total} value={p.total-p.left}/><p>{finish(p)}</p></>}
-          <div className="line"><b>{next(p)}</b>{pay(p)}</div>
+        const Icon=icons[id];
+        return <article key={id}>
+          <div className="line">
+            <h2><Icon size={23} strokeWidth={1.7}/>{p.name}</h2>
+            <div className="balance">{remaining} <b>{money(p.balance)}</b></div>
+          </div>
+          {selected!==0 && <span className="annotation">{p.kind}</span>}
+          {!!p.day && p.left>0 && <>
+            <div className="marks" aria-hidden="true">
+              {p.total>12 ? <span><i className="hatch" style={{width:`${100*(p.total-p.left)/p.total}%`}}/></span> :
+                Array.from({length:p.total},(_,i)=><span key={i}>
+                  {i<p.total-p.left && <Check strokeWidth={3} size={18}/>}
+                </span>)}
+            </div>
+            <p>{finish(p)}</p>
+          </>}
+          <div className="line due">
+            {p.left ? <div>{p.day ? <>{date(p.day,p.month)}<b>{money(p.due)}</b></> : next(p)}</div> :
+              <span className="stamp">{next(p)}</span>}
+            {pay(p)}
+          </div>
         </article>;
       })}
-    </section>);
-  }
-  function VariantC() {
-    return <>
-      <div className="grid grid-cols-2 gap-2 py-4">{plans.map(p=>
-        <button key={p.i} aria-pressed={selected===p.i} onClick={()=>select(p.i)}>{p.name}</button>)}</div>
-      <section className="text-center">
-        <p>{current.kind}</p><h2>{current.name}</h2>
-        <p>{t("الدفعة الجاية","Next payment")}</p>
-        <strong>{next(current)}</strong>
-        <article>{remaining}<strong>{money(current.balance)}</strong>{finish(current)}</article>
-      </section>
-      <div className="fixed inset-x-4 bottom-20 mx-auto max-w-sm [&>button]:w-full">{pay(current)}</div>
-    </>;
-  }
-  return <main id="main" className="daftar-demo" dir={t("rtl","ltr")} lang={t("ar","en")}>
-    <header className="line">
-      <small>{t("تجربة · ٥ يناير ٢٠٢٧","Demo · 5 Jan 2027")}</small>
-      <button onClick={()=>blank(!empty)}>{empty?t("أمثلة","Samples"):t("فاضي","Empty")}</button>
-      <button onClick={()=>language(!ar)}>{t("English","عربي")}</button>
-    </header>
-    <nav className="line">{[t("الرئيسية","Home"),t("وسائل الصرف","Channels"),t("الدفتر","Daftar")].map((label,i)=>{
-      const key=["home","fixed","plans"][i];
-      return <button key={key} aria-pressed={screen===key} onClick={()=>go(key)}>{label}</button>;
-    })}</nav>
-    {screen==="fixed" && <><h1>{t("وسائل الصرف","Spending Channels")}</h1>
-      <h2>{t("المصاريف الثابتة","Fixed Costs")}</h2>
-      <article className="line">{t("الإيجار","Rent")}{money(3500)}</article>
-      <article className="line">{t("النت","Internet")}{money(400)}</article>
-      <button className="pay w-full" onClick={()=>go("plans")}>{title} {t("←","→")}</button></>}
-    {screen==="home" && <><h1>{t("الرئيسية","Home")}</h1>
-      <button className="card w-full text-start" onClick={()=>go("plans")}>
-        {title} {t("←","→")}<strong>{money(total)}</strong>{payday}
-        {!empty && thisCycle.length>0 && <p>{thisCycle[0].name} · {next(thisCycle[0])}</p>}
-      </button></>}
-    {screen==="plans" && <><h1>{title}</h1>
-      {empty ? <article><h2>{t("لسه مفيش أقساط أو جمعيات","No plans or circles yet")}</h2>
-        <button className="pay" onClick={()=>blank(false)}>{t("جرّب بأمثلة","Try sample plans")}</button></article> :
-        <><div className="line summary">{payday}<b>{money(total)}</b></div>
-          {variant==="B"? <VariantB/>:variant==="C"? <VariantC/>:<VariantA/>}</>}
     </>}
-    {paid.some(Boolean) && !empty && <button onClick={()=>update([0,0,0,0])}>{t("صفّر دفعات التجربة","Reset demo payments")}</button>}
+    <footer className="line">
+      <small>{t("بيانات تجريبية","Sample data")}</small>
+      <button onClick={()=>blank(!empty)}>{empty?t("اعرض الأمثلة","Show samples"):t("دفتر فاضي","Empty page")}</button>
+      {paid.some(Boolean) && !empty && <button onClick={()=>update([0,0,0,0])}>{t("صفّر الدفعات","Reset payments")}</button>}
+    </footer>
     <dialog ref={dialog} className="sheet" onClose={e=>e.currentTarget.querySelector("form")?.reset()}>
       <form onSubmit={e=>{
         e.preventDefault();
@@ -133,6 +134,5 @@ function Daftar() {
           <button className="pay">{t("تأكيد الدفعة","Confirm payment")}</button></div>
       </form>
     </dialog>
-    <PrototypeSwitcher labels={[t("A · بالمواعيد","A · By date"),t("B · التقدم","B · Progress"),t("C · خطة واحدة","C · One plan")]}/>
   </main>;
 }
