@@ -18,6 +18,19 @@
   & article {border-bottom:1px solid var(--rule); padding:12px 0}
   & p {font-size:14px; color:var(--ink-2)}
   & .card {padding:14px; border:1px solid var(--rule); border-radius:12px; margin-bottom:12px}
+  & .handwritten {
+    font-family:var(--font-display);
+    border-radius:3px;
+    border-inline-start:2px solid var(--margin);
+    box-shadow:var(--shadow-1);
+    background:repeating-linear-gradient(transparent 0 31px, color-mix(in srgb,var(--rule) 40%, transparent) 31px 32px);
+  }
+  & .handwritten .line:first-child b {font-size:21px}
+  & .handwritten small {font-size:15px; color:var(--blue); transform:rotate(-3deg)}
+  & .handwritten p {font:14px/1.7 var(--font-alexandria),sans-serif; margin-bottom:6px}
+  & .handwritten progress {display:block; margin:8px 0; height:6px; border-radius:6px; overflow:hidden}
+  & progress::-webkit-progress-bar {background:var(--rule)}
+  & progress::-webkit-progress-value {background:var(--green)}
   & progress {width:100%; height:12px; accent-color:var(--green)}
   & .pay {background:var(--green); color:var(--paper); font-weight:600}
   & dialog {margin:auto auto 0; width:min(100%,440px); background:var(--paper); color:var(--ink); padding:20px; border-radius:20px 20px 0 0}

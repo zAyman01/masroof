@@ -69,7 +69,7 @@ function Daftar() {
       <h2>{[t("الأقساط","Installments"),t("ديون مرنة","Flexible debts"),t("الجمعيات","Gam’eya")][i]}</h2>
       {ids.map(id=>{
         const p=plans[id];
-        return <article key={id} className="card">
+        return <article key={id} className="card handwritten">
           <div className="line"><b>{p.name}</b><small>{p.kind}</small></div>
           <strong>{remaining} {money(p.balance)}</strong>
           {!!p.day && <><progress max={p.total} value={p.total-p.left}/><p>{finish(p)}</p></>}
@@ -97,11 +97,12 @@ function Daftar() {
       <button onClick={()=>blank(!empty)}>{empty?t("أمثلة","Samples"):t("فاضي","Empty")}</button>
       <button onClick={()=>language(!ar)}>{t("English","عربي")}</button>
     </header>
-    <nav className="line">{[t("الرئيسية","Home"),t("الثوابت","Fixed Costs"),t("الدفتر","Daftar")].map((label,i)=>{
+    <nav className="line">{[t("الرئيسية","Home"),t("وسائل الصرف","Channels"),t("الدفتر","Daftar")].map((label,i)=>{
       const key=["home","fixed","plans"][i];
       return <button key={key} aria-pressed={screen===key} onClick={()=>go(key)}>{label}</button>;
     })}</nav>
-    {screen==="fixed" && <><h1>{t("المصاريف الثابتة","Fixed Costs")}</h1>
+    {screen==="fixed" && <><h1>{t("وسائل الصرف","Spending Channels")}</h1>
+      <h2>{t("المصاريف الثابتة","Fixed Costs")}</h2>
       <article className="line">{t("الإيجار","Rent")}{money(3500)}</article>
       <article className="line">{t("النت","Internet")}{money(400)}</article>
       <button className="pay w-full" onClick={()=>go("plans")}>{title} {t("←","→")}</button></>}
