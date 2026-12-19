@@ -1,11 +1,12 @@
 "use client";
 
 import { useId } from "react";
+import { NumInput } from "@/components/NumInput";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import type { Dict } from "@/lib/i18n";
+import { channelKindName } from "@/lib/channel-kind";
+import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 
 function idPart(value: string): string {
   return value.replace(/\s+/g, "-");
@@ -17,6 +18,7 @@ export type IncomeSplitDestination = { key: string; value: string };
 
 export function IncomeSplitEditor({
   t,
+  lang,
   channels,
   sourceKey,
   mode,
@@ -30,6 +32,7 @@ export function IncomeSplitEditor({
   showActions = true,
 }: {
   t: Dict;
+  lang: Lang;
   channels: IncomeSplitChannel[];
   sourceKey: string;
   mode: IncomeSplitMode;
@@ -51,7 +54,7 @@ export function IncomeSplitEditor({
         <div className="space-y-2">
           <Label htmlFor={`${ids}-source`}>{t.incomeReceivingChannel}</Label>
           <NativeSelect id={`${ids}-source`} value={sourceKey} onChange={(e) => onSourceChange(e.target.value)}>
-            {channels.map((channel) => <option key={channel.key} value={channel.key}>{channel.kindName}</option>)}
+            {channels.map((channel) => <option key={channel.key} value={channel.key}>{channelKindName(channel.kindName, lang)}</option>)}
           </NativeSelect>
         </div>
         <div className="space-y-2">
@@ -68,15 +71,16 @@ export function IncomeSplitEditor({
           const row = destinations.find((destination) => destination.key === channel.key);
           const fieldId = `${ids}-destination-${idPart(channel.key)}`;
           return (
-            <div key={channel.key} className="grid grid-cols-[1fr_8rem] items-end gap-2">
-              <Label htmlFor={fieldId}>{channel.kindName}</Label>
-              <Input
+            <div key={channel.key} className="grid grid-cols-[minmax(0,1fr)_7rem] items-end gap-2 sm:grid-cols-[1fr_8rem]">
+              <Label htmlFor={fieldId}>{channelKindName(channel.kindName, lang)}</Label>
+              <NumInput
                 id={fieldId}
+                lang={lang}
                 className="num h-11"
                 inputMode="decimal"
-                placeholder={mode === "percentage" ? "25" : t.placeholderAmount}
+                placeholder={mode === "percentage" ? localDigits("25", lang) : t.placeholderAmount}
                 value={row?.value ?? ""}
-                onChange={(e) => onDestinationChange(channel.key, e.target.value)}
+                onChange={(value) => onDestinationChange(channel.key, value)}
               />
             </div>
           );

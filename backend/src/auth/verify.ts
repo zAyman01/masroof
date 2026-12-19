@@ -1,48 +1,68 @@
-import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { errors } from "jose";
+import type { Db } from "../db/types";
+import { jwtSecret } from "./env";
+import { verifyAccessToken } from "./jwt";
+import { isSessionActive } from "./sessions";
 
 /**
- * Verifies a bearer token and returns the auth id (`sub`) plus the account email when the token
- * carries one. Throws on any failure.
+ * Verifies one of our access tokens and returns the AuthAccount id (`sub`) plus its current email.
+ * Throws on any failure.
  */
-export type VerifyToken = (token: string) => Promise<{ authId: string; email?: string | null }>;
+export type VerifyToken = (token: string) => Promise<{ authAccountId: string; email?: string | null; sessionId?: string }>;
 
-/** The signing keys could not be fetched (network, timeout, bad JWKS response): not the token's fault. */
+/** Auth could not be checked for a reason that is not the token's fault (config, database). */
 export class AuthUnavailableError extends Error {
   constructor() {
-    super("auth key set unavailable");
+    super("auth unavailable");
     this.name = "AuthUnavailableError";
   }
 }
 
-export function createVerifier(opts: { issuer: string; jwks: JWTVerifyGetKey }): VerifyToken {
+/**
+ * The production verifier: checks the HS256 signature, then proves the session row is still
+ * active (revoked sessions and the 90-day absolute cap are rejected immediately) and that the
+ * account still exists. The email is read from the account so a handler never trusts a stale
+ * claim.
+ *
+ * The secret is resolved lazily so a missing `JWT_SECRET` surfaces as 503 rather than as a 401
+ * that would silently sign everyone out.
+ */
+export function sessionVerifier(getDb: () => Promise<Db>, options: { secret?: Uint8Array } = {}): VerifyToken {
+  let secret = options.secret;
   return async (token) => {
-    let payload;
-    try {
-      ({ payload } = await jwtVerify(token, opts.jwks, {
-        issuer: opts.issuer,
-        audience: "authenticated",
-        algorithms: ["ES256", "RS256"],
-        // Absorbs clock skew between this server and Supabase.
-        clockTolerance: 30,
-      }));
-    } catch (e) {
-      // jose reports token problems as JOSEErrors; anything else (or a JWKS fetch failure) means
-      // the key set is unreachable, which must not look like an expired session to the client.
-      if (e instanceof errors.JWKSTimeout || e instanceof errors.JWKSInvalid || !(e instanceof errors.JOSEError)) {
+    if (!secret) {
+      try {
+        secret = jwtSecret();
+      } catch {
         throw new AuthUnavailableError();
       }
-      throw e;
     }
-    if (typeof payload.sub !== "string" || payload.sub === "") throw new errors.JWTInvalid("token has no sub");
-    return { authId: payload.sub, email: typeof payload.email === "string" ? payload.email : null };
-  };
-}
+    // A bad signature, expiry, issuer/audience or missing claim is a token problem: let it reject.
+    const claims = await verifyAccessToken(token, { secret });
 
-/** Verifier for Supabase Auth access tokens, checked against the project's JWKS. */
-export function supabaseVerifier(env: NodeJS.ProcessEnv = process.env): VerifyToken {
-  const url = env.SUPABASE_URL?.replace(/\/+$/, "");
-  if (!url) throw new Error("SUPABASE_URL not set");
-  const issuer = `${url}/auth/v1`;
-  const jwks = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
-  return createVerifier({ issuer, jwks });
+    let db: Db;
+    try {
+      db = await getDb();
+    } catch {
+      throw new AuthUnavailableError();
+    }
+
+    let active: boolean;
+    try {
+      active = await isSessionActive(db, claims.sessionId);
+    } catch {
+      throw new AuthUnavailableError();
+    }
+    if (!active) throw new errors.JWTInvalid("session is not active");
+
+    let account: Awaited<ReturnType<Db["getAuthAccountById"]>>;
+    try {
+      account = await db.getAuthAccountById(claims.authAccountId);
+    } catch {
+      throw new AuthUnavailableError();
+    }
+    if (!account) throw new errors.JWTInvalid("account is gone");
+
+    return { authAccountId: claims.authAccountId, email: account.email, sessionId: claims.sessionId };
+  };
 }

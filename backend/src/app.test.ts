@@ -1,12 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import { getDb, migrate, type Db } from "./db/client";
-import { createUserForAuth } from "./db/repo";
+import { createUserForAuthAccount } from "./db/repo";
 import { AuthUnavailableError, type VerifyToken } from "./auth/verify";
 
 const fake: VerifyToken = async (t) => {
   if (!t.startsWith("ok:")) throw new Error("bad token");
-  return { authId: t.slice(3) };
+  return { authAccountId: t.slice(3) };
 };
 
 let db: Db;
@@ -43,8 +43,9 @@ describe("auth", () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "auth unavailable" });
   });
-  it("/api/categories needs no token", async () => {
-    const res = await get("/api/categories");
+  it("/api/categories needs a session", async () => {
+    expect((await get("/api/categories")).status).toBe(401);
+    const res = await get("/api/categories", { authorization: "Bearer ok:new" });
     expect(res.status).toBe(200);
     expect((await res.json()).categories.length).toBeGreaterThan(0);
   });
@@ -56,8 +57,7 @@ describe("auth", () => {
   });
 });
 
-describe("cors", () => {
-  const preflight = (origin: string) =>
+describe("cors", () => {  const preflight = (origin: string) =>
     app.request("/api/dashboard", {
       method: "OPTIONS",
       headers: { origin, "access-control-request-method": "GET" },
@@ -74,11 +74,24 @@ describe("cors", () => {
     const res = await preflight("http://localhost:3000");
     expect(res.headers.get("access-control-expose-headers")?.toLowerCase()).toContain("retry-after");
   });
+
+  it("answers a preflight without tripping the housekeeping sweep", async () => {
+    // The CORS middleware answers a preflight and never calls the rest of the chain, so the
+    // sweep must not run with no database behind it.
+    const errors: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args);
+    });
+    const res = await preflight("http://localhost:3000");
+    expect(res.status).toBe(204);
+    expect(errors).toEqual([]);
+    spy.mockRestore();
+  });
 });
 
 describe("security headers", () => {
   it("sets the hardening headers on an API response", async () => {
-    const res = await get("/api/categories");
+    const res = await get("/api/categories", { authorization: "Bearer ok:new" });
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("x-frame-options")).toBe("DENY");
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
@@ -89,11 +102,6 @@ describe("security headers", () => {
   it("marks an authenticated response as no-store", async () => {
     const res = await get("/api/profile", { authorization: "Bearer ok:new" });
     expect(res.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("leaves the public category list cacheable", async () => {
-    const res = await get("/api/categories");
-    expect(res.headers.get("cache-control")).toContain("public");
   });
 });
 
@@ -115,7 +123,7 @@ describe("input guards", () => {
   const authed = { authorization: "Bearer ok:user-a" };
 
   it("400 for a malformed ?today= (never reaches the ledger)", async () => {
-    await createUserForAuth(db, "user-a", { name: "A", language: "en", salary: 100000, payDay: 1 });
+    await createUserForAuthAccount(db, "user-a", { name: "A", language: "en", salary: 100000, payDay: 1 });
     for (const path of ["/api/dashboard", "/api/ledger", "/api/insights"]) {
       expect((await get(`${path}?today=garbage`, authed)).status).toBe(400);
       expect((await get(`${path}?today=2026-02-30`, authed)).status).toBe(400);

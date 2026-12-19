@@ -1,3 +1,4 @@
+import { pruneAuthTokens } from "../auth/email-tokens";
 import type { Db } from "./client";
 
 /**
@@ -39,6 +40,7 @@ export async function sweepExpired(db: Db, nowMs = Date.now()): Promise<number> 
   let removed = 0;
   try {
     removed += await db.deleteExpiredCounters(nowSec);
+    removed += await pruneAuthTokens(db, nowSec);
     removed += await db.deleteExpiredPendingDrafts(nowSec);
     removed += await db.deleteExpiredTelegramLinkTokens(nowSec);
     removed += await db.deleteOldTelegramMediaGroups(nowSec - MEDIA_GROUP_TTL_SEC);

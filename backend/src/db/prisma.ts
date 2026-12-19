@@ -11,12 +11,18 @@ import {
   type TxnSource,
   type TxnType,
 } from "../../generated/prisma/client";
-import type { Category, Piasters, Txn } from "@masroof/domain/types";
+import type { Piasters, Txn } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
 import { PrismaTelegramStore } from "../telegram/prisma-store";
 import type { TelegramStore } from "../telegram/store";
 import type {
   Db,
+  AuthAccountRow,
+  AuthSessionRow,
+  AuthTokenPurpose as AuthTokenPurposeRow,
+  AuthTokenRow,
+  NewAuthAccount,
+  NewAuthToken,
   Evidence,
   ChannelTransfer,
   ChannelTransferPatch,
@@ -45,6 +51,9 @@ import type {
   UpdateUser,
   TxnPatch,
   User,
+  CategoryPatch,
+  CategoryRow,
+  NewCategory,
 } from "./types";
 
 type Client = PrismaClient | Prisma.TransactionClient;
@@ -130,22 +139,87 @@ export class PrismaDb implements Db {
     });
   }
 
-  async listCategories(): Promise<Category[]> {
-    const rows = await this.client.category.findMany({ orderBy: { id: "asc" } });
+  async listCategories(userId?: number | null): Promise<CategoryRow[]> {
+    const where = userId === null || userId === undefined ? { userId: null } : { OR: [{ userId: null }, { userId }] };
+    const rows = await this.client.category.findMany({ where, orderBy: { id: "asc" } });
     return rows.map((c) => ({
       id: c.id,
       key: c.key,
+      userId: c.userId,
+      archived: c.archived,
       nameAr: c.nameAr,
       nameEn: c.nameEn,
       kind: c.kind,
       nature: c.nature,
       essential: c.essential,
-    })) as Category[];
+    })) as CategoryRow[];
   }
 
   async categoryIdByKey(key: string): Promise<number | null> {
     const row = await this.client.category.findUnique({ where: { key }, select: { id: true } });
     return row?.id ?? null;
+  }
+
+  async getCategory(id: number): Promise<CategoryRow | null> {
+    const c = await this.client.category.findUnique({ where: { id } });
+    if (!c) return null;
+    return {
+      id: c.id,
+      key: c.key,
+      userId: c.userId,
+      archived: c.archived,
+      nameAr: c.nameAr,
+      nameEn: c.nameEn,
+      kind: c.kind,
+      nature: c.nature,
+      essential: c.essential,
+    } as CategoryRow;
+  }
+
+  async createCategory(category: NewCategory): Promise<CategoryRow> {
+    const c = await this.client.category.create({
+      data: {
+        userId: category.userId,
+        key: category.key,
+        nameAr: category.nameAr,
+        nameEn: category.nameEn,
+        kind: category.kind as CategoryKind,
+        nature: category.nature as Nature,
+        essential: false,
+      },
+    });
+    return {
+      id: c.id,
+      key: c.key,
+      userId: c.userId,
+      archived: c.archived,
+      nameAr: c.nameAr,
+      nameEn: c.nameEn,
+      kind: c.kind,
+      nature: c.nature,
+      essential: c.essential,
+    } as CategoryRow;
+  }
+
+  async updateCategory(userId: number, id: number, patch: CategoryPatch): Promise<CategoryRow | null> {
+    const { count } = await this.client.category.updateMany({
+      where: { id, userId },
+      data: {
+        ...(patch.nameAr !== undefined ? { nameAr: patch.nameAr } : {}),
+        ...(patch.nameEn !== undefined ? { nameEn: patch.nameEn } : {}),
+        ...(patch.nature !== undefined ? { nature: patch.nature as Nature } : {}),
+        ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
+      },
+    });
+    return count === 0 ? null : this.getCategory(id);
+  }
+
+  async pinCategoryNature(userId: number, categoryId: number, nature: Nature): Promise<number> {
+    const { count } = await this.client.transaction.updateMany({
+      where: { userId, categoryId, natureOverride: null },
+      data: { natureOverride: nature },
+    });
+    return count;
   }
 
   async createUser(u: NewUser): Promise<number> {
@@ -156,16 +230,22 @@ export class PrismaDb implements Db {
     return row.id;
   }
 
-  async userIdByAuthId(authId: string): Promise<number | null> {
-    const row = await this.client.user.findUnique({ where: { authId }, select: { id: true } });
+  async userIdByAuthAccountId(authAccountId: string): Promise<number | null> {
+    const row = await this.client.user.findUnique({ where: { authAccountId }, select: { id: true } });
     return row?.id ?? null;
   }
 
-  async createUserForAuth(authId: string, u: NewUser): Promise<number> {
+  async createUserForAuthAccount(authAccountId: string, u: NewUser): Promise<number> {
     try {
       const row = await this.client.user.upsert({
-        where: { authId },
-        create: { ...u, incomeReceivingChannelId: u.incomeReceivingChannelId ?? null, language: u.language as Language, authId, createdAt: nowSec() },
+        where: { authAccountId },
+        create: {
+          ...u,
+          incomeReceivingChannelId: u.incomeReceivingChannelId ?? null,
+          language: u.language as Language,
+          authAccountId,
+          createdAt: nowSec(),
+        },
         update: {},
         select: { id: true },
       });
@@ -173,7 +253,7 @@ export class PrismaDb implements Db {
     } catch (e) {
       // A concurrent upsert won the insert race; return the row it created.
       if (!isUniqueViolation(e)) throw e;
-      const row = await this.client.user.findUnique({ where: { authId }, select: { id: true } });
+      const row = await this.client.user.findUnique({ where: { authAccountId }, select: { id: true } });
       if (!row) throw e;
       return row.id;
     }
@@ -261,7 +341,7 @@ export class PrismaDb implements Db {
     userId: number,
     from: string,
     to: string,
-    page: { limit: number; cursor?: TxnCursor | null },
+    page: { limit: number; cursor?: TxnCursor | null; categoryId?: number },
   ): Promise<TxnPage> {
     const cursor = page.cursor ?? null;
     const rows = await this.client.transaction.findMany({
@@ -269,6 +349,7 @@ export class PrismaDb implements Db {
         userId,
         deletedAt: null,
         date: { gte: from, lte: to },
+        ...(page.categoryId !== undefined ? { categoryId: page.categoryId } : {}),
         ...(cursor
           ? { OR: [{ date: { lt: cursor.date } }, { date: cursor.date, id: { lt: cursor.id } }] }
           : {}),
@@ -287,7 +368,8 @@ export class PrismaDb implements Db {
   }
 
   /** Totals over a window of the ledger, computed in the database rather than in JavaScript. */
-  async ledgerTotals(userId: number, from: string, to: string): Promise<LedgerTotals> {
+  async ledgerTotals(userId: number, from: string, to: string, categoryId?: number): Promise<LedgerTotals> {
+    const categoryFilter = categoryId !== undefined ? Prisma.sql`AND "category_id" = ${categoryId}` : Prisma.empty;
     const rows = await this.client.$queryRaw<
       Array<{ year: string; month: string; count: number; spent: string; income: string }>
     >`
@@ -302,6 +384,7 @@ export class PrismaDb implements Db {
         AND "deleted_at" IS NULL
         AND "date" >= ${from}
         AND "date" <= ${to}
+        ${categoryFilter}
       GROUP BY 1, 2
       ORDER BY 1 DESC, 2 DESC
     `;
@@ -456,6 +539,11 @@ export class PrismaDb implements Db {
       data: { userId, kindName, normalizedKindName, createdAt: nowSec() },
     });
     return toSpendingChannel(row);
+  }
+
+  async renameSpendingChannel(userId: number, id: number, kindName: string, normalizedKindName: string): Promise<boolean> {
+    const result = await this.client.spendingChannel.updateMany({ where: { id, userId }, data: { kindName, normalizedKindName } });
+    return result.count > 0;
   }
 
   async setSpendingChannelArchived(userId: number, id: number, archived: boolean): Promise<boolean> {
@@ -931,6 +1019,115 @@ export class PrismaDb implements Db {
   async deleteTarget(userId: number, id: number): Promise<boolean> {
     const result = await this.client.target.deleteMany({ where: { id, userId } });
     return result.count > 0;
+  }
+
+  async createAuthAccount(a: NewAuthAccount): Promise<AuthAccountRow> {
+    const row = await this.client.authAccount.create({
+      data: {
+        id: a.id,
+        email: a.email,
+        passwordHash: a.passwordHash,
+        createdAt: a.nowSec,
+        updatedAt: a.nowSec,
+      },
+    });
+    return row;
+  }
+
+  async getAuthAccountByEmail(email: string): Promise<AuthAccountRow | null> {
+    return this.client.authAccount.findUnique({ where: { email } });
+  }
+
+  async getAuthAccountById(id: string): Promise<AuthAccountRow | null> {
+    return this.client.authAccount.findUnique({ where: { id } });
+  }
+
+  async setAuthAccountEmailVerified(id: string, nowSec: number): Promise<void> {
+    await this.client.authAccount.updateMany({
+      where: { id },
+      data: { emailVerifiedAt: nowSec, updatedAt: nowSec },
+    });
+  }
+
+  async updateAuthAccountPassword(id: string, passwordHash: string, nowSec: number): Promise<void> {
+    await this.client.authAccount.updateMany({ where: { id }, data: { passwordHash, updatedAt: nowSec } });
+  }
+
+  async insertAuthSession(row: AuthSessionRow): Promise<void> {
+    await this.client.authSession.create({ data: row });
+  }
+
+  async getAuthSessionById(id: string): Promise<AuthSessionRow | null> {
+    return this.client.authSession.findUnique({ where: { id } });
+  }
+
+  async getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null> {
+    return this.client.authSession.findUnique({ where: { refreshTokenHash } });
+  }
+
+  async revokeAuthSessionIfActive(id: string, revokedAt: number): Promise<boolean> {
+    const result = await this.client.authSession.updateMany({
+      where: { id, revokedAt: null },
+      data: { revokedAt },
+    });
+    return result.count > 0;
+  }
+
+  async revokeAuthSessionFamily(familyId: string, revokedAt: number): Promise<number> {
+    const result = await this.client.authSession.updateMany({
+      where: { familyId, revokedAt: null },
+      data: { revokedAt },
+    });
+    return result.count;
+  }
+
+  async revokeAuthAccountSessions(authAccountId: string, revokedAt: number, exceptFamilyId?: string): Promise<number> {
+    const result = await this.client.authSession.updateMany({
+      where: {
+        authAccountId,
+        revokedAt: null,
+        ...(exceptFamilyId === undefined ? {} : { familyId: { not: exceptFamilyId } }),
+      },
+      data: { revokedAt },
+    });
+    return result.count;
+  }
+
+  async insertAuthToken(t: NewAuthToken): Promise<void> {
+    await this.client.authToken.create({ data: t });
+  }
+
+  async findAuthTokenByHash(tokenHash: string): Promise<AuthTokenRow | null> {
+    return this.client.authToken.findUnique({ where: { tokenHash } });
+  }
+
+  async consumeAuthToken(id: string, usedAt: number): Promise<boolean> {
+    const result = await this.client.authToken.updateMany({
+      where: { id, usedAt: null },
+      data: { usedAt },
+    });
+    return result.count > 0;
+  }
+
+  async voidAuthTokens(authAccountId: string, purpose: AuthTokenPurposeRow, usedAt: number): Promise<number> {
+    const result = await this.client.authToken.updateMany({
+      where: { authAccountId, purpose, usedAt: null },
+      data: { usedAt },
+    });
+    return result.count;
+  }
+
+  async listAuthTokenCreatedAt(authAccountId: string, purpose: AuthTokenPurposeRow, sinceSec: number): Promise<number[]> {
+    const rows = await this.client.authToken.findMany({
+      where: { authAccountId, purpose, createdAt: { gt: sinceSec } },
+      select: { createdAt: true },
+    });
+    return rows.map((row) => row.createdAt);
+  }
+
+  async deleteAuthTokensCreatedBefore(cutoffSec: number): Promise<number> {
+    const result = await this.client.authToken.deleteMany({ where: { createdAt: { lt: cutoffSec } } });
+    return result.count;
   }
 
   async countRows(table: TableName): Promise<number> {

@@ -11,7 +11,7 @@ import { getDb as defaultGetDb, type Db } from "./db/client";
 import { sweepExpired } from "./db/sweep";
 import { provideDb, requireAuth, resolveUser, type AppEnv, type RefreshSession } from "./auth/middleware";
 import { originsFromEnv } from "./auth/origins";
-import { supabaseVerifier, type VerifyToken } from "./auth/verify";
+import { sessionVerifier, type VerifyToken } from "./auth/verify";
 import { authOriginGuard, authRoute } from "./routes/auth/route";
 import { agentRoute } from "./routes/agent/route";
 import { categoriesRoute } from "./routes/categories/route";
@@ -46,7 +46,6 @@ export { originsFromEnv };
  * signed in; /api/auth/session is not listed, so it stays behind the normal auth chain.
  */
 const PUBLIC_API_PATHS = [
-  "/api/categories",
   "/api/auth/signin",
   "/api/auth/signup",
   "/api/auth/resend",
@@ -56,12 +55,13 @@ const PUBLIC_API_PATHS = [
   "/api/auth/signout",
 ];
 
-/** Builds the Hono app. Public: /health and /api/categories. Every other /api route needs a session. */
+/** Builds the Hono app. Public: /health. Every /api route needs a session. */
 export function createApp(opts: AppOptions = {}) {
   const getDb = opts.getDb ?? (() => defaultGetDb());
-  // Created on first authed request, so /health and tests need no SUPABASE_URL.
+  // Created on first authed request, so /health needs no JWT_SECRET at boot and tests can
+  // inject their own verifier.
   let verifier = opts.verify;
-  const getVerify = () => (verifier ??= supabaseVerifier());
+  const getVerify = () => (verifier ??= sessionVerifier(getDb));
 
   const app = new Hono<AppEnv>();
   const allowedOrigins = opts.origins ?? originsFromEnv();
@@ -112,12 +112,6 @@ export function createApp(opts: AppOptions = {}) {
     await next();
   });
   app.use("/api/*", compress());
-  // Housekeeping runs from the request path: there is no scheduler on this hosting tier, and the
-  // append-only tables would otherwise grow forever. It runs after the response is sent.
-  app.use("/api/*", async (c, next) => {
-    await next();
-    void sweepExpired(c.var.db).catch(() => undefined);
-  });
   app.use(
     "/api/*",
     cors({
@@ -170,6 +164,17 @@ export function createApp(opts: AppOptions = {}) {
 
   app.use("/telegram/*", provideDb(getDb));
   app.use("/api/*", provideDb(getDb));
+  // Housekeeping runs from the request path: there is no scheduler on this hosting tier, and the
+  // append-only tables would otherwise grow forever. It runs after the response is sent.
+  //
+  // Registered after `provideDb` on purpose. The CORS middleware answers a preflight with a 204
+  // and never calls the rest of the chain, so a sweep placed earlier would run without a
+  // database and fail on every preflight.
+  app.use("/api/*", async (c, next) => {
+    await next();
+    const db = c.var.db as Db | undefined;
+    if (db) void sweepExpired(db).catch(() => undefined);
+  });
   app.use("/api/auth/*", authOriginGuard(allowedOrigins));
   app.use("/api/*", except(PUBLIC_API_PATHS, requireAuth(getVerify, opts.refresh, allowedOrigins)));
   // Runs on every /api path, including the public ones, so `c.var.userId` is always a number

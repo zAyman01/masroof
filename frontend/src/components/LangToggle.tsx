@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useAppDispatch, setLang } from "@/store";
-import { writeLangCookie, type Lang } from "@/lib/lang-client";
+import { applyLang, writeLangCookie, type Lang } from "@/lib/lang-client";
 
 /**
  * Switches the interface language. The choice is stored in a readable cookie so the next page
@@ -17,6 +17,7 @@ export function LangToggle({ to, className, children }: { to: Lang; className?: 
       onClick={() => {
         writeLangCookie(to);
         dispatch(setLang(to));
+        applyLang(to);
       }}
       className={className}
     >

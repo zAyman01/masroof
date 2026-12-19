@@ -79,7 +79,7 @@ export function LoginForm({
     setResending(true);
     setResendNotice(undefined);
     try {
-      await resendConfirmation({ email, next }).unwrap();
+      await resendConfirmation({ email, next, lang }).unwrap();
     } catch (e) {
       setResending(false);
       const reason = apiFailureReason(e);

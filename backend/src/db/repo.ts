@@ -58,13 +58,13 @@ export async function createUser(db: Db, u: NewUser): Promise<number> {
   return db.createUser(u);
 }
 
-export function userIdByAuthId(db: Db, authId: string): Promise<number | null> {
-  return db.userIdByAuthId(authId);
+export function userIdByAuthAccountId(db: Db, authAccountId: string): Promise<number | null> {
+  return db.userIdByAuthAccountId(authAccountId);
 }
 
-/** Idempotent per auth id: a second (or concurrent) call returns the first call's user. */
-export function createUserForAuth(db: Db, authId: string, u: NewUser): Promise<number> {
-  return db.createUserForAuth(authId, u);
+/** Idempotent per AuthAccount: a second (or concurrent) call returns the first call's user. */
+export function createUserForAuthAccount(db: Db, authAccountId: string, u: NewUser): Promise<number> {
+  return db.createUserForAuthAccount(authAccountId, u);
 }
 
 export async function getUser(db: Db, userId: number): Promise<User> {
@@ -109,14 +109,14 @@ export function listTxnsPage(
   userId: number,
   from: string,
   to: string,
-  page: { limit: number; cursor?: TxnCursor | null },
+  page: { limit: number; cursor?: TxnCursor | null; categoryId?: number },
 ): Promise<TxnPage> {
   return db.listTxnsPage(userId, from, to, page);
 }
 
 /** Totals over a window of the ledger, and the same totals per calendar year and month. */
-export function ledgerTotals(db: Db, userId: number, from: string, to: string): Promise<LedgerTotals> {
-  return db.ledgerTotals(userId, from, to);
+export function ledgerTotals(db: Db, userId: number, from: string, to: string, categoryId?: number): Promise<LedgerTotals> {
+  return db.ledgerTotals(userId, from, to, categoryId);
 }
 
 /** One record by id, scoped to the user. */
@@ -211,7 +211,7 @@ export async function ensureSalary(
     if (receivingChannel.archived) throw new Error("Archived income receiving channel");
   }
 
-  const cats = prefetched?.categories ?? (await getCategories(db));
+  const cats = prefetched?.categories ?? (await getCategories(db, userId));
   const salary = cats.find((c) => c.key === "salary");
   if (!salary) throw new Error("Salary category missing: run db:migrate:deploy and db:seed first");
   await insertTxns(db, userId, batchId, [

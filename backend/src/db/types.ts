@@ -23,6 +23,18 @@ export type NewUser = Omit<User, "id" | "incomeReceivingChannelId" | "lastSpendi
 };
 export type UpdateUser = Partial<Omit<User, "id">>;
 
+/** A Category plus the ownership facts only the storage layer knows. */
+export type CategoryRow = Category & { userId: number | null; archived: boolean };
+export type NewCategory = {
+  userId: number;
+  key: string;
+  nameAr: string;
+  nameEn: string;
+  kind: "expense" | "income";
+  nature: Nature;
+};
+export type CategoryPatch = Partial<{ nameAr: string; nameEn: string; nature: Nature; archived: boolean }>;
+
 export type NewTxn = {
   date: string;
   amount: Piasters;
@@ -205,6 +217,55 @@ export type LedgerTotals = {
   months: Array<{ month: string; count: number; spent: number; income: number }>;
 };
 
+export type AuthTokenPurpose = "verify_email" | "reset_password";
+
+/** The sign-in identity: an email and a password hash. Separate from the User profile. */
+export type AuthAccountRow = {
+  id: string;
+  email: string;
+  passwordHash: string;
+  emailVerifiedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+/** One signed-in device; `refreshTokenHash` is the SHA-256 of the refresh token in the cookie. */
+export type AuthSessionRow = {
+  id: string;
+  authAccountId: string;
+  familyId: string;
+  refreshTokenHash: string;
+  userAgent: string | null;
+  ip: string | null;
+  createdAt: number;
+  lastUsedAt: number;
+  expiresAt: number;
+  absoluteExpiresAt: number;
+  revokedAt: number | null;
+};
+
+/** A single-use emailed link token, stored only as its SHA-256 hash. */
+export type AuthTokenRow = {
+  id: string;
+  authAccountId: string;
+  purpose: AuthTokenPurpose;
+  tokenHash: string;
+  expiresAt: number;
+  usedAt: number | null;
+  createdAt: number;
+};
+
+export type NewAuthAccount = { id: string; email: string; passwordHash: string; nowSec: number };
+
+export type NewAuthToken = {
+  id: string;
+  authAccountId: string;
+  purpose: AuthTokenPurpose;
+  tokenHash: string;
+  expiresAt: number;
+  createdAt: number;
+};
+
 /**
  * Storage seam used by every repository function. The memory implementation powers the
  * deterministic offline tests; the Prisma implementation talks to PostgreSQL in the server.
@@ -216,14 +277,24 @@ export interface Db {
   /** Serializes channel-ledger mutations across processes; total-only callers don't need it. */
   lockUserForChannelMutation(userId: number): Promise<void>;
   seedCategories(): Promise<void>;
-  listCategories(): Promise<Category[]>;
+  /** Seeded categories plus, when `userId` is given, that profile's own (archived included). */
+  listCategories(userId?: number | null): Promise<CategoryRow[]>;
   categoryIdByKey(key: string): Promise<number | null>;
+  getCategory(id: number): Promise<CategoryRow | null>;
+  createCategory(category: NewCategory): Promise<CategoryRow>;
+  /** Only the owner's own rows can be patched; seeded rows and other users' rows return null. */
+  updateCategory(userId: number, id: number, patch: CategoryPatch): Promise<CategoryRow | null>;
+  /**
+   * Freezes the effective nature of a category's existing records before its nature changes,
+   * so past cycles keep the numbers they were reported with. Returns how many rows were pinned.
+   */
+  pinCategoryNature(userId: number, categoryId: number, nature: Nature): Promise<number>;
 
   createUser(u: NewUser): Promise<number>;
-  /** User id linked to this auth id (Supabase `sub`), or null. */
-  userIdByAuthId(authId: string): Promise<number | null>;
-  /** Creates the user for this auth id, or returns the existing one. Never creates a second row. */
-  createUserForAuth(authId: string, u: NewUser): Promise<number>;
+  /** User id linked to this AuthAccount, or null. */
+  userIdByAuthAccountId(authAccountId: string): Promise<number | null>;
+  /** Creates the user for this AuthAccount, or returns the existing one. Never creates a second row. */
+  createUserForAuthAccount(authAccountId: string, u: NewUser): Promise<number>;
   getUser(id: number): Promise<User | null>;
   updateUser(id: number, u: UpdateUser): Promise<number>;
   close(): Promise<void>;
@@ -237,10 +308,10 @@ export interface Db {
     userId: number,
     from: string,
     to: string,
-    page: { limit: number; cursor?: TxnCursor | null },
+    page: { limit: number; cursor?: TxnCursor | null; categoryId?: number },
   ): Promise<TxnPage>;
   /** Totals over a window of the ledger, and the same totals per calendar year and month. */
-  ledgerTotals(userId: number, from: string, to: string): Promise<LedgerTotals>;
+  ledgerTotals(userId: number, from: string, to: string, categoryId?: number): Promise<LedgerTotals>;
   /** One record by id, scoped to the user. */
   getTxn(userId: number, id: number): Promise<Txn | null>;
   listRecentTxns(userId: number, sinceMs: number): Promise<RecentTxnRow[]>;
@@ -261,6 +332,7 @@ export interface Db {
   listSpendingChannels(userId: number, includeArchived?: boolean): Promise<SpendingChannel[]>;
   findSpendingChannel(userId: number, id: number): Promise<SpendingChannel | null>;
   createSpendingChannel(userId: number, kindName: string, normalizedKindName: string): Promise<SpendingChannel>;
+  renameSpendingChannel(userId: number, id: number, kindName: string, normalizedKindName: string): Promise<boolean>;
   setSpendingChannelArchived(userId: number, id: number, archived: boolean): Promise<boolean>;
   removeSpendingChannel(userId: number, id: number): Promise<boolean>;
   spendingChannelReferences(userId: number, id: number): Promise<number>;
@@ -334,6 +406,33 @@ export interface Db {
   insertTarget(userId: number, t: NewTarget): Promise<number>;
   listTargets(userId: number): Promise<Target[]>;
   deleteTarget(userId: number, id: number): Promise<boolean>;
+
+  // ---------------------------------------------------------------- auth accounts & sessions
+  createAuthAccount(a: NewAuthAccount): Promise<AuthAccountRow>;
+  getAuthAccountByEmail(email: string): Promise<AuthAccountRow | null>;
+  getAuthAccountById(id: string): Promise<AuthAccountRow | null>;
+  setAuthAccountEmailVerified(id: string, nowSec: number): Promise<void>;
+  updateAuthAccountPassword(id: string, passwordHash: string, nowSec: number): Promise<void>;
+
+  insertAuthSession(row: AuthSessionRow): Promise<void>;
+  getAuthSessionById(id: string): Promise<AuthSessionRow | null>;
+  getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null>;
+  /** Revokes one active session; false when it was already revoked. */
+  revokeAuthSessionIfActive(id: string, revokedAt: number): Promise<boolean>;
+  revokeAuthSessionFamily(familyId: string, revokedAt: number): Promise<number>;
+  /** Revokes every active session of an account, optionally sparing one rotation family. */
+  revokeAuthAccountSessions(authAccountId: string, revokedAt: number, exceptFamilyId?: string): Promise<number>;
+
+  insertAuthToken(t: NewAuthToken): Promise<void>;
+  findAuthTokenByHash(tokenHash: string): Promise<AuthTokenRow | null>;
+  /** Marks a token used if it is still unused; false when consumed already. */
+  consumeAuthToken(id: string, usedAt: number): Promise<boolean>;
+  /** Marks every unused token of one purpose for an account as superseded (a fresh send replaces it). */
+  voidAuthTokens(authAccountId: string, purpose: AuthTokenPurpose, usedAt: number): Promise<number>;
+  /** Creation timestamps of tokens issued for an account and purpose after `sinceSec` (send cap). */
+  listAuthTokenCreatedAt(authAccountId: string, purpose: AuthTokenPurpose, sinceSec: number): Promise<number[]>;
+  /** Housekeeping: removes tokens created before `cutoffSec` (older than the send-cap window). */
+  deleteAuthTokensCreatedBefore(cutoffSec: number): Promise<number>;
 
   countRows(table: TableName): Promise<number>;
 }

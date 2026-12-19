@@ -74,7 +74,7 @@ export async function handleEntries(req: Request, userId: number | null, deps: E
     const decision = await enforceRateLimit(db, `user:${userId}`, "entries", deps.now());
     if (!decision.allowed) return rateLimitResponse(decision);
 
-    const categories = new Map((await getCategories(db)).map((c) => [c.key, c]));
+    const categories = new Map((await getCategories(db, userId)).map((c) => [c.key, c]));
 
     const rows: NewTxn[] = [];
     for (const e of body.entries) {

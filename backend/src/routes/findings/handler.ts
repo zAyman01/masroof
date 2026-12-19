@@ -75,7 +75,7 @@ export async function handleFindings(req: Request, userId: number | null, deps: 
     let acceptTarget: AcceptTarget | undefined;
     if (action === "accept" && target) {
       if (target.categoryId !== undefined) {
-        const category = (await getCategories(db)).find((c) => c.id === target.categoryId);
+        const category = (await getCategories(db, userId)).find((c) => c.id === target.categoryId);
         if (!category || category.kind !== "expense") return error(400, "unknown expense category");
       }
       acceptTarget = { kind: target.kind, categoryId: target.categoryId ?? null, amount: target.amount ?? null };

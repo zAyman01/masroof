@@ -116,7 +116,7 @@ export function Composer({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-8 gap-1 px-2.5 text-xs text-ink"
+                className="h-11 gap-1 px-2.5 text-xs text-ink"
                 onClick={() => {
                   onDismissVoiceError();
                   onRerecordVoice();
@@ -186,7 +186,7 @@ export function Composer({
               <button
                 type="button"
                 onClick={() => onRemoveAttachment(a.id)}
-                className="absolute -top-1.5 -end-1.5 grid size-6 place-items-center rounded-full border border-rule bg-paper text-ink shadow-[var(--shadow-1)] after:absolute after:-inset-2 hover:bg-paper-2"
+                className="absolute -top-1.5 -end-1.5 grid size-6 place-items-center rounded-full border border-rule bg-paper text-ink shadow-[var(--shadow-1)] after:absolute after:-inset-2.5 hover:bg-paper-2"
               >
                 <XIcon className="size-3" aria-hidden />
                 <span className="sr-only">{t.askPhotoRemove}</span>
@@ -208,11 +208,11 @@ export function Composer({
       >
         {live ? (
           <>
-            <Button type="button" variant="ghost" size="icon" className="size-10 shrink-0 rounded-full min-[375px]:size-11" onClick={voice.cancel}>
+            <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 rounded-full" onClick={voice.cancel}>
               <XIcon aria-hidden />
               <span className="sr-only">{t.askVoiceDiscard}</span>
             </Button>
-            <div className="flex min-h-10 flex-1 items-center gap-3 px-1 min-[375px]:min-h-11" role="status">
+            <div className="flex min-h-11 flex-1 items-center gap-3 px-1" role="status">
               <span aria-hidden className="size-2.5 shrink-0 animate-pulse rounded-full bg-stamp motion-reduce:animate-none" />
               <span className="num shrink-0 text-sm font-bold text-ink tabular-nums">{clock(voice.elapsed, lang)}</span>
               <span className="sr-only">{t.recording}</span>
@@ -223,7 +223,7 @@ export function Composer({
               )}
               <span className="hidden shrink-0 text-xs text-pencil num sm:inline">{clock(MAX_MS, lang)}</span>
             </div>
-            <Button type="button" size="icon" className="size-10 shrink-0 rounded-full min-[375px]:size-11" onClick={voice.stop}>
+            <Button type="button" size="icon" className="size-11 shrink-0 rounded-full" onClick={voice.stop}>
               <CheckIcon aria-hidden />
               <span className="sr-only">{t.recordStop}</span>
             </Button>
@@ -235,7 +235,7 @@ export function Composer({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-10 shrink-0 rounded-full text-green hover:bg-green-soft min-[375px]:size-11"
+              className="size-11 shrink-0 rounded-full text-green hover:bg-green-soft"
               onClick={() => void voice.start()}
               disabled={pending || transcribing || voice.state === "starting" || voice.mode === "none" || voice.mode === "checking"}
             >
@@ -246,7 +246,7 @@ export function Composer({
               type="button"
               variant="ghost"
               size="icon"
-              className={cn("size-10 shrink-0 rounded-full text-ink-2 hover:bg-paper-2 min-[375px]:size-11", attachments.length > 0 && "text-green")}
+              className={cn("size-11 shrink-0 rounded-full text-ink-2 hover:bg-paper-2", attachments.length > 0 && "text-green")}
               onClick={() => fileRef.current?.click()}
               disabled={pending || transcribing || uploading || attachments.length >= MAX_ATTACHMENTS}
             >
@@ -276,11 +276,11 @@ export function Composer({
               className={cn(
                 "min-w-0 flex-1 resize-none bg-transparent px-1 text-base leading-6 outline-none placeholder:text-pencil",
                 value.length === 0
-                  ? "h-10 overflow-hidden py-2 whitespace-nowrap min-[375px]:h-11 min-[375px]:py-2.5"
-                  : "field-sizing-content max-h-40 min-h-10 py-2 whitespace-pre-wrap min-[375px]:min-h-11 min-[375px]:py-2.5",
+                  ? "h-11 overflow-hidden py-2.5 whitespace-nowrap"
+                  : "field-sizing-content max-h-40 min-h-11 py-2.5 whitespace-pre-wrap",
               )}
             />
-            <Button type="submit" size="icon" className="size-10 shrink-0 rounded-full min-[375px]:size-11" disabled={!canSend}>
+            <Button type="submit" size="icon" className="size-11 shrink-0 rounded-full" disabled={!canSend}>
               <SendIcon className="rtl:-scale-x-100" aria-hidden />
               <span className="sr-only">{t.chatSend}</span>
             </Button>

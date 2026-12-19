@@ -9,6 +9,7 @@ import {
   isChannelTransferValidationError,
   listSpendingChannels,
   recoverIncomeReceivingChannel,
+  renameSpendingChannel,
   replaceSpendingChannels,
   saveChannelSetup,
 } from "@/services/channel-ledger";
@@ -113,6 +114,28 @@ export async function handleChannelOverview(userId: number | null, db: Db, date 
     if (isChannelLedgerConflict(e)) return channelConflictResponse(e);
     console.error("channel overview failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not read channels");
+  }
+}
+
+/** PATCH /api/spending-channels/:id `{ kindName }` -> `{ spendingChannel }`. Renames in place. */
+export async function handleRenameSpendingChannel(req: Request, rawId: string, userId: number | null, db: Db): Promise<Response> {
+  if (userId === null) return error(409, "no profile");
+  if (!/^\d{1,15}$/.test(rawId)) return error(404, "not found");
+  let requestBody: unknown;
+  try {
+    requestBody = await req.json();
+  } catch {
+    return error(400, "invalid JSON");
+  }
+  const parsed = z.strictObject({ kindName }).safeParse(requestBody);
+  if (!parsed.success) return error(400, "invalid channel name");
+  try {
+    const spendingChannel = await renameSpendingChannel(db, userId, Number(rawId), parsed.data.kindName);
+    return Response.json({ spendingChannel });
+  } catch (e) {
+    if (isChannelTransferValidationError(e)) return error(400, e.message);
+    console.error("channel rename failed", e instanceof Error ? e.name : typeof e);
+    return error(500, "could not rename channel");
   }
 }
 

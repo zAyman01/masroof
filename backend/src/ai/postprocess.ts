@@ -43,6 +43,8 @@ export type PostProcessContext = {
   memory: Record<string, string>;
   recent: RecentTxn[];
   nowMs: number;
+  /** The profile's own categories, so the model's guess can name one. Archived ones are excluded. */
+  customCategories?: { key: string; name: string; kind: "expense" | "income" }[];
   /** Draft id factory. Default is deterministic: `d${index}`. */
   idFactory?: (index: number) => string;
 };
@@ -119,7 +121,8 @@ export function postProcess(raw: RawEntry[], ctx: PostProcessContext): Draft[] {
     const merchantNorm = normalizeMerchant(typeof entry.merchant === "string" ? entry.merchant : "");
     const note = truncateNote(entry.note);
     const guess = typeof entry.category_guess === "string" ? entry.category_guess : "";
-    const categoryKey = categorize(merchantNorm, note, guess, ctx.memory, type);
+    const extraKeys = (ctx.customCategories ?? []).filter((c) => c.kind === type).map((c) => c.key);
+    const categoryKey = categorize(merchantNorm, note, guess, ctx.memory, type, extraKeys);
 
     if (
       amount > 0 &&

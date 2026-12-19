@@ -17,6 +17,11 @@ describe("isPublicPath", () => {
       expect(isPublicPath(p), p).toBe(true);
     }
   });
+  it("treats an unknown path as public", () => {
+    // The router does not know the path on the first render of a statically exported page.
+    // A profile probe fired at that moment answers 401 and signs the visitor out.
+    expect(isPublicPath("")).toBe(true);
+  });
   it("guards everything else", () => {
     for (const p of ["/dashboard", "/ask", "/api/entries", "/login/x", "/setup", "/reset-password", "/offline/x"]) {
       expect(isPublicPath(p), p).toBe(false);

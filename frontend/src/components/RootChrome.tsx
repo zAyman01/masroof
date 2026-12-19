@@ -25,7 +25,7 @@ export function RootChrome({ children }: { children: ReactNode }) {
       </a>
       <InkCursor />
       <MotionRoot dir={dir}>{children}</MotionRoot>
-      <Toaster dir={dir} position="bottom-center" mobileOffset={{ bottom: 84 }} />
+      <Toaster dir={dir} position="bottom-center" mobileOffset={{ bottom: "calc(var(--tab-height) + env(safe-area-inset-bottom) + 1rem)" }} />
     </>
   );
 }

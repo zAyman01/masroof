@@ -14,7 +14,7 @@ import { TopBar } from "./TopBar";
  * safe area), and focus moves to the main region after each navigation so keyboard and screen-reader
  * users land on the new page. Before setup only the top bar shows (no tabs, no sidebar).
  */
-export function AppShell({ t, hasProfile, hasSpendingChannels = false, children }: { t: Dict; hasProfile: boolean; hasSpendingChannels?: boolean; children: ReactNode }) {
+export function AppShell({ t, hasProfile, children }: { t: Dict; hasProfile: boolean; children: ReactNode }) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
   const first = useRef(true);
@@ -28,14 +28,14 @@ export function AppShell({ t, hasProfile, hasSpendingChannels = false, children 
   const wide = pathname === "/dashboard";
   return (
     <>
-      <TopBar t={t} hasProfile={hasProfile} hasSpendingChannels={hasSpendingChannels} />
-      {hasProfile && <Sidebar t={t} hasSpendingChannels={hasSpendingChannels} />}
+      <TopBar t={t} hasProfile={hasProfile} />
+      {hasProfile && <Sidebar t={t} />}
       <main
         id="main"
         ref={mainRef}
         tabIndex={-1}
         className={cn(
-          "mx-auto w-full flex-1 pt-3 ps-[max(0.5rem,env(safe-area-inset-left))] pe-[max(0.5rem,env(safe-area-inset-right))] outline-none sm:px-6 sm:pt-6",
+          "mx-auto w-full flex-1 pt-3 ps-[max(0.5rem,env(safe-area-inset-left))] pe-[max(0.5rem,env(safe-area-inset-right))] outline-none sm:ps-[max(1.5rem,env(safe-area-inset-left))] sm:pe-[max(1.5rem,env(safe-area-inset-right))] sm:pt-6",
           hasProfile && "pb-[calc(var(--tab-height)+env(safe-area-inset-bottom)+3rem)] lg:ps-[calc(15rem+1.5rem)] lg:pe-6 lg:pb-10",
           !hasProfile && "pb-[max(4rem,env(safe-area-inset-bottom))]",
           wide ? "max-w-3xl lg:max-w-[calc(1240px+15rem)]" : "max-w-3xl lg:max-w-[calc(48rem+15rem)]",

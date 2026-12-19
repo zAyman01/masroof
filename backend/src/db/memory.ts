@@ -1,8 +1,14 @@
-import type { Category, Nature, Piasters, Txn } from "@masroof/domain/types";
+import type { Nature, Piasters, Txn } from "@masroof/domain/types";
 import { MemoryTelegramStore } from "../telegram/memory-store";
 import { SEED_CATEGORIES } from "./categories";
 import type {
   Db,
+  AuthAccountRow,
+  AuthSessionRow,
+  AuthTokenPurpose,
+  AuthTokenRow,
+  NewAuthAccount,
+  NewAuthToken,
   Evidence,
   FindingStateInput,
   FindingStateRow,
@@ -15,6 +21,9 @@ import type {
   NewTarget,
   NewTxn,
   NewUser,
+  NewCategory,
+  CategoryPatch,
+  CategoryRow,
   ChannelTransfer,
   ChannelTransferPatch,
   NewChannelTransfer,
@@ -33,7 +42,7 @@ import type {
   User,
 } from "./types";
 
-type UserRow = User & { createdAt: number; authId: string | null };
+type UserRow = User & { createdAt: number; authAccountId: string | null };
 type TxnRow = NewTxn & {
   userId: number;
   id: number;
@@ -51,7 +60,7 @@ type CounterRow = { key: string; count: number; expiresAt: number };
 
 type Data = {
   users: UserRow[];
-  categories: Category[];
+  categories: CategoryRow[];
   fixedItems: (FixedItem & { userId: number })[];
   transactions: TxnRow[];
   spendingChannels: (SpendingChannel & { userId: number })[];
@@ -66,6 +75,9 @@ type Data = {
   targets: TargetRow[];
   findingState: FindingStateRowFull[];
   findingFeedback: FeedbackRow[];
+  authAccounts: AuthAccountRow[];
+  authSessions: AuthSessionRow[];
+  authTokens: AuthTokenRow[];
 };
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -92,6 +104,9 @@ export class MemoryDb implements Db {
     targets: [],
     findingState: [],
     findingFeedback: [],
+    authAccounts: [],
+    authSessions: [],
+    authTokens: [],
   };
 
   async lockUserForChannelMutation(): Promise<void> {
@@ -110,18 +125,52 @@ export class MemoryDb implements Db {
   }
 
   async seedCategories(): Promise<void> {
-    const seen = new Set(this.data.categories.map((c) => c.key));
+    const seen = new Set(this.data.categories.filter((c) => c.userId === null).map((c) => c.key));
     for (const c of SEED_CATEGORIES) {
-      if (!seen.has(c.key)) this.data.categories.push({ ...c, id: nextId(this.data.categories) });
+      if (!seen.has(c.key)) this.data.categories.push({ ...c, id: nextId(this.data.categories), userId: null, archived: false });
     }
   }
 
-  async listCategories(): Promise<Category[]> {
-    return clone([...this.data.categories].sort((a, b) => a.id - b.id));
+  async listCategories(userId?: number | null): Promise<CategoryRow[]> {
+    const rows = this.data.categories.filter((c) => c.userId === null || (userId !== null && userId !== undefined && c.userId === userId));
+    return clone([...rows].sort((a, b) => a.id - b.id));
   }
 
   async categoryIdByKey(key: string): Promise<number | null> {
     return this.data.categories.find((c) => c.key === key)?.id ?? null;
+  }
+
+  async getCategory(id: number): Promise<CategoryRow | null> {
+    const row = this.data.categories.find((c) => c.id === id);
+    return row ? clone(row) : null;
+  }
+
+  async createCategory(category: NewCategory): Promise<CategoryRow> {
+    const row: CategoryRow = {
+      ...category,
+      id: nextId(this.data.categories),
+      essential: false,
+      archived: false,
+    };
+    this.data.categories.push(row);
+    return clone(row);
+  }
+
+  async updateCategory(userId: number, id: number, patch: CategoryPatch): Promise<CategoryRow | null> {
+    const row = this.data.categories.find((c) => c.id === id && c.userId === userId);
+    if (!row) return null;
+    Object.assign(row, patch);
+    return clone(row);
+  }
+
+  async pinCategoryNature(userId: number, categoryId: number, nature: Nature): Promise<number> {
+    let pinned = 0;
+    for (const txn of this.data.transactions) {
+      if (txn.userId !== userId || txn.categoryId !== categoryId || txn.natureOverride != null) continue;
+      txn.natureOverride = nature;
+      pinned += 1;
+    }
+    return pinned;
   }
 
   async createUser(u: NewUser): Promise<number> {
@@ -133,18 +182,18 @@ export class MemoryDb implements Db {
       legacyGoalsConvertedAt: u.legacyGoalsConvertedAt ?? null,
       id,
       createdAt: nowSec(),
-      authId: null,
+      authAccountId: null,
     });
     return id;
   }
 
-  async userIdByAuthId(authId: string): Promise<number | null> {
-    return this.data.users.find((u) => u.authId === authId)?.id ?? null;
+  async userIdByAuthAccountId(authAccountId: string): Promise<number | null> {
+    return this.data.users.find((u) => u.authAccountId === authAccountId)?.id ?? null;
   }
 
-  async createUserForAuth(authId: string, u: NewUser): Promise<number> {
+  async createUserForAuthAccount(authAccountId: string, u: NewUser): Promise<number> {
     // No await between the check and the push, so concurrent calls cannot both insert.
-    const existing = this.data.users.find((x) => x.authId === authId);
+    const existing = this.data.users.find((x) => x.authAccountId === authAccountId);
     if (existing) return existing.id;
     const id = nextId(this.data.users);
     this.data.users.push({
@@ -154,7 +203,7 @@ export class MemoryDb implements Db {
       legacyGoalsConvertedAt: u.legacyGoalsConvertedAt ?? null,
       id,
       createdAt: nowSec(),
-      authId,
+      authAccountId,
     });
     return id;
   }
@@ -220,11 +269,18 @@ export class MemoryDb implements Db {
     userId: number,
     from: string,
     to: string,
-    page: { limit: number; cursor?: TxnCursor | null },
+    page: { limit: number; cursor?: TxnCursor | null; categoryId?: number },
   ): Promise<TxnPage> {
     const cursor = page.cursor ?? null;
     const all = this.data.transactions
-      .filter((t) => t.userId === userId && t.deletedAt === null && t.date >= from && t.date <= to)
+      .filter(
+        (t) =>
+          t.userId === userId &&
+          t.deletedAt === null &&
+          t.date >= from &&
+          t.date <= to &&
+          (page.categoryId === undefined || t.categoryId === page.categoryId),
+      )
       .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
     const after = cursor
       ? all.filter((t) => t.date < cursor.date || (t.date === cursor.date && t.id < cursor.id))
@@ -237,12 +293,13 @@ export class MemoryDb implements Db {
     };
   }
 
-  async ledgerTotals(userId: number, from: string, to: string): Promise<LedgerTotals> {
+  async ledgerTotals(userId: number, from: string, to: string, categoryId?: number): Promise<LedgerTotals> {
     const years = new Map<string, { count: number; spent: number; income: number }>();
     const months = new Map<string, { count: number; spent: number; income: number }>();
     for (const t of this.data.transactions) {
       if (t.userId !== userId || t.deletedAt !== null) continue;
       if (t.date < from || t.date > to) continue;
+      if (categoryId !== undefined && t.categoryId !== categoryId) continue;
       const year = t.date.slice(0, 4);
       const month = t.date.slice(5, 7);
       const yearEntry = years.get(year) ?? { count: 0, spent: 0, income: 0 };
@@ -391,6 +448,14 @@ export class MemoryDb implements Db {
     this.data.spendingChannels.push(channel);
     const { userId: _userId, ...created } = channel;
     return clone(created);
+  }
+
+  async renameSpendingChannel(userId: number, id: number, kindName: string, normalizedKindName: string): Promise<boolean> {
+    const row = this.data.spendingChannels.find((channel) => channel.userId === userId && channel.id === id);
+    if (!row) return false;
+    row.kindName = kindName;
+    row.normalizedKindName = normalizedKindName;
+    return true;
   }
 
   async setSpendingChannelArchived(userId: number, id: number, archived: boolean): Promise<boolean> {
@@ -837,6 +902,132 @@ export class MemoryDb implements Db {
     const before = this.data.targets.length;
     this.data.targets = this.data.targets.filter((t) => !(t.id === id && t.userId === userId));
     return this.data.targets.length < before;
+  }
+
+  async createAuthAccount(a: NewAuthAccount): Promise<AuthAccountRow> {
+    // No await between the check and the push, so concurrent calls cannot both insert.
+    if (this.data.authAccounts.some((x) => x.email === a.email)) {
+      throw Object.assign(new Error("auth account email already exists"), { code: "P2002" });
+    }
+    const row: AuthAccountRow = {
+      id: a.id,
+      email: a.email,
+      passwordHash: a.passwordHash,
+      emailVerifiedAt: null,
+      createdAt: a.nowSec,
+      updatedAt: a.nowSec,
+    };
+    this.data.authAccounts.push(row);
+    return clone(row);
+  }
+
+  async getAuthAccountByEmail(email: string): Promise<AuthAccountRow | null> {
+    const row = this.data.authAccounts.find((x) => x.email === email);
+    return row ? clone(row) : null;
+  }
+
+  async getAuthAccountById(id: string): Promise<AuthAccountRow | null> {
+    const row = this.data.authAccounts.find((x) => x.id === id);
+    return row ? clone(row) : null;
+  }
+
+  async setAuthAccountEmailVerified(id: string, nowSec: number): Promise<void> {
+    const row = this.data.authAccounts.find((x) => x.id === id);
+    if (!row) return;
+    row.emailVerifiedAt = nowSec;
+    row.updatedAt = nowSec;
+  }
+
+  async updateAuthAccountPassword(id: string, passwordHash: string, nowSec: number): Promise<void> {
+    const row = this.data.authAccounts.find((x) => x.id === id);
+    if (!row) return;
+    row.passwordHash = passwordHash;
+    row.updatedAt = nowSec;
+  }
+
+  async insertAuthSession(row: AuthSessionRow): Promise<void> {
+    if (this.data.authSessions.some((x) => x.refreshTokenHash === row.refreshTokenHash)) {
+      throw Object.assign(new Error("refresh token hash already exists"), { code: "P2002" });
+    }
+    this.data.authSessions.push(clone(row));
+  }
+
+  async getAuthSessionById(id: string): Promise<AuthSessionRow | null> {
+    const row = this.data.authSessions.find((x) => x.id === id);
+    return row ? clone(row) : null;
+  }
+
+  async getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null> {
+    const row = this.data.authSessions.find((x) => x.refreshTokenHash === refreshTokenHash);
+    return row ? clone(row) : null;
+  }
+
+  async revokeAuthSessionIfActive(id: string, revokedAt: number): Promise<boolean> {
+    const row = this.data.authSessions.find((x) => x.id === id);
+    if (!row || row.revokedAt !== null) return false;
+    row.revokedAt = revokedAt;
+    return true;
+  }
+
+  async revokeAuthSessionFamily(familyId: string, revokedAt: number): Promise<number> {
+    let count = 0;
+    for (const row of this.data.authSessions) {
+      if (row.familyId === familyId && row.revokedAt === null) {
+        row.revokedAt = revokedAt;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  async revokeAuthAccountSessions(authAccountId: string, revokedAt: number, exceptFamilyId?: string): Promise<number> {
+    let count = 0;
+    for (const row of this.data.authSessions) {
+      if (row.authAccountId === authAccountId && row.revokedAt === null && row.familyId !== exceptFamilyId) {
+        row.revokedAt = revokedAt;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  async insertAuthToken(t: NewAuthToken): Promise<void> {
+    this.data.authTokens.push({ ...t, usedAt: null });
+  }
+
+  async findAuthTokenByHash(tokenHash: string): Promise<AuthTokenRow | null> {
+    const row = this.data.authTokens.find((x) => x.tokenHash === tokenHash);
+    return row ? clone(row) : null;
+  }
+
+  async consumeAuthToken(id: string, usedAt: number): Promise<boolean> {
+    const row = this.data.authTokens.find((x) => x.id === id);
+    if (!row || row.usedAt !== null) return false;
+    row.usedAt = usedAt;
+    return true;
+  }
+
+  async voidAuthTokens(authAccountId: string, purpose: AuthTokenPurpose, usedAt: number): Promise<number> {
+    let count = 0;
+    for (const row of this.data.authTokens) {
+      if (row.authAccountId === authAccountId && row.purpose === purpose && row.usedAt === null) {
+        row.usedAt = usedAt;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  async listAuthTokenCreatedAt(authAccountId: string, purpose: AuthTokenPurpose, sinceSec: number): Promise<number[]> {
+    return this.data.authTokens
+      .filter((row) => row.authAccountId === authAccountId && row.purpose === purpose && row.createdAt > sinceSec)
+      .map((row) => row.createdAt);
+  }
+
+  async deleteAuthTokensCreatedBefore(cutoffSec: number): Promise<number> {
+    const before = this.data.authTokens.length;
+    this.data.authTokens = this.data.authTokens.filter((row) => row.createdAt >= cutoffSec);
+    return before - this.data.authTokens.length;
   }
 
   async countRows(table: TableName): Promise<number> {

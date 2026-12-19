@@ -5,7 +5,7 @@ import { getCategories } from "./categories";
 import {
   countRows,
   createUser,
-  createUserForAuth,
+  createUserForAuthAccount,
   ensureSalary,
   getFeedback,
   getFindingStates,
@@ -27,7 +27,7 @@ import {
   upsertFixedItem,
   txnExists,
   updateUser,
-  userIdByAuthId,
+  userIdByAuthAccountId,
   upsertGoal,
   type NewTxn,
 } from "./repo";
@@ -318,23 +318,23 @@ describe("auth identity", () => {
     await migrate(adb);
   });
 
-  it("createUserForAuth creates once per authId", async () => {
-    const a = await createUserForAuth(adb, "auth-a", mona);
-    const again = await createUserForAuth(adb, "auth-a", { ...mona, name: "Other" });
+  it("createUserForAuthAccount creates once per authAccountId", async () => {
+    const a = await createUserForAuthAccount(adb, "auth-a", mona);
+    const again = await createUserForAuthAccount(adb, "auth-a", { ...mona, name: "Other" });
     expect(again).toBe(a);
     expect(await countRows(adb, "users")).toBe(1);
   });
 
-  it("parallel createUserForAuth leaves one row", async () => {
-    const ids = await Promise.all([createUserForAuth(adb, "auth-a", mona), createUserForAuth(adb, "auth-a", mona)]);
+  it("parallel createUserForAuthAccount leaves one row", async () => {
+    const ids = await Promise.all([createUserForAuthAccount(adb, "auth-a", mona), createUserForAuthAccount(adb, "auth-a", mona)]);
     expect(ids[0]).toBe(ids[1]);
     expect(await countRows(adb, "users")).toBe(1);
   });
 
-  it("userIdByAuthId maps only its own authId", async () => {
-    const a = await createUserForAuth(adb, "auth-a", mona);
-    await createUser(adb, mona); // legacy row, no authId
-    expect(await userIdByAuthId(adb, "auth-a")).toBe(a);
-    expect(await userIdByAuthId(adb, "auth-b")).toBeNull();
+  it("userIdByAuthAccountId maps only its own authAccountId", async () => {
+    const a = await createUserForAuthAccount(adb, "auth-a", mona);
+    await createUser(adb, mona); // legacy row, no authAccountId
+    expect(await userIdByAuthAccountId(adb, "auth-a")).toBe(a);
+    expect(await userIdByAuthAccountId(adb, "auth-b")).toBeNull();
   });
 });

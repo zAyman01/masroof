@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { getCategories } from "@/db/categories";
+import { createCategory, getCategories, invalidateCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
-import { createUserForAuth, deleteFixedItem, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
+import { createUserForAuthAccount, deleteFixedItem, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
 import { toPiasters } from "@masroof/domain/money";
 import { foldText } from "@masroof/domain/text";
 
@@ -26,6 +26,18 @@ const bodySchema = z.object({
   language: z.enum(["ar", "en"]),
   salary: egp,
   payDay: z.number().int().min(1).max(31),
+  /** Categories made on the setup screen before a profile exists; fixedItems may use their `key`. */
+  newCategories: z
+    .array(
+      z.object({
+        key: z.string().min(1).max(60),
+        name: z.string().trim().min(1).max(60),
+        kind: z.enum(["expense", "income"]),
+        nature: z.enum(["fixed", "variable"]),
+      }),
+    )
+    .max(MAX_FIXED_ITEMS)
+    .default([]),
   fixedItems: z
     .array(
       z.object({
@@ -51,7 +63,7 @@ export async function handleGetSettings(userId: number | null, deps: SettingsDep
   try {
     const db = await deps.getDb();
     const user = await getUser(db, userId);
-    const keyById = new Map((await getCategories(db)).map((c) => [c.id, c.key]));
+    const keyById = new Map((await getCategories(db, userId)).map((c) => [c.id, c.key]));
     const fixedItems = (await listFixedItems(db, userId)).map((i) => ({
       id: i.id,
       name: i.name,
@@ -73,7 +85,7 @@ export async function handleGetSettings(userId: number | null, deps: SettingsDep
 
 /**
  * POST /api/settings `{ name, language, salary (EGP), payDay, fixedItems: [{ name, categoryKey, expected (EGP) }] }`
- * -> `{ userId }`. Creates the profile for this login (`viewer.authId`) when it has none, else updates it.
+ * -> `{ userId }`. Creates the profile for this login (`viewer.authAccountId`) when it has none, else updates it.
  * Idempotent per login: a double submit never creates a second user.
  * A fixed item whose name (case/spacing-insensitive) and category match an existing one updates it;
  * otherwise it is added. Existing items missing from the request are left alone.
@@ -105,7 +117,7 @@ const languageSchema = z.object({
  */
 export async function handlePatchLanguage(
   req: Request,
-  viewer: { authId: string; userId: number | null },
+  viewer: { authAccountId: string; userId: number | null },
   deps: SettingsDeps = defaultDeps,
 ): Promise<Response> {
   if (viewer.userId === null) return error(404, "no profile");
@@ -122,7 +134,7 @@ export async function handlePatchLanguage(
 
   try {
     const db = await deps.getDb();
-    await oneAtATime(viewer.authId, async () => {
+    await oneAtATime(viewer.authAccountId, async () => {
       const user = await getUser(db, userId);
       if (!user) throw new Error("missing user");
       await updateUser(db, userId, {
@@ -141,7 +153,7 @@ export async function handlePatchLanguage(
 
 export async function handlePostSettings(
   req: Request,
-  viewer: { authId: string; userId: number | null },
+  viewer: { authAccountId: string; userId: number | null },
   deps: SettingsDeps = defaultDeps): Promise<Response> {
   let json: unknown;
   try {
@@ -155,27 +167,40 @@ export async function handlePostSettings(
 
   try {
     const db = await deps.getDb();
-    const categoryByKey = new Map((await getCategories(db)).map((c) => [c.key, c]));
-    const items: { name: string; categoryId: number; expectedAmount: number }[] = [];
+    const knownCategories = new Map((await getCategories(db, viewer.userId)).map((c) => [c.key, c]));
+    const stagedCategories = new Map(body.newCategories.map((c) => [c.key, c]));
     for (const item of body.fixedItems) {
-      const category = categoryByKey.get(item.categoryKey);
-      if (!category || category.kind !== "expense" || category.nature !== "fixed") {
-        return error(400, "fixed items need a fixed expense category");
+      const known = knownCategories.get(item.categoryKey);
+      const staged = stagedCategories.get(item.categoryKey);
+      if ((known && known.kind !== "expense") || (!known && (!staged || staged.kind !== "expense"))) {
+        return error(400, "fixed items need an expense category");
       }
-      items.push({ name: item.name, categoryId: category.id, expectedAmount: item.expected });
     }
 
     const profile = { name: body.name, language: body.language, salary: body.salary, payDay: body.payDay };
-    const userId = await oneAtATime(viewer.authId, async () => {
-      const id = viewer.userId ?? (await createUserForAuth(db, viewer.authId, profile));
-      await updateUser(db, id, profile);
-      const existing = await listFixedItems(db, id);
-      for (const item of items) {
-        const match = existing.find((x) => x.categoryId === item.categoryId && foldText(x.name) === foldText(item.name));
-        await upsertFixedItem(db, id, match ? { ...item, id: match.id } : item);
-      }
-      return id;
-    });
+    const userId = await oneAtATime(viewer.authAccountId, () =>
+      db.transaction(async (tx) => {
+        const id = viewer.userId ?? (await createUserForAuthAccount(tx, viewer.authAccountId, profile));
+        await updateUser(tx, id, profile);
+        // Staged categories become the new profile's own rows; their temporary keys map to ids.
+        const stagedIds = new Map<string, number>();
+        for (const staged of body.newCategories) {
+          const created = await createCategory(tx, id, { name: staged.name, kind: staged.kind, nature: staged.nature });
+          stagedIds.set(staged.key, created.id);
+        }
+        const existing = await listFixedItems(tx, id);
+        for (const item of body.fixedItems) {
+          const categoryId = stagedIds.get(item.categoryKey) ?? knownCategories.get(item.categoryKey)?.id;
+          if (categoryId === undefined) throw new Error("unresolved fixed category");
+          const row = { name: item.name, categoryId, expectedAmount: item.expected };
+          const match = existing.find((x) => x.categoryId === categoryId && foldText(x.name) === foldText(item.name));
+          await upsertFixedItem(tx, id, match ? { ...row, id: match.id } : row);
+        }
+        return id;
+      }),
+    );
+    // The transaction wrote through its own handle; drop this Db's cached lists.
+    invalidateCategories(db, userId);
     return Response.json({ userId });
   } catch (e) {
     console.error("settings save failed", e instanceof Error ? e.name : typeof e);
@@ -196,7 +221,7 @@ const fixedItemSchema = z.strictObject({
  */
 export async function handlePostFixedItem(
   req: Request,
-  viewer: { authId: string; userId: number | null },
+  viewer: { authAccountId: string; userId: number | null },
   deps: SettingsDeps = defaultDeps,
 ): Promise<Response> {
   if (viewer.userId === null) return error(409, "no profile");
@@ -213,11 +238,11 @@ export async function handlePostFixedItem(
 
   try {
     const db = await deps.getDb();
-    const category = (await getCategories(db)).find((c) => c.key === item.categoryKey);
-    if (!category || category.kind !== "expense" || category.nature !== "fixed") {
-      return error(400, "fixed items need a fixed expense category");
+    const category = (await getCategories(db, userId)).find((c) => c.key === item.categoryKey);
+    if (!category || category.kind !== "expense") {
+      return error(400, "fixed items need an expense category");
     }
-    const id = await oneAtATime(viewer.authId, async () => {
+    const id = await oneAtATime(viewer.authAccountId, async () => {
       const existing = await listFixedItems(db, userId);
       if (item.id !== undefined) {
         if (!existing.some((x) => x.id === item.id)) return null;
@@ -243,7 +268,7 @@ export async function handlePostFixedItem(
 /** DELETE /api/settings/fixed-items/:id -> `{ id }`. */
 export async function handleDeleteFixedItem(
   rawId: string,
-  viewer: { authId: string; userId: number | null },
+  viewer: { authAccountId: string; userId: number | null },
   deps: SettingsDeps = defaultDeps,
 ): Promise<Response> {
   if (!/^\d{1,15}$/.test(rawId)) return error(404, "not found");
@@ -253,7 +278,7 @@ export async function handleDeleteFixedItem(
 
   try {
     const db = await deps.getDb();
-    const ok = await oneAtATime(viewer.authId, () => deleteFixedItem(db, userId, id));
+    const ok = await oneAtATime(viewer.authAccountId, () => deleteFixedItem(db, userId, id));
     if (!ok) return error(404, "not found");
     return Response.json({ id });
   } catch (e) {
@@ -276,7 +301,7 @@ const profilePatchSchema = z
  */
 export async function handlePatchProfile(
   req: Request,
-  viewer: { authId: string; userId: number | null },
+  viewer: { authAccountId: string; userId: number | null },
   deps: SettingsDeps = defaultDeps,
 ): Promise<Response> {
   if (viewer.userId === null) return error(409, "no profile");
@@ -293,7 +318,7 @@ export async function handlePatchProfile(
 
   try {
     const db = await deps.getDb();
-    const updated = await oneAtATime(viewer.authId, async () => {
+    const updated = await oneAtATime(viewer.authAccountId, async () => {
       const user = await getUser(db, userId);
       const next = {
         name: patch.name ?? user.name,

@@ -1,6 +1,10 @@
 # 0011. Self-Service Email/Password Auth
 
-Status: accepted
+Status: accepted, superseded by [ADR 0020](0020-custom-auth-with-resend.md)
+
+> Superseded. The product requirements in this record still hold (self-service email/password,
+> confirmation, recovery isolation, anti-enumeration, scanner-safe confirmation), but Supabase
+> Auth is no longer the provider. ADR 0020 replaces it with the API's own accounts and sessions.
 
 ## Context
 

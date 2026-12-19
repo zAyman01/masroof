@@ -150,6 +150,10 @@ writeFileSync(join(appDir, "favicon.ico"), wrapPngAsIco(fav32Buf, 32));
 await png(hdMarkSvg(PALETTES.paperDay), 2048, join(pub, "brand/mark-day-2048.png"), 2304);
 await png(hdMarkSvg(PALETTES.paperNight), 2048, join(pub, "brand/mark-night-2048.png"), 2304);
 
+// 3b. A small email-safe mark: mail clients drop SVG (and the CSS variables inside it), so the
+// email header must point at a PNG with literal colours.
+await png(hdMarkSvg(PALETTES.paperDay), 160, join(pub, "brand/mark-day-160.png"), 384);
+
 // 4. Open Graph Cards (1200x630 standard + 2400x1260 Retina Day & Night)
 const fontCss = await loadFontsCss();
 await sharp(Buffer.from(ogSvg("light", fontCss)), { density: 72 }).png().toFile(join(pub, "og.png"));

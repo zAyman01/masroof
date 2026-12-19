@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useParams } from "next/navigation";
 import { LedgerBreadcrumb, LedgerHeader, LedgerSummaryStrip } from "@/components/LedgerPeriods";
 import { LedgerView } from "@/components/LedgerView";
@@ -10,7 +11,7 @@ import { staticLedgerMonthParams } from "@/lib/ledger-static-params";
 import { todayCairo } from "@/lib/today";
 import { useDict, useLang } from "@/lib/use-dict";
 import { useRequireProfile } from "@/lib/use-profile";
-import { useLedgerInfiniteQuery, useLedgerSummaryQuery } from "@/store/api";
+import { useCategoriesQuery, useLedgerInfiniteQuery, useLedgerSummaryQuery } from "@/store/api";
 
 export function LedgerMonthClient() {
   const params = useParams<{ year: string; month: string }>();
@@ -19,13 +20,16 @@ export function LedgerMonthClient() {
   const profile = useRequireProfile();
   const year = parseYearParam(params.year);
   const month = parseMonthParam(params.month);
-  const window = { today: todayCairo(), year: year ?? undefined, month: month ?? undefined };
+  const [categoryKey, setCategoryKey] = useState("");
+  const category = categoryKey || undefined;
+  const { data: categoriesData } = useCategoriesQuery(undefined, { skip: !profile });
+  const window = { today: todayCairo(), year: year ?? undefined, month: month ?? undefined, category };
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useLedgerInfiniteQuery(window, {
     skip: !profile || !year || !month,
   });
   // The totals cover the whole month, not the page on screen, so they come from the server.
   const { data: totals } = useLedgerSummaryQuery(
-    { year: year ?? undefined, month: month ?? undefined },
+    { year: year ?? undefined, month: month ?? undefined, category },
     { skip: !profile || !year || !month },
   );
 
@@ -67,6 +71,9 @@ export function LedgerMonthClient() {
         showFilters
         total
         userId={profile.id}
+        categories={categoriesData?.categories}
+        categoryKey={categoryKey}
+        onCategoryChange={setCategoryKey}
         onLoadMore={hasNextPage ? () => void fetchNextPage() : undefined}
         loadingMore={isFetchingNextPage}
       />

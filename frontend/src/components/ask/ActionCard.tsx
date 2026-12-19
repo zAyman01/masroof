@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { CheckIcon, Trash2Icon, Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Stamp } from "@/components/motion/Stamp";
+import { CategoryPicker } from "@/components/CategoryPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,9 +16,10 @@ import { apiFetch } from "@/lib/api";
 import { catName, type CategoryOption } from "@/lib/category-options";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";
+import { applyLang, writeLangCookie } from "@/lib/lang-client";
 import { formatMoney } from "@masroof/domain/money";
 import { normalizeDigits } from "@masroof/domain/text";
-import { useAppDispatch } from "@/store";
+import { useAppDispatch, setLang } from "@/store";
 import { apiSlice, useRestoreEntryMutation } from "@/store/api";
 
 type CardStatus = "open" | "applying" | "done" | "undone" | "cancelled";
@@ -93,11 +95,11 @@ function doneCopy(action: AgentAction, t: Dict): { text: string; href: string; l
     case "update_profile":
       return {
         text: action.kind === "upsert_fixed_item" ? t.actionDoneFixed : t.actionDoneProfile,
-        href: "/setup",
+        href: action.kind === "upsert_fixed_item" ? "/channels?view=fixed" : "/settings",
         linkLabel: t.actionViewSetup,
       };
     case "delete_fixed_item":
-      return { text: t.actionDoneFixedDeleted, href: "/setup", linkLabel: t.actionViewSetup };
+      return { text: t.actionDoneFixedDeleted, href: "/channels?view=fixed", linkLabel: t.actionViewSetup };
     case "create_target":
       return { text: t.actionDoneTarget, href: "/insights", linkLabel: t.actionViewInsights };
     case "delete_target":
@@ -170,7 +172,7 @@ export function ActionCard({
   );
 
   // Fixed item state
-  const fixedCats = categories.filter((c) => c.kind === "expense" && c.nature === "fixed");
+  const fixedCats = categories.filter((c) => c.kind === "expense");
   const [fixedName, setFixedName] = useState(action.kind === "upsert_fixed_item" ? action.name : "");
   const [fixedCat, setFixedCat] = useState(action.kind === "upsert_fixed_item" ? action.categoryKey : (fixedCats[0]?.key ?? "rent"));
   const [fixedExpected, setFixedExpected] = useState(action.kind === "upsert_fixed_item" ? piastersToEgpText(action.expected) : "");
@@ -368,20 +370,18 @@ export function ActionCard({
         return;
       }
       if (!res.ok) throw new Error(String(res.status));
-      if (languageChangedTo) {
-        document.cookie = `masroof-lang=${languageChangedTo}; path=/; max-age=31536000; samesite=lax`;
-      }
       setStatus("done");
       onStatusChange?.("done");
       registerConfirm?.(null);
       if (languageChangedTo) {
-        window.location.reload();
-      } else {
-        // The card writes to a different endpoint per action kind, so there is no single mutation
-        // hook: the tags it can touch are invalidated instead. A router.refresh() would not do
-        // that in a static export - it re-reads a build-time payload that holds no user data.
-        dispatch(apiSlice.util.invalidateTags(["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels"]));
+        writeLangCookie(languageChangedTo);
+        dispatch(setLang(languageChangedTo));
+        applyLang(languageChangedTo);
       }
+      // The card writes to a different endpoint per action kind, so there is no single mutation
+      // hook: the tags it can touch are invalidated instead. A router.refresh() would not do
+      // that in a static export - it re-reads a build-time payload that holds no user data.
+      dispatch(apiSlice.util.invalidateTags(["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels"]));
     } catch {
       setError(t.actFailed);
       setStatus("open");
@@ -465,7 +465,6 @@ export function ActionCard({
     const cat = categories.find((c) => c.key === key);
     return cat ? catName(cat, lang) : key;
   };
-  const entryCatOptions = categories.filter((c) => c.kind === entryType);
 
   return (
     <div className="torn paper-stock max-w-xl px-4 pt-4 pb-7 shadow-[var(--shadow-2)] sm:px-5">
@@ -555,13 +554,17 @@ export function ActionCard({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={fid("fcat")}>{t.fixedCategory}</Label>
-              <NativeSelect id={fid("fcat")} value={fixedCat} disabled={busy} onChange={(e) => setFixedCat(e.target.value)}>
-                {fixedCats.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {catName(c, lang)}
-                  </option>
-                ))}
-              </NativeSelect>
+              <CategoryPicker
+                id={fid("fcat")}
+                t={t}
+                lang={lang}
+                categories={categories}
+                value={fixedCat}
+                onChange={setFixedCat}
+                kind="expense"
+                nature="fixed"
+                disabled={busy}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={fid("fexp")}>{t.fixedExpected}</Label>
@@ -587,13 +590,17 @@ export function ActionCard({
             {action.targetKind === "category_cap" && (
               <div className="space-y-1.5">
                 <Label htmlFor={fid("tcat")}>{t.category}</Label>
-                <NativeSelect id={fid("tcat")} value={targetCat} disabled={busy} onChange={(e) => setTargetCat(e.target.value)}>
-                  {expenseCats.map((c) => (
-                    <option key={c.key} value={c.key}>
-                      {catName(c, lang)}
-                    </option>
-                  ))}
-                </NativeSelect>
+                <CategoryPicker
+                  id={fid("tcat")}
+                  t={t}
+                  lang={lang}
+                  categories={categories}
+                  value={targetCat}
+                  onChange={setTargetCat}
+                  kind="expense"
+                  nature="variable"
+                  disabled={busy}
+                />
               </div>
             )}
             {action.targetKind !== "bill_review" && (
@@ -697,13 +704,17 @@ export function ActionCard({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={fid("ecat")}>{t.category}</Label>
-              <NativeSelect id={fid("ecat")} value={entryCat} disabled={busy} onChange={(e) => setEntryCat(e.target.value)}>
-                {entryCatOptions.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {catName(c, lang)}
-                  </option>
-                ))}
-              </NativeSelect>
+              <CategoryPicker
+                id={fid("ecat")}
+                t={t}
+                lang={lang}
+                categories={categories}
+                value={entryCat}
+                onChange={setEntryCat}
+                kind={entryType}
+                nature="variable"
+                disabled={busy}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={fid("edate")}>{t.date}</Label>

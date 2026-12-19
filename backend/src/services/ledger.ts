@@ -12,7 +12,7 @@ import type { Category, Txn } from "@masroof/domain/types";
  * completed cycle back to the oldest one with at least one txn.
  */
 export async function buildSnapshot(db: Db, userId: number, today: string): Promise<LedgerSnapshot> {
-  const [user, categoryList] = await Promise.all([getUser(db, userId), getCategories(db)]);
+  const [user, categoryList] = await Promise.all([getUser(db, userId), getCategories(db, userId)]);
   const cycle = cycleFor(today, user.payDay);
   await ensureSalary(db, userId, cycle, { user, categories: categoryList });
   const cycles = completedCycles(today, user.payDay, CONFIG.lookbackCycles);

@@ -412,7 +412,7 @@ export function AskView({
                 dir={dir}
                 style={{ "--write": `${Math.min(1.4, 0.35 + m.text.length * 0.025)}s` } as CSSProperties}
                 className={cn(
-                  "user-line scribe max-w-[min(100%,46rem)] rounded-e-xl rounded-s-sm border-s-[3px] border-blue/60 bg-blue/[0.06] px-3.5 py-1.5 text-start whitespace-pre-wrap text-blue",
+                  "user-line scribe max-w-[min(100%,46rem)] rounded-e-xl rounded-s-sm border-s-[3px] border-blue/60 bg-blue/[0.06] px-3.5 py-1.5 text-start whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-blue",
                   isHandwritten(m.text) ? "font-hand text-[1.375rem] leading-[2rem]" : "leading-8",
                 )}
               >
@@ -428,7 +428,7 @@ export function AskView({
                 <p className="sr-only">{t.chatAssistant}:</p>
                 {m.failed && <p className="text-xs font-bold text-stamp">{t.chatErrLabel}</p>}
                 {m.failed || m.blocked ? (
-                  <p dir={dir} className="leading-8 text-start whitespace-pre-wrap">{m.text}</p>
+                  <p dir={dir} className="leading-8 text-start whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.text}</p>
                 ) : (
                   <Answer
                     text={m.text}

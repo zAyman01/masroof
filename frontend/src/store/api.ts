@@ -1,5 +1,6 @@
 import { createApi, fetchBaseQuery, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
 import { API_URL } from "@/lib/api-url";
+import { isPublicPath } from "@/lib/public-paths";
 import type { CategoryOption } from "@/lib/category-options";
 import type { DashboardDto, LedgerRow } from "@/lib/dashboard";
 import type { ChannelOverview } from "@/lib/channels";
@@ -49,7 +50,7 @@ export type SettingsDto = {
   language: "ar" | "en";
   salary: number;
   payDay: number;
-  fixedItems: Array<{ name: string; categoryKey: string; expected: number }>;
+  fixedItems: Array<{ id: number; name: string; categoryKey: string; expected: number }>;
 };
 
 /**
@@ -64,6 +65,8 @@ export type SaveSettingsBody = {
   salary: string | number;
   payDay: number;
   fixedItems: Array<{ name: string; categoryKey: string; expected: string | number }>;
+  /** Categories made on the setup screen before a profile exists; fixedItems may use their key. */
+  newCategories?: Array<{ key: string; name: string; kind: "expense" | "income"; nature: "fixed" | "variable" }>;
 };
 
 export type ChannelSetupDto = {
@@ -118,7 +121,7 @@ export type LedgerTotalsDto = {
 };
 
 /** The window a ledger request covers. */
-export type LedgerWindow = { today: string; year?: string; month?: string };
+export type LedgerWindow = { today: string; year?: string; month?: string; category?: string };
 
 type ChannelRow = { channelId: number; kindName: string; incomeReceived: number; transfersIn: number; transfersOut: number; expenses: number; remaining: number };
 type UnassignedRow = { income: number; expenses: number; remaining: number };
@@ -139,12 +142,17 @@ const rawBaseQuery = fetchBaseQuery({
 });
 
 /**
- * A 401 means the session is gone (revoked, signed out elsewhere). Ask the API to drop its
+ * A 401 means the session is gone (revoked, signed out elsewhere): ask the API to drop its
  * cookies and send the user to the sign-in page instead of showing a generic error.
+ *
+ * On a public page a 401 is the normal answer to "who am I" for a signed-out visitor, so it is
+ * left alone. Treating it as a lost session there signed the visitor out and reloaded the page,
+ * which cancelled an in-flight sign-in and left the user staring at the sign-in form.
  */
 const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (args, api, extra) => {
   const result = await rawBaseQuery(args, api, extra);
-  if (result.error?.status === 401 && typeof window !== "undefined") {
+  const onPublicPage = typeof window !== "undefined" && isPublicPath(window.location.pathname);
+  if (result.error?.status === 401 && typeof window !== "undefined" && !onPublicPage) {
     void rawBaseQuery({ url: "auth/signout", method: "POST" }, api, extra);
     window.location.assign("/login");
   }
@@ -191,14 +199,15 @@ export const apiSlice = createApi({
             today: queryArg.today,
             year: queryArg.year,
             month: queryArg.month,
+            category: queryArg.category,
             cursor: pageParam,
           },
         };
       },
       providesTags: ["Ledger"],
     }),
-    ledgerSummary: builder.query<LedgerTotalsDto, { year?: string; month?: string }>({
-      query: ({ year, month }) => ({ url: "ledger/summary", params: { year, month } }),
+    ledgerSummary: builder.query<LedgerTotalsDto, { year?: string; month?: string; category?: string }>({
+      query: ({ year, month, category }) => ({ url: "ledger/summary", params: { year, month, category } }),
       providesTags: ["Ledger"],
     }),
     goals: builder.query<{ goals: GoalView[] }, { today: string }>({
@@ -234,13 +243,16 @@ export const apiSlice = createApi({
     signIn: builder.mutation<AuthOk | AuthFailure, { email: string; password: string }>({
       query: (body) => ({ url: "auth/signin", method: "POST", body }),
     }),
-    signUp: builder.mutation<AuthOk | AuthFailure, { email: string; password: string; confirmPassword: string; next?: string }>({
+    signUp: builder.mutation<
+      AuthOk | AuthFailure,
+      { email: string; password: string; confirmPassword: string; next?: string; lang?: "ar" | "en" }
+    >({
       query: (body) => ({ url: "auth/signup", method: "POST", body }),
     }),
-    resendConfirmation: builder.mutation<AuthOk | AuthFailure, { email: string; next?: string }>({
+    resendConfirmation: builder.mutation<AuthOk | AuthFailure, { email: string; next?: string; lang?: "ar" | "en" }>({
       query: (body) => ({ url: "auth/resend", method: "POST", body }),
     }),
-    requestRecovery: builder.mutation<AuthOk | AuthFailure, { email: string }>({
+    requestRecovery: builder.mutation<AuthOk | AuthFailure, { email: string; lang?: "ar" | "en" }>({
       query: (body) => ({ url: "auth/recovery", method: "POST", body }),
     }),
     confirmLink: builder.mutation<
@@ -252,6 +264,12 @@ export const apiSlice = createApi({
     completeReset: builder.mutation<AuthOk | AuthFailure, { password: string; confirmPassword: string }>({
       query: (body) => ({ url: "auth/reset", method: "POST", body }),
     }),
+    changePassword: builder.mutation<
+      AuthOk | AuthFailure,
+      { currentPassword: string; password: string; confirmPassword: string }
+    >({
+      query: (body) => ({ url: "auth/password", method: "POST", body }),
+    }),
     signOut: builder.mutation<{ ok: boolean }, void>({
       query: () => ({ url: "auth/signout", method: "POST" }),
       invalidatesTags: ["Profile"],
@@ -262,9 +280,43 @@ export const apiSlice = createApi({
       query: (body) => ({ url: "settings/language", method: "PATCH", body }),
       invalidatesTags: ["Profile", "Settings"],
     }),
+    createCategory: builder.mutation<
+      { category: CategoryOption },
+      { name: string; kind: "expense" | "income"; nature?: "fixed" | "variable" }
+    >({
+      query: (body) => ({ url: "categories", method: "POST", body }),
+      invalidatesTags: ["Categories", "Insights", "Dashboard"],
+    }),
+    updateCategory: builder.mutation<
+      { category: CategoryOption },
+      { id: number; name?: string; nature?: "fixed" | "variable"; archived?: boolean }
+    >({
+      query: ({ id, ...body }) => ({ url: `categories/${id}`, method: "PATCH", body }),
+      invalidatesTags: ["Categories", "Insights", "Dashboard", "Ledger"],
+    }),
     saveSettings: builder.mutation<unknown, SaveSettingsBody>({
       query: (body) => ({ url: "settings", method: "POST", body }),
-      invalidatesTags: ["Settings", "Profile", "Dashboard", "Ledger", "Goals"],
+      invalidatesTags: ["Settings", "Profile", "Dashboard", "Ledger", "Goals", "Categories"],
+    }),
+    updateProfile: builder.mutation<{ name: string; language: "ar" | "en"; salary: number; payDay: number }, { name?: string; salary?: string | number; payDay?: number; language?: "ar" | "en" }>({
+      query: (body) => ({ url: "settings/profile", method: "PATCH", body }),
+      invalidatesTags: ["Profile", "Settings", "Dashboard"],
+    }),
+    saveFixedItem: builder.mutation<unknown, { id?: number; name: string; categoryKey: string; expected: string }>({
+      query: (body) => ({ url: "settings/fixed-items", method: "POST", body }),
+      invalidatesTags: ["Settings", "Dashboard", "Insights"],
+    }),
+    deleteFixedItem: builder.mutation<unknown, number>({
+      query: (id) => ({ url: `settings/fixed-items/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Settings", "Dashboard", "Insights"],
+    }),
+    replaceSpendingChannels: builder.mutation<unknown, { kindNames: string[] }>({
+      query: (body) => ({ url: "spending-channels", method: "PUT", body }),
+      invalidatesTags: ["Channels", "Splits", "Dashboard"],
+    }),
+    renameSpendingChannel: builder.mutation<unknown, { id: number; kindName: string }>({
+      query: ({ id, ...body }) => ({ url: `spending-channels/${id}`, method: "PATCH", body }),
+      invalidatesTags: ["Channels", "Splits", "Dashboard"],
     }),
     createSpendingChannels: builder.mutation<unknown, { kindNames: string[]; incomeReceivingChannelKindName: string; incomeSplit?: unknown }>({
       query: (body) => ({ url: "spending-channels/setup", method: "POST", body }),
@@ -346,9 +398,17 @@ export const {
   useRequestRecoveryMutation,
   useConfirmLinkMutation,
   useCompleteResetMutation,
+  useChangePasswordMutation,
   useSignOutMutation,
   useUpdateProfileLanguageMutation,
+  useCreateCategoryMutation,
+  useUpdateCategoryMutation,
   useSaveSettingsMutation,
+  useUpdateProfileMutation,
+  useSaveFixedItemMutation,
+  useDeleteFixedItemMutation,
+  useReplaceSpendingChannelsMutation,
+  useRenameSpendingChannelMutation,
   useCreateSpendingChannelsMutation,
   useUpsertRecurringSplitMutation,
   useDeleteRecurringSplitMutation,

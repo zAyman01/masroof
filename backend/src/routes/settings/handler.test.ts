@@ -13,7 +13,7 @@ import {
 
 let db: Db;
 const deps = (): SettingsDeps => ({ getDb: () => db });
-const newLogin = { authId: "auth-a", userId: null };
+const newLogin = { authAccountId: "auth-a", userId: null };
 
 function post(body: unknown): Request {
   return new Request("http://localhost/api/settings", {
@@ -64,7 +64,7 @@ describe("/api/settings", async () => {
     const { userId } = await (await handlePostSettings(post(profile), newLogin, deps())).json();
     const res = await handlePostSettings(
       post({ ...profile, name: "Mona K", salary: 13000, payDay: 28, fixedItems: [{ name: "rent", categoryKey: "rent", expected: 4500 }] }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(res.status).toBe(200);
@@ -84,7 +84,6 @@ describe("/api/settings", async () => {
     ["negative salary", { salary: -1 }],
     ["salary not a number", { salary: "abc" }],
     ["unknown fixed category", { fixedItems: [{ name: "x", categoryKey: "nope", expected: 1 }] }],
-    ["variable category as fixed item", { fixedItems: [{ name: "x", categoryKey: "groceries", expected: 1 }] }],
     ["income category as fixed item", { fixedItems: [{ name: "x", categoryKey: "salary", expected: 1 }] }],
     ["zero expected", { fixedItems: [{ name: "x", categoryKey: "rent", expected: 0 }] }],
   ])("POST rejects %s with 400", async (_name, over) => {
@@ -101,7 +100,7 @@ describe("/api/settings", async () => {
   it("first POST for a new login creates one user; second updates it", async () => {
     const r1 = await handlePostSettings(post(profile), newLogin, deps());
     const { userId } = await r1.json();
-    const r2 = await handlePostSettings(post({ ...profile, name: "Mona 2" }), { authId: "auth-a", userId }, deps());
+    const r2 = await handlePostSettings(post({ ...profile, name: "Mona 2" }), { authAccountId: "auth-a", userId }, deps());
     expect(r2.status).toBe(200);
     expect(await countRows(db, "users")).toBe(1);
     expect((await getUser(db, userId)).name).toBe("Mona 2");
@@ -124,7 +123,7 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ language: "en" }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(res.status).toBe(200);
@@ -151,13 +150,13 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ language: "fr" }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(r400.status).toBe(400);
   });
 
-  it("POST /fixed-items upserts a single fixed item and rejects variable categories", async () => {
+  it("POST /fixed-items upserts a single fixed item; any expense category is allowed", async () => {
     const { userId } = await (await handlePostSettings(post(profile), newLogin, deps())).json();
     const ok = await handlePostFixedItem(
       new Request("http://localhost/api/settings/fixed-items", {
@@ -165,19 +164,31 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: "Rent", categoryKey: "rent", expected: 4800 }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(ok.status).toBe(200);
     expect((await listFixedItems(db, userId)).find((x) => x.name === "Rent")?.expectedAmount).toBe(480_000);
 
+    // A commitment is fixed because it is a fixed item, not because its category was seeded fixed.
+    const variable = await handlePostFixedItem(
+      new Request("http://localhost/api/settings/fixed-items", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Food plan", categoryKey: "groceries", expected: 500 }),
+      }),
+      { authAccountId: "auth-a", userId },
+      deps(),
+    );
+    expect(variable.status).toBe(200);
+
     const bad = await handlePostFixedItem(
       new Request("http://localhost/api/settings/fixed-items", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "Food", categoryKey: "groceries", expected: 500 }),
+        body: JSON.stringify({ name: "Salary", categoryKey: "salary", expected: 500 }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(bad.status).toBe(400);
@@ -191,7 +202,7 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ salary: "15,000", payDay: 1, language: "en" }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(res.status).toBe(200);
@@ -207,7 +218,7 @@ describe("/api/settings", async () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: rent.id, name: "Home Rent", categoryKey: "rent", expected: 4500 }),
       }),
-      { authId: "auth-a", userId },
+      { authAccountId: "auth-a", userId },
       deps(),
     );
     expect(renamed.status).toBe(200);
@@ -216,9 +227,9 @@ describe("/api/settings", async () => {
       expectedAmount: 450_000,
     });
 
-    const del = await handleDeleteFixedItem(String(rent.id), { authId: "auth-a", userId }, deps());
+    const del = await handleDeleteFixedItem(String(rent.id), { authAccountId: "auth-a", userId }, deps());
     expect(del.status).toBe(200);
     expect((await listFixedItems(db, userId)).some((x) => x.id === rent.id)).toBe(false);
-    expect((await handleDeleteFixedItem(String(rent.id), { authId: "auth-a", userId }, deps())).status).toBe(404);
+    expect((await handleDeleteFixedItem(String(rent.id), { authAccountId: "auth-a", userId }, deps())).status).toBe(404);
   });
 });

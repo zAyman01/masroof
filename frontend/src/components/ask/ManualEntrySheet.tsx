@@ -3,12 +3,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ImagePlusIcon, XIcon } from "lucide-react";
 import { FieldError } from "@/components/FieldError";
+import { CategoryPicker } from "@/components/CategoryPicker";
+import { NumInput } from "@/components/NumInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SpendingChannelPicker, type SpendingChannelOption } from "@/components/SpendingChannelPicker";
-import { catName, type CategoryOption } from "@/lib/category-options";
+import { type CategoryOption } from "@/lib/category-options";
 import { formToDraft, type Draft, type FormFields } from "@/lib/drafts";
 import {
   MAX_RECEIPTS_PER_MESSAGE,
@@ -100,7 +102,6 @@ export function ManualEntrySheet({
     onDraft(draft, receiptIds);
   }
 
-  const options = categories.filter((c) => c.kind === form.type);
   return (
     <dialog
       ref={ref}
@@ -109,7 +110,7 @@ export function ManualEntrySheet({
         if (e.target === ref.current) onClose();
       }}
       aria-labelledby={`${ids}-title`}
-      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-1.5rem))] overflow-hidden rounded-2xl border border-rule paper-stock p-0 text-ink shadow-[var(--shadow-2)] backdrop:bg-black/45 max-sm:mb-0 max-sm:max-h-[calc(100dvh-env(safe-area-inset-top)-1rem)] max-sm:w-full max-sm:rounded-b-none"
+      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-1.5rem))] overflow-hidden rounded-2xl border border-rule paper-stock p-0 text-ink shadow-[var(--shadow-2)] backdrop:bg-black/45 max-sm:mb-0 max-sm:max-h-[calc(100dvh-env(safe-area-inset-top)-1rem)] max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none"
     >
       <div className="flex max-h-[90dvh] flex-col max-sm:max-h-[calc(100dvh-env(safe-area-inset-top)-1rem)]">
         <header className="flex items-center justify-between gap-3 border-b border-rule px-5 py-4">
@@ -130,15 +131,16 @@ export function ManualEntrySheet({
         >
           <div className="space-y-2 sm:col-span-2">
             <Label htmlFor={`${ids}-amount`}>{t.amount}</Label>
-            <Input
+            <NumInput
               id={`${ids}-amount`}
+              lang={lang}
               className="num h-12 text-lg font-semibold"
               inputMode="decimal"
               placeholder={t.placeholderAmount}
               value={form.amount}
               aria-invalid={!!error}
               aria-describedby={error ? `${ids}-amount-err` : undefined}
-              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              onChange={(amount) => setForm({ ...form, amount })}
             />
             <FieldError id={`${ids}-amount-err`} text={error ?? undefined} />
           </div>
@@ -158,13 +160,16 @@ export function ManualEntrySheet({
           </div>
           <div className="space-y-2">
             <Label htmlFor={`${ids}-cat`}>{t.category}</Label>
-            <NativeSelect id={`${ids}-cat`} value={form.categoryKey} onChange={(e) => setForm({ ...form, categoryKey: e.target.value })}>
-              {options.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {catName(c, lang)}
-                </option>
-              ))}
-            </NativeSelect>
+            <CategoryPicker
+              id={`${ids}-cat`}
+              t={t}
+              lang={lang}
+              categories={categories}
+              value={form.categoryKey}
+              onChange={(categoryKey) => setForm({ ...form, categoryKey })}
+              kind={form.type}
+              nature="variable"
+            />
           </div>
           {spendingChannels.length > 0 && (
             <SpendingChannelPicker
@@ -213,7 +218,7 @@ export function ManualEntrySheet({
               <Button
                 type="button"
                 variant="outline"
-                className="h-10 bg-paper"
+                className="h-11 bg-paper"
                 onClick={() => fileRef.current?.click()}
                 disabled={uploading || receipts.length >= MAX_RECEIPTS_PER_MESSAGE}
               >
@@ -231,7 +236,7 @@ export function ManualEntrySheet({
                     <button
                       type="button"
                       onClick={() => setReceipts((list) => list.filter((x) => x.id !== r.id))}
-                      className="absolute -top-1.5 -end-1.5 grid size-6 place-items-center rounded-full border border-rule bg-paper text-ink shadow-[var(--shadow-1)] hover:bg-paper-2"
+                      className="absolute -top-1.5 -end-1.5 grid size-6 place-items-center rounded-full border border-rule bg-paper text-ink shadow-[var(--shadow-1)] after:absolute after:-inset-2.5 hover:bg-paper-2"
                     >
                       <XIcon className="size-3" aria-hidden />
                       <span className="sr-only">{t.askPhotoRemove}</span>

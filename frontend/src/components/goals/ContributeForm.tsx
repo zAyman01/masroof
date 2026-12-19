@@ -86,7 +86,7 @@ export function ContributeForm({
           <Label htmlFor={`${ids}-amount`}>{t.goalContributeAmount}</Label>
           <Input
             id={`${ids}-amount`}
-            className="num h-11 w-40"
+            className="num h-11 w-full min-[400px]:w-40"
             inputMode="decimal"
             value={amount}
             disabled={busy || archived}

@@ -1,24 +1,28 @@
 "use client";
 
+import { useState } from "react";
 import { LedgerHeader, LedgerPeriods, LedgerSummaryStrip } from "@/components/LedgerPeriods";
 import { LedgerView } from "@/components/LedgerView";
 import { localDigits } from "@/lib/i18n";
 import { todayCairo } from "@/lib/today";
 import { useDict, useLang } from "@/lib/use-dict";
 import { useRequireProfile } from "@/lib/use-profile";
-import { useLedgerInfiniteQuery, useLedgerSummaryQuery } from "@/store/api";
+import { useCategoriesQuery, useLedgerInfiniteQuery, useLedgerSummaryQuery } from "@/store/api";
 
 export default function LedgerPage() {
   const profile = useRequireProfile();
   const lang = useLang();
   const t = useDict();
+  const [categoryKey, setCategoryKey] = useState("");
+  const { data: categoriesData } = useCategoriesQuery(undefined, { skip: !profile });
+  const category = categoryKey || undefined;
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useLedgerInfiniteQuery(
-    { today: todayCairo() },
+    { today: todayCairo(), category },
     { skip: !profile },
   );
   // The totals and the year list cover the whole history, not the page on screen, so they come
   // from the server.
-  const { data: totals } = useLedgerSummaryQuery({}, { skip: !profile });
+  const { data: totals } = useLedgerSummaryQuery({ category }, { skip: !profile });
   const rows = data?.pages.flatMap((page) => page.rows) ?? [];
   if (!profile) return null;
   const summary = totals ?? { count: 0, spent: 0, income: 0, net: 0 };
@@ -53,6 +57,9 @@ export default function LedgerPage() {
         showFilters={false}
         forwardHash
         userId={profile.id}
+        categories={categoriesData?.categories}
+        categoryKey={categoryKey}
+        onCategoryChange={setCategoryKey}
         idleContent={
           <LedgerPeriods
             title={t.ledgerYearsList}

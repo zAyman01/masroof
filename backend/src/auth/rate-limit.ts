@@ -68,8 +68,8 @@ async function consume(
   try {
     count = await db.bumpCounter(key, windowEndSec(nowMs, windowMs));
   } catch (e) {
-    // A counter-store failure must never take sign-in offline. Supabase's own abuse protection
-    // still applies on top, so failing open here is the availability-first trade-off.
+    // A counter-store failure must never take sign-in offline: fail open and log. Failing closed
+    // would turn a database blip into a total auth outage.
     console.error(`auth rate limit counter failed ${e instanceof Error ? e.name : typeof e}`);
     return { allowed: true };
   }
