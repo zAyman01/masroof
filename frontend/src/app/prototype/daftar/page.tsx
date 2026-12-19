@@ -7,6 +7,29 @@ import "./prototype.css";
 
 const icons = [Smartphone, UsersRound, CarFront, HandCoins];
 
+function PaymentMarks({ total, left, ar }: { total: number; left: number; ar: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const paid = total - left;
+  const long = total > 10;
+  const count = expanded ? total : Math.min(total, 10);
+  // Keep four recent checks in view, filling the row at either end of a plan.
+  const start = Math.max(0, Math.min(paid - 4, total - count));
+  return <>
+    <div className={`marks ${long ? "numbered" : ""}`} aria-hidden="true">
+      {Array.from({length:count}, (_,offset) => {
+        const index = start + offset;
+        return <span key={index} className={long && index === paid ? "upcoming" : ""}>
+          {index < paid && <Check strokeWidth={3} size={18}/>}
+          {long && <small>{index + 1}</small>}
+        </span>;
+      })}
+    </div>
+    {long && <button className="show-marks" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+      {expanded ? (ar ? "عرض مختصر" : "Show fewer") : (ar ? `عرض الـ ${total} دفعة` : `Show all ${total} payments`)}
+    </button>}
+  </>;
+}
+
 export default function Daftar() {
   const [ar, language] = useState(true);
   const [empty, blank] = useState(false);
@@ -53,7 +76,7 @@ export default function Daftar() {
     return p.day ? <>{date(p.day,p.month)} · {money(p.due)}</> : t("مفيش ميعاد محدد","No agreed date");
   }
   function finish(p: Plan) {
-    return p.day && p.left ? <>{ar ? `باقي ${p.left} من ${p.total} · آخر دفعة` : `${p.left} of ${p.total} left · Last`} {date(p.day,p.month+p.left-1)}</> : null;
+    return p.day && p.left ? <>{ar ? `باقي ${p.left} من ${p.total}` : `${p.left} of ${p.total} left`} · <span className="whitespace-nowrap">{t("آخر دفعة","Last")} {date(p.day,p.month+p.left-1)}</span></> : null;
   }
   return <main id="main" className="daftar-demo ruled" dir={t("rtl","ltr")} lang={t("ar","en")}>
     <header className="page-head">
@@ -98,12 +121,7 @@ export default function Daftar() {
           </div>
           {selected!==0 && <span className="annotation">{p.kind}</span>}
           {!!p.day && p.left>0 && <>
-            <div className="marks" aria-hidden="true">
-              {p.total>12 ? <span><i className="hatch" style={{width:`${100*(p.total-p.left)/p.total}%`}}/></span> :
-                Array.from({length:p.total},(_,i)=><span key={i}>
-                  {i<p.total-p.left && <Check strokeWidth={3} size={18}/>}
-                </span>)}
-            </div>
+            <PaymentMarks total={p.total} left={p.left} ar={ar}/>
             <p>{finish(p)}</p>
           </>}
           <div className="line due">

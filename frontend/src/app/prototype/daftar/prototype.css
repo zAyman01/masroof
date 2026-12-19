@@ -47,8 +47,12 @@
   & .marks span { flex:1; display:grid; place-items:center; height:17px; border:1px solid var(--rule); border-radius:3px; color:var(--green) }
   & .marks svg { transform:translateY(-4px) rotate(-9deg) scale(1.3) }
   & .marks span:has(svg) { background:var(--green-soft) }
-  & .marks span:only-child { height:11px; display:flex }
-  & .marks i { height:100%; background-color:var(--green-soft) }
+  & .marks.numbered { display:grid; grid-template-columns:repeat(10,1fr); gap:28px 5px; margin-bottom:19px }
+  & .marks.numbered span { position:relative }
+  & .marks small { position:absolute; top:18px; font:500 11px/1.5 var(--font-alexandria); color:var(--ink-2) }
+  & .marks .upcoming { border:2px solid var(--blue); transform:rotate(-4deg) }
+  & .upcoming small { color:var(--blue); font-weight:800 }
+  & .show-marks { font:600 14px/1.5 var(--font-display); color:var(--blue); text-decoration:underline; text-underline-offset:4px }
   & article p, & .due { font-size:13px; color:var(--ink-2) }
   & .due { margin-top:12px; padding-top:10px; border-top:1px dashed var(--rule) }
   & .due b { display:block; font:700 19px/1.55 var(--font-display); color:var(--green) }
