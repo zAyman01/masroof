@@ -33,6 +33,13 @@ import type {
   FindingStateRow,
   FixedItem,
   FixedItemInput,
+  InstallmentFrequency,
+  InstallmentPlan,
+  InstallmentPaymentRow,
+  NewInstallmentPayment,
+  NewInstallmentPlan,
+  NewScheduledInstallment,
+  ScheduledInstallment,
   Goal,
   GoalInput,
   LedgerTotals,
@@ -877,6 +884,111 @@ export class PrismaDb implements Db {
     return result.count > 0;
   }
 
+  async listInstallmentPlans(userId: number): Promise<InstallmentPlan[]> {
+    const rows = await this.client.installmentPlan.findMany({ where: { userId }, orderBy: { id: "asc" } });
+    return rows.map(toInstallmentPlan);
+  }
+
+  async getInstallmentPlan(userId: number, id: number): Promise<InstallmentPlan | null> {
+    const row = await this.client.installmentPlan.findFirst({ where: { id, userId } });
+    return row ? toInstallmentPlan(row) : null;
+  }
+
+  async insertInstallmentPlan(userId: number, plan: NewInstallmentPlan): Promise<number> {
+    const row = await this.client.installmentPlan.create({
+      data: {
+        userId,
+        name: plan.name,
+        categoryId: plan.categoryId,
+        monthlyAmount: plan.monthlyAmount,
+        frequency: plan.frequency,
+        anchorDay: plan.anchorDay,
+        nextDueDate: plan.nextDueDate,
+        provider: plan.provider,
+        purchaseDate: plan.purchaseDate,
+        cashPrice: plan.cashPrice,
+        financedAmount: plan.financedAmount,
+        downPaymentAmount: plan.downPaymentAmount,
+        downPaymentDate: plan.downPaymentDate,
+        priorCount: plan.priorCount,
+        priorAmount: plan.priorAmount,
+        priorLastPaidDate: plan.priorLastPaidDate,
+        notes: plan.notes,
+        createdAt: nowSec(),
+      },
+      select: { id: true },
+    });
+    return row.id;
+  }
+
+  async listScheduledInstallments(userId: number, planId?: number): Promise<ScheduledInstallment[]> {
+    const rows = await this.client.scheduledInstallment.findMany({
+      where: { plan: { userId }, ...(planId === undefined ? {} : { planId }) },
+      orderBy: [{ planId: "asc" }, { sequence: "asc" }],
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      planId: row.planId,
+      sequence: row.sequence,
+      dueDate: row.dueDate,
+      plannedAmount: row.plannedAmount,
+      voidedAt: row.voidedAt,
+    }));
+  }
+
+  async insertScheduledInstallments(userId: number, planId: number, rows: NewScheduledInstallment[]): Promise<void> {
+    const plan = await this.client.installmentPlan.findFirst({ where: { id: planId, userId }, select: { id: true } });
+    if (!plan) throw new Error(`Installment plan not found: ${planId}`);
+    if (rows.length === 0) return;
+    await this.client.scheduledInstallment.createMany({
+      data: rows.map((row) => ({
+        planId,
+        sequence: row.sequence,
+        dueDate: row.dueDate,
+        plannedAmount: row.plannedAmount,
+        voidedAt: row.voidedAt,
+      })),
+    });
+  }
+
+  async listInstallmentPayments(userId: number, planId?: number): Promise<InstallmentPaymentRow[]> {
+    const rows = await this.client.installmentPayment.findMany({
+      where: { schedule: { plan: { userId, ...(planId === undefined ? {} : { id: planId }) } } },
+      orderBy: { id: "asc" },
+      include: { transaction: { select: { date: true, deletedAt: true } } },
+    });
+    return rows.map(toInstallmentPaymentRow);
+  }
+
+  async getInstallmentPayment(userId: number, id: number): Promise<InstallmentPaymentRow | null> {
+    const row = await this.client.installmentPayment.findFirst({
+      where: { id, schedule: { plan: { userId } } },
+      include: { transaction: { select: { date: true, deletedAt: true } } },
+    });
+    return row ? toInstallmentPaymentRow(row) : null;
+  }
+
+  async insertInstallmentPayment(userId: number, payment: NewInstallmentPayment): Promise<number> {
+    const [schedule, transaction] = await Promise.all([
+      this.client.scheduledInstallment.findFirst({ where: { id: payment.scheduleId, plan: { userId } }, select: { id: true } }),
+      this.client.transaction.findFirst({ where: { id: payment.transactionId, userId }, select: { id: true } }),
+    ]);
+    if (!schedule) throw new Error(`Scheduled installment not found: ${payment.scheduleId}`);
+    if (!transaction) throw new Error(`Transaction not found: ${payment.transactionId}`);
+    const row = await this.client.installmentPayment.create({
+      data: { scheduleId: payment.scheduleId, transactionId: payment.transactionId, amount: payment.amount, createdAt: nowSec() },
+      select: { id: true },
+    });
+    return row.id;
+  }
+
+  async deleteInstallmentPayment(userId: number, id: number): Promise<boolean> {
+    const result = await this.client.installmentPayment.deleteMany({
+      where: { id, schedule: { plan: { userId } } },
+    });
+    return result.count > 0;
+  }
+
   async listGoals(userId: number): Promise<Goal[]> {
     const rows = await this.client.goal.findMany({ where: { userId }, orderBy: { id: "asc" } });
     return rows.map((g) => ({
@@ -1227,6 +1339,67 @@ function toChannelTransfer(row: {
     deletedAt: row.deletedAt,
     createdAt: row.createdAt,
     revision: row.revision,
+  };
+}
+
+function toInstallmentPlan(row: {
+  id: number;
+  name: string;
+  categoryId: number;
+  monthlyAmount: number;
+  frequency: string;
+  anchorDay: number;
+  nextDueDate: string;
+  provider: string | null;
+  purchaseDate: string | null;
+  cashPrice: number | null;
+  financedAmount: number | null;
+  downPaymentAmount: number | null;
+  downPaymentDate: string | null;
+  priorCount: number | null;
+  priorAmount: number | null;
+  priorLastPaidDate: string | null;
+  notes: string | null;
+  createdAt: number;
+}): InstallmentPlan {
+  return {
+    id: row.id,
+    name: row.name,
+    categoryId: row.categoryId,
+    monthlyAmount: row.monthlyAmount,
+    frequency: row.frequency as InstallmentFrequency,
+    anchorDay: row.anchorDay,
+    nextDueDate: row.nextDueDate,
+    provider: row.provider,
+    purchaseDate: row.purchaseDate,
+    cashPrice: row.cashPrice,
+    financedAmount: row.financedAmount,
+    downPaymentAmount: row.downPaymentAmount,
+    downPaymentDate: row.downPaymentDate,
+    priorCount: row.priorCount,
+    priorAmount: row.priorAmount,
+    priorLastPaidDate: row.priorLastPaidDate,
+    notes: row.notes,
+    createdAt: row.createdAt,
+  };
+}
+
+function toInstallmentPaymentRow(row: {
+  id: number;
+  scheduleId: number;
+  transactionId: number;
+  amount: number;
+  createdAt: number;
+  transaction: { date: string; deletedAt: number | null };
+}): InstallmentPaymentRow {
+  return {
+    id: row.id,
+    scheduleId: row.scheduleId,
+    transactionId: row.transactionId,
+    amount: row.amount,
+    date: row.transaction.date,
+    txnDeletedAt: row.transaction.deletedAt,
+    createdAt: row.createdAt,
   };
 }
 

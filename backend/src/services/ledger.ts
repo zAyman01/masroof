@@ -1,10 +1,12 @@
 import { getCategories } from "../db/categories";
 import type { Db } from "../db/client";
-import { ensureSalary, getUser, listFixedItems, listGoals, listTxns } from "../db/repo";
+import { ensureSalary, getUser, listFixedItems, listGoals, listInstallmentPayments, listScheduledInstallments, listTxns } from "../db/repo";
 import { CONFIG } from "@masroof/domain/config";
 import { completedCycles, cycleFor } from "@masroof/domain/cycle";
 import type { CycleData, LedgerSnapshot } from "@masroof/domain/snapshot";
 import type { Category, Txn } from "@masroof/domain/types";
+
+import { toInstallmentsState } from "./installment-state";
 
 /**
  * Build the user's ledger snapshot at `today`. Idempotently adds the current cycle's
@@ -18,10 +20,12 @@ export async function buildSnapshot(db: Db, userId: number, today: string): Prom
   const cycles = completedCycles(today, user.payDay, CONFIG.lookbackCycles);
   const rangeStart = cycles.length > 0 ? cycles[cycles.length - 1]!.start : cycle.start;
 
-  const [allTxns, fixedItems, goals] = await Promise.all([
+  const [allTxns, fixedItems, goals, scheduled, installmentPayments] = await Promise.all([
     listTxns(db, userId, rangeStart, cycle.end),
     listFixedItems(db, userId),
     listGoals(db, userId),
+    listScheduledInstallments(db, userId),
+    listInstallmentPayments(db, userId),
   ]);
 
   const currentTxns: Txn[] = [];
@@ -49,6 +53,7 @@ export async function buildSnapshot(db: Db, userId: number, today: string): Prom
     past: past.slice(0, oldest + 1),
     categories: Object.fromEntries(categoryList.map((c) => [c.id, c])),
     fixedItems: fixedItems.map((f) => ({ categoryId: f.categoryId, expected: f.expectedAmount })),
+    installments: toInstallmentsState(scheduled, installmentPayments),
     goals,
   };
 }

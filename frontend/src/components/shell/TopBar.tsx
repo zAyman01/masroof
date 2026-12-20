@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef } from "react";
-import { EllipsisVerticalIcon, LightbulbIcon, ListTreeIcon, LogOutIcon, SettingsIcon } from "lucide-react";
+import { EllipsisVerticalIcon, BookOpenIcon, LightbulbIcon, ListTreeIcon, LogOutIcon, SettingsIcon } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Dict } from "@/lib/i18n";
@@ -43,6 +43,12 @@ export function TopBar({ t, hasProfile }: { t: Dict; hasProfile: boolean }) {
             <Link href="/channels" onClick={close} className={cn(menuItem, focusRing)}>
               <ListTreeIcon className="size-5 text-ink-2" aria-hidden />
               {t.navChannels}
+            </Link>
+          )}
+          {hasProfile && (
+            <Link href="/daftar" onClick={close} className={cn(menuItem, focusRing)}>
+              <BookOpenIcon className="size-5 text-ink-2" aria-hidden />
+              {t.navDaftar}
             </Link>
           )}
           {hasProfile && (

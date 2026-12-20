@@ -133,6 +133,60 @@ export type NewChannelOpeningEntry = Omit<ChannelOpeningEntry, "id" | "createdAt
 export type FixedItem = { id: number; name: string; categoryId: number; expectedAmount: Piasters };
 export type FixedItemInput = Omit<FixedItem, "id"> & { id?: number };
 
+// ------------------------------------------------------------ installments
+
+export type InstallmentFrequency = "monthly";
+
+/** A finite purchase or loan plan. Its progress is derived from its schedule and payments. */
+export type InstallmentPlan = {
+  id: number;
+  name: string;
+  categoryId: number;
+  monthlyAmount: Piasters;
+  frequency: InstallmentFrequency;
+  /** Day-of-month the schedule follows; short months clamp and later recover it. */
+  anchorDay: number;
+  nextDueDate: string;
+  provider: string | null;
+  purchaseDate: string | null;
+  cashPrice: Piasters | null;
+  financedAmount: Piasters | null;
+  downPaymentAmount: Piasters | null;
+  downPaymentDate: string | null;
+  priorCount: number | null;
+  priorAmount: Piasters | null;
+  priorLastPaidDate: string | null;
+  notes: string | null;
+  createdAt: number;
+};
+export type NewInstallmentPlan = Omit<InstallmentPlan, "id" | "createdAt">;
+
+/** One dated row of a plan's forward schedule. */
+export type ScheduledInstallment = {
+  id: number;
+  planId: number;
+  sequence: number;
+  dueDate: string;
+  plannedAmount: Piasters;
+  voidedAt: number | null;
+};
+export type NewScheduledInstallment = Omit<ScheduledInstallment, "id">;
+
+/**
+ * The link between one Ledger expense and one schedule row, with the expense facts needed to
+ * derive progress and reserves. A soft-deleted expense keeps its link but stops counting.
+ */
+export type InstallmentPaymentRow = {
+  id: number;
+  scheduleId: number;
+  transactionId: number;
+  amount: Piasters;
+  date: string;
+  txnDeletedAt: number | null;
+  createdAt: number;
+};
+export type NewInstallmentPayment = { scheduleId: number; transactionId: number; amount: Piasters };
+
 export type Goal = {
   id: number;
   name: string;
@@ -386,6 +440,22 @@ export interface Db {
   listFixedItems(userId: number): Promise<FixedItem[]>;
   upsertFixedItem(userId: number, item: FixedItemInput): Promise<number>;
   deleteFixedItem(userId: number, id: number): Promise<boolean>;
+
+  listInstallmentPlans(userId: number): Promise<InstallmentPlan[]>;
+  getInstallmentPlan(userId: number, id: number): Promise<InstallmentPlan | null>;
+  insertInstallmentPlan(userId: number, plan: NewInstallmentPlan): Promise<number>;
+  /** The plan's rows, or every row of the user's plans. */
+  listScheduledInstallments(userId: number, planId?: number): Promise<ScheduledInstallment[]>;
+  insertScheduledInstallments(userId: number, planId: number, rows: NewScheduledInstallment[]): Promise<void>;
+  /**
+   * Links of the user's plans (optionally one plan), oldest first. Includes links whose expense
+   * was soft-deleted: `txnDeletedAt` tells the caller which still count.
+   */
+  listInstallmentPayments(userId: number, planId?: number): Promise<InstallmentPaymentRow[]>;
+  getInstallmentPayment(userId: number, id: number): Promise<InstallmentPaymentRow | null>;
+  insertInstallmentPayment(userId: number, payment: NewInstallmentPayment): Promise<number>;
+  deleteInstallmentPayment(userId: number, id: number): Promise<boolean>;
+
   listGoals(userId: number): Promise<Goal[]>;
   upsertGoal(userId: number, goal: GoalInput): Promise<number>;
   updateGoalSavings(

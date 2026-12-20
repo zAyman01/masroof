@@ -5,6 +5,7 @@ import { CycleBarsChart } from "@/components/dashboard/CycleBarsChart";
 import { DailySpendChart } from "@/components/dashboard/DailySpendChart";
 import { SpendVsIncomeChart } from "@/components/dashboard/SpendVsIncomeChart";
 import { RecentLedger } from "@/components/dashboard/RecentLedger";
+import { NextInstallment } from "@/components/dashboard/NextInstallment";
 import { TopInsight } from "@/components/dashboard/TopInsight";
 import { Ink } from "@/components/motion/Ink";
 import { Settle } from "@/components/motion/Settle";
@@ -59,6 +60,7 @@ export function DashboardView({ data, insights, name, lang, today, hour, userId 
       </header>
 
       <InstallPrompt t={t} />
+      <NextInstallment today={today} t={t} lang={lang} />
 
       <div className="grid grid-cols-1 lg:grid-cols-12">
         <Settle i={0} className={cn(cell, "lg:ps-0", finding ? "lg:col-span-7" : "lg:col-span-12")}>

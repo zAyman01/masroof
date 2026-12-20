@@ -53,6 +53,7 @@ Masroof models a traditional Egyptian household account book (**Daftar · دفت
 |---|---|
 | **Voice & text capture** | Speak in Egyptian Arabic (`"دفعت 50 لأوبر و200 لبقالة"`) or English on `/ask` or in a linked private Telegram chat. Audio is transcribed by Groq Whisper (`whisper-large-v3-turbo`), parsed into editable **Draft** cards, and saved idempotently by `batchId` only when confirmed (including replying `"yes"` or `"ok"` to an open card), with Undo after save. |
 | **Pay-cycle Safe-to-Spend** | Budgets anchor to the payday on your **User Profile**, not calendar months. Subtracts **Fixed Commitments** and goal contributions from income, divides by remaining days in the **Pay Cycle**, and powers deterministic *"Can I afford this?"* checks. |
+| **Installments Daftar** | A standalone bilingual Daftar (`/daftar`) for finite purchase and loan plans: each plan reserves only the unpaid dues in the applicable **Pay Cycle** (overdue carried forward, a payday due in the new cycle), records full payments as linked **Ledger** expenses with Confirm, preview and immediate Undo, and keeps linked payments out of Fixed Costs and ordinary deductions so an obligation reduces spending room once. Plans stay separate from Fixed Costs, which remain in `/channels`. |
 | **Spending Channels** | Optionally tag income and expenses by provider-agnostic kind (Cash, Spending, Savings, `Payroll Visa`, custom **Other** kinds); choose **Income Receiving Channel**; configure **Income Split** percentage/flat **Recurring Channel Split** during onboarding or later in `/channels` → Manage; use `/channels` for **Channel Tree**, transfers, channel and fixed-cost management, Confirm, and currently-unassigned income recovery; view per-**Pay Cycle** remaining; reject operations that would make a channel negative; retain totals and **Safe-to-Spend** unchanged. Conditional **Spending Channel Summary** card on home with channel + metric filters. |
 | **Daftar dashboard & ledger** | Breaks spending across 16 seeded categories (fixed vs. variable, essential vs. non-essential) with Recharts visualizations (`DailySpendChart`, `SpendVsIncomeChart`, `CategoryBarsChart`, `CycleBarsChart`) and a calendar-grouped ledger (`/ledger/[year]/[month]`) with scoped search. |
 | **Pattern Coach (7 detectors)** | Pure functions in `@masroof/domain` (`runDetectors`) scan multi-cycle history for `FixedDrift`, `PriceIncrease`, `PaydayFrontLoading`, `CommitmentRatio`, `SmallPurchaseCluster`, `CategoryTrend`, and `BurnRate`. Each **Finding** cites stored records and supports `accept`, `dismiss`, `snooze`, and `not_helpful`. |
@@ -142,7 +143,7 @@ masroof/
 ├── frontend/             Next.js 16.4 app, Daftar design tokens, PWA shell, brand asset generator
 ├── backend/              Hono API, Prisma 7 schema & migrations, OpenRouter/Whisper AI, Telegram bot, evals
 ├── packages/domain/      @masroof/domain — pure money, cycle, formula, series, and 7-detector logic
-└── docs/                 ADR 0002–0020, APP_CONTEXT, PRD, SPEC, RESEARCH, ROADMAP, Daftar assets
+└── docs/                 ADR 0002–0023, APP_CONTEXT, PRD, SPEC, RESEARCH, ROADMAP, Daftar assets
 ```
 
 <picture>
@@ -388,7 +389,7 @@ Brand mark geometry is defined by [ADR 0008](docs/adr/0008-simplified-brand-mark
 | [docs/SPEC.md](docs/SPEC.md) | Original product, data, and AI specification (with update notes) |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | Sourced Egyptian market & API pricing research |
 | [docs/ROADMAP-platform.md](docs/ROADMAP-platform.md) | Multi-user auth, Telegram channel, scheduler, and PWA phases |
-| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0020`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, self-service email/password auth, Telegram channel actions, per-cycle allocation snapshots, shared savings channel, Render hosting, API-owned session cookie, static frontend, security baseline, content-security policy, custom auth with Resend) |
+| [docs/adr/](docs/adr) | Architecture Decision Records (`0002`–`0023`: bilingual routing, Daftar calendar ledger, OpenRouter chain, receipt storage, rate limits, brand mark, Telegram parity, self-service email/password auth, Telegram channel actions, per-cycle allocation snapshots, shared savings channel, Render hosting, API-owned session cookie, static frontend, security baseline, content-security policy, custom auth with Resend, user-owned categories, fixed commitments reserved by nature, installment plans as forward schedules) |
 | [docs/superpowers/](docs/superpowers) | Design specs and implementation plans for Phase 1 multi-user, frontend redesign, and Daftar visual system |
 | [docs/demo-script.md](docs/demo-script.md) | 3–5 minute live demo walkthrough |
 | [AGENTS.md](AGENTS.md) | Repository rules and quality gates |

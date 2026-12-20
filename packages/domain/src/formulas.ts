@@ -1,4 +1,5 @@
 import { daysRemaining, monthsBetween } from "./cycle";
+import { installmentImpact, linkedInstallmentTxnIds } from "./installments";
 import { divRoundHalfUp } from "./money";
 import type { CycleData, LedgerSnapshot } from "./snapshot";
 import type { Piasters, Txn } from "./types";
@@ -13,6 +14,8 @@ export type SafeToSpend = {
   fixed: Piasters;
   goal: Piasters;
   variable: Piasters;
+  /** Installment actual payments plus unpaid dues in this cycle. */
+  installment: Piasters;
   available: Piasters;
   daysRemaining: number;
   safePerDay: Piasters;
@@ -76,10 +79,13 @@ export function fixedTotal(s: LedgerSnapshot, txns: Txn[] = s.current.txns): Pia
   for (const f of s.fixedItems) {
     expected.set(f.categoryId, (expected.get(f.categoryId) ?? 0) + f.expected);
   }
+  // A linked installment payment is budgeted by the schedule, not by its category: counting it
+  // here as well would reserve the same money twice (ADR 0023).
+  const linked = linkedInstallmentTxnIds(s.installments);
   const actual = new Map<number, Piasters>();
   const paid = new Map<number, Piasters>();
   for (const t of txns) {
-    if (t.type !== "expense") continue;
+    if (t.type !== "expense" || linked.has(t.id)) continue;
     if (t.nature === "fixed") actual.set(t.categoryId, (actual.get(t.categoryId) ?? 0) + t.amount);
     if (expected.has(t.categoryId)) paid.set(t.categoryId, (paid.get(t.categoryId) ?? 0) + t.amount);
   }
@@ -100,18 +106,21 @@ export function safeToSpend(s: LedgerSnapshot): SafeToSpend {
   // A fixed item's reserve already covers its category's payments (fixedTotal takes the
   // larger of expected and paid), so those expenses must not be subtracted again here.
   const reserved = new Set(s.fixedItems.map((f) => f.categoryId));
+  const linked = linkedInstallmentTxnIds(s.installments);
   const variable = sum(
     txns
-      .filter((t) => t.type === "expense" && t.nature === "variable" && !reserved.has(t.categoryId))
+      .filter((t) => t.type === "expense" && t.nature === "variable" && !reserved.has(t.categoryId) && !linked.has(t.id))
       .map((t) => t.amount),
   );
-  const available = income - fixed - goal - variable;
+  const installment = installmentImpact(s.installments, s.current.cycle, s.today).total;
+  const available = income - fixed - goal - variable - installment;
   const days = daysRemaining(s.today, s.current.cycle);
   return {
     income,
     fixed,
     goal,
     variable,
+    installment,
     available,
     daysRemaining: days,
     safePerDay: perDay(available, days),

@@ -40,8 +40,8 @@ describe("spendVsIncome", () => {
 
 describe("cycleBars", () => {
   const h: CyclePoint[] = [
-    { start: "2026-09-25", end: "2026-10-24", income: 10, fixed: 4, variable: 3, net: 3, current: false },
-    { start: "2026-10-25", end: "2026-11-24", income: 10, fixed: 5, variable: 2, net: 3, current: true },
+    { start: "2026-09-25", end: "2026-10-24", income: 10, fixed: 4, variable: 3, installment: 0, net: 3, current: false },
+    { start: "2026-10-25", end: "2026-11-24", income: 10, fixed: 5, variable: 2, installment: 0, net: 3, current: true },
   ];
   it("labels by start date and marks exactly one current cycle", () => {
     const bars = cycleBars(h, "en");

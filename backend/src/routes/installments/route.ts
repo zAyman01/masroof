@@ -1,0 +1,24 @@
+import { Hono } from "hono";
+import type { AppEnv } from "../../auth/middleware";
+import {
+  defaultDeps,
+  handleGetDaftar,
+  handlePayInstallment,
+  handlePostPlan,
+  handlePreviewPayment,
+  handleUndoPayment,
+} from "./handler";
+
+export const installmentsRoute = new Hono<AppEnv>();
+
+installmentsRoute.get("/", (c) => handleGetDaftar(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
+installmentsRoute.post("/", (c) => handlePostPlan(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
+installmentsRoute.post("/:id/preview", (c) =>
+  handlePreviewPayment(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/:id/payments", (c) =>
+  handlePayInstallment(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/payments/:id/undo", (c) =>
+  handleUndoPayment(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);

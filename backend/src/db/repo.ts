@@ -8,6 +8,13 @@ export type {
   FindingStatus,
   FixedItem,
   FixedItemInput,
+  InstallmentFrequency,
+  InstallmentPlan,
+  InstallmentPaymentRow,
+  NewInstallmentPayment,
+  NewInstallmentPlan,
+  NewScheduledInstallment,
+  ScheduledInstallment,
   Goal,
   GoalInput,
   Language,
@@ -32,6 +39,12 @@ import type {
   FindingStateRow,
   FixedItem,
   FixedItemInput,
+  InstallmentPlan,
+  InstallmentPaymentRow,
+  NewInstallmentPayment,
+  NewInstallmentPlan,
+  NewScheduledInstallment,
+  ScheduledInstallment,
   Goal,
   GoalInput,
   LedgerTotals,
@@ -241,6 +254,49 @@ export function upsertFixedItem(db: Db, userId: number, item: FixedItemInput): P
 
 export function deleteFixedItem(db: Db, userId: number, id: number): Promise<boolean> {
   return db.deleteFixedItem(userId, id);
+}
+
+// ------------------------------------------------------------ installments
+
+export function listInstallmentPlans(db: Db, userId: number): Promise<InstallmentPlan[]> {
+  return db.listInstallmentPlans(userId);
+}
+
+export function getInstallmentPlan(db: Db, userId: number, id: number): Promise<InstallmentPlan | null> {
+  return db.getInstallmentPlan(userId, id);
+}
+
+export function insertInstallmentPlan(db: Db, userId: number, plan: NewInstallmentPlan): Promise<number> {
+  return db.insertInstallmentPlan(userId, plan);
+}
+
+export function listScheduledInstallments(db: Db, userId: number, planId?: number): Promise<ScheduledInstallment[]> {
+  return db.listScheduledInstallments(userId, planId);
+}
+
+export function insertScheduledInstallments(
+  db: Db,
+  userId: number,
+  planId: number,
+  rows: NewScheduledInstallment[],
+): Promise<void> {
+  return db.insertScheduledInstallments(userId, planId, rows);
+}
+
+export function listInstallmentPayments(db: Db, userId: number, planId?: number): Promise<InstallmentPaymentRow[]> {
+  return db.listInstallmentPayments(userId, planId);
+}
+
+export function getInstallmentPayment(db: Db, userId: number, id: number): Promise<InstallmentPaymentRow | null> {
+  return db.getInstallmentPayment(userId, id);
+}
+
+export function insertInstallmentPayment(db: Db, userId: number, payment: NewInstallmentPayment): Promise<number> {
+  return db.insertInstallmentPayment(userId, payment);
+}
+
+export function deleteInstallmentPayment(db: Db, userId: number, id: number): Promise<boolean> {
+  return db.deleteInstallmentPayment(userId, id);
 }
 
 // ---------------------------------------------------------------- goals

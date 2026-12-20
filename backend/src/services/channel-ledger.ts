@@ -539,7 +539,7 @@ async function assertChannelCanReceiveNewRecord(tx: Db, userId: number, channelI
 }
 
 /** The channel a record falls back to when it names none: the last-used one, else the income source. */
-async function resolveDefaultChannel(tx: Db, userId: number): Promise<number | null> {
+export async function resolveDefaultChannel(tx: Db, userId: number): Promise<number | null> {
   const channels = await tx.listSpendingChannels(userId);
   if (channels.length === 0) return null;
   const user = await getUser(tx, userId);

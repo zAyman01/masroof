@@ -1,3 +1,4 @@
+import type { InstallmentsState } from "./installments";
 import type { Category, Cycle, Piasters, Txn } from "./types";
 
 export type CycleData = { cycle: Cycle; txns: Txn[] };
@@ -14,6 +15,8 @@ export type LedgerSnapshot = {
   past: CycleData[];
   categories: Record<number, Category>;
   fixedItems: { categoryId: number; expected: Piasters }[];
+  /** Scheduled installments and the payments linked to them; absent means none. */
+  installments?: InstallmentsState;
   goals: {
     id: number;
     name: string;

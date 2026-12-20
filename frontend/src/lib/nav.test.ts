@@ -8,8 +8,8 @@ describe("navigation", () => {
     expect(TAB_ITEMS.filter((i) => i.primary).map((i) => i.href)).toEqual(["/ask"]);
   });
 
-  it("has a desktop sidebar with every tab plus insights and settings", () => {
-    expect(navigationItems().map((i) => i.href)).toEqual([...TAB_ITEMS.map((i) => i.href), "/insights", "/settings"]);
+  it("has a desktop sidebar with every tab plus the Daftar, insights and settings", () => {
+    expect(navigationItems().map((i) => i.href)).toEqual([...TAB_ITEMS.map((i) => i.href), "/daftar", "/insights", "/settings"]);
   });
 
   it("matches a tab on its own path and its descendants", () => {

@@ -1,5 +1,6 @@
 import { addDays, daysElapsed } from "./cycle";
 import { fixedTotal, safeToSpend } from "./formulas";
+import { installmentImpact, linkedInstallmentTxnIds } from "./installments";
 import type { CycleData, LedgerSnapshot } from "./snapshot";
 import type { Piasters, Txn } from "./types";
 
@@ -13,6 +14,7 @@ export type CyclePoint = {
   income: Piasters;
   fixed: Piasters;
   variable: Piasters;
+  installment: Piasters;
   net: Piasters;
   current: boolean;
 };
@@ -29,7 +31,7 @@ export function runOutDay(s: LedgerSnapshot): number | null {
   const spent = safeToSpend(s);
   const elapsed = daysElapsed(s.today, s.current.cycle);
   if (spent.variable <= 0 || elapsed <= 0) return null;
-  const remaining = spent.income - spent.fixed - spent.goal - spent.variable;
+  const remaining = spent.income - spent.fixed - spent.goal - spent.variable - spent.installment;
   const moreDays = remaining > 0 ? Math.floor((remaining * elapsed) / spent.variable) : 0;
   const day = elapsed + moreDays;
   return day >= s.current.cycle.lengthDays ? null : day;
@@ -58,8 +60,19 @@ const isVariableExpense = (t: Txn): boolean => t.type === "expense" && t.nature 
 function pointOf(s: LedgerSnapshot, d: CycleData, current: boolean): CyclePoint {
   const income = sum(d.txns.filter((t) => t.type === "income").map((t) => t.amount));
   const fixed = fixedTotal(s, d.txns);
-  const variable = sum(d.txns.filter(isVariableExpense).map((t) => t.amount));
-  return { start: d.cycle.start, end: d.cycle.end, income, fixed, variable, net: income - fixed - variable, current };
+  const linked = linkedInstallmentTxnIds(s.installments);
+  const variable = sum(d.txns.filter((t) => isVariableExpense(t) && !linked.has(t.id)).map((t) => t.amount));
+  const installment = installmentImpact(s.installments, d.cycle, s.today).total;
+  return {
+    start: d.cycle.start,
+    end: d.cycle.end,
+    income,
+    fixed,
+    variable,
+    installment,
+    net: income - fixed - variable - installment,
+    current,
+  };
 }
 
 /** Completed cycles (at most 6, oldest first), then the current one. */

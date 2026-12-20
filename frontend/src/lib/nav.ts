@@ -1,4 +1,4 @@
-import { HomeIcon, LightbulbIcon, ListTreeIcon, MessageCircleIcon, ReceiptTextIcon, SettingsIcon, TargetIcon, type LucideIcon } from "lucide-react";
+import { BookOpenIcon, HomeIcon, LightbulbIcon, ListTreeIcon, MessageCircleIcon, ReceiptTextIcon, SettingsIcon, TargetIcon, type LucideIcon } from "lucide-react";
 import type { DictKey } from "./i18n";
 
 export type NavItem = { href: string; labelKey: DictKey; icon: LucideIcon; primary?: true };
@@ -19,6 +19,7 @@ export const TAB_ITEMS: NavItem[] = [
 /** Desktop sidebar: the tabs plus the screens that do not fit on a phone bar. */
 export const SIDEBAR_ITEMS: NavItem[] = [
   ...TAB_ITEMS,
+  { href: "/daftar", labelKey: "navDaftar", icon: BookOpenIcon },
   { href: "/insights", labelKey: "navInsights", icon: LightbulbIcon },
   { href: "/settings", labelKey: "navSetup", icon: SettingsIcon },
 ];

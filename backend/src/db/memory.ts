@@ -14,6 +14,12 @@ import type {
   FindingStateRow,
   FixedItem,
   FixedItemInput,
+  InstallmentPlan,
+  InstallmentPaymentRow,
+  NewInstallmentPayment,
+  NewInstallmentPlan,
+  NewScheduledInstallment,
+  ScheduledInstallment,
   Goal,
   GoalInput,
   LedgerTotals,
@@ -62,6 +68,9 @@ type Data = {
   users: UserRow[];
   categories: CategoryRow[];
   fixedItems: (FixedItem & { userId: number })[];
+  installmentPlans: (InstallmentPlan & { userId: number })[];
+  scheduledInstallments: ScheduledInstallment[];
+  installmentPayments: (NewInstallmentPayment & { id: number; createdAt: number })[];
   transactions: TxnRow[];
   spendingChannels: (SpendingChannel & { userId: number })[];
   channelTransfers: (ChannelTransfer & { userId: number })[];
@@ -91,6 +100,9 @@ export class MemoryDb implements Db {
     users: [],
     categories: [],
     fixedItems: [],
+    installmentPlans: [],
+    scheduledInstallments: [],
+    installmentPayments: [],
     transactions: [],
     spendingChannels: [],
     channelTransfers: [],
@@ -784,6 +796,102 @@ export class MemoryDb implements Db {
     const before = this.data.fixedItems.length;
     this.data.fixedItems = this.data.fixedItems.filter((f) => !(f.id === id && f.userId === userId));
     return this.data.fixedItems.length < before;
+  }
+
+  async listInstallmentPlans(userId: number): Promise<InstallmentPlan[]> {
+    return clone(this.data.installmentPlans.filter((plan) => plan.userId === userId).sort((a, b) => a.id - b.id)).map(
+      ({ userId: _userId, ...plan }) => plan,
+    );
+  }
+
+  async getInstallmentPlan(userId: number, id: number): Promise<InstallmentPlan | null> {
+    const row = this.data.installmentPlans.find((plan) => plan.userId === userId && plan.id === id);
+    if (!row) return null;
+    const { userId: _userId, ...plan } = row;
+    return clone(plan);
+  }
+
+  async insertInstallmentPlan(userId: number, plan: NewInstallmentPlan): Promise<number> {
+    const id = nextId(this.data.installmentPlans);
+    this.data.installmentPlans.push({ ...clone(plan), userId, id, createdAt: nowSec() });
+    return id;
+  }
+
+  private ownedPlanIds(userId: number): Set<number> {
+    return new Set(this.data.installmentPlans.filter((plan) => plan.userId === userId).map((plan) => plan.id));
+  }
+
+  async listScheduledInstallments(userId: number, planId?: number): Promise<ScheduledInstallment[]> {
+    const owned = this.ownedPlanIds(userId);
+    return clone(
+      this.data.scheduledInstallments
+        .filter((row) => owned.has(row.planId) && (planId === undefined || row.planId === planId))
+        .sort((a, b) => a.planId - b.planId || a.sequence - b.sequence),
+    );
+  }
+
+  async insertScheduledInstallments(userId: number, planId: number, rows: NewScheduledInstallment[]): Promise<void> {
+    if (!this.ownedPlanIds(userId).has(planId)) throw new Error(`Installment plan not found: ${planId}`);
+    for (const row of rows) {
+      this.data.scheduledInstallments.push({ ...clone(row), id: nextId(this.data.scheduledInstallments), planId });
+    }
+  }
+
+  private paymentRow(userId: number, payment: { id: number; scheduleId: number; transactionId: number; amount: number; createdAt: number }): InstallmentPaymentRow | null {
+    const schedule = this.data.scheduledInstallments.find((row) => row.id === payment.scheduleId);
+    if (!schedule || !this.ownedPlanIds(userId).has(schedule.planId)) return null;
+    const txn = this.data.transactions.find((row) => row.id === payment.transactionId && row.userId === userId);
+    if (!txn) return null;
+    return {
+      id: payment.id,
+      scheduleId: payment.scheduleId,
+      transactionId: payment.transactionId,
+      amount: payment.amount,
+      date: txn.date,
+      txnDeletedAt: txn.deletedAt,
+      createdAt: payment.createdAt,
+    };
+  }
+
+  async listInstallmentPayments(userId: number, planId?: number): Promise<InstallmentPaymentRow[]> {
+    const owned = this.ownedPlanIds(userId);
+    const rows: InstallmentPaymentRow[] = [];
+    for (const payment of [...this.data.installmentPayments].sort((a, b) => a.id - b.id)) {
+      const schedule = this.data.scheduledInstallments.find((row) => row.id === payment.scheduleId);
+      if (!schedule || !owned.has(schedule.planId)) continue;
+      if (planId !== undefined && schedule.planId !== planId) continue;
+      const row = this.paymentRow(userId, payment);
+      if (row) rows.push(row);
+    }
+    return clone(rows);
+  }
+
+  async getInstallmentPayment(userId: number, id: number): Promise<InstallmentPaymentRow | null> {
+    const payment = this.data.installmentPayments.find((row) => row.id === id);
+    return payment ? clone(this.paymentRow(userId, payment)) : null;
+  }
+
+  async insertInstallmentPayment(userId: number, payment: NewInstallmentPayment): Promise<number> {
+    const schedule = this.data.scheduledInstallments.find((row) => row.id === payment.scheduleId);
+    if (!schedule || !this.ownedPlanIds(userId).has(schedule.planId)) throw new Error(`Scheduled installment not found: ${payment.scheduleId}`);
+    if (!this.data.transactions.some((row) => row.id === payment.transactionId && row.userId === userId)) {
+      throw new Error(`Transaction not found: ${payment.transactionId}`);
+    }
+    if (this.data.installmentPayments.some((row) => row.transactionId === payment.transactionId)) {
+      throw Object.assign(new Error("transaction already linked"), { code: "P2002" });
+    }
+    const id = nextId(this.data.installmentPayments);
+    this.data.installmentPayments.push({ ...clone(payment), id, createdAt: nowSec() });
+    return id;
+  }
+
+  async deleteInstallmentPayment(userId: number, id: number): Promise<boolean> {
+    const owned = this.ownedPlanIds(userId);
+    const payment = this.data.installmentPayments.find((row) => row.id === id);
+    const schedule = payment && this.data.scheduledInstallments.find((row) => row.id === payment.scheduleId);
+    if (!payment || !schedule || !owned.has(schedule.planId)) return false;
+    this.data.installmentPayments = this.data.installmentPayments.filter((row) => row.id !== id);
+    return true;
   }
 
   async listGoals(userId: number): Promise<Goal[]> {

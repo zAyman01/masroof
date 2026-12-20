@@ -1,0 +1,125 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { getCategories } from "@/db/categories";
+import { getDb, migrate, type Db } from "@/db/client";
+import { createUser, updateUser } from "@/db/repo";
+import { buildSnapshot } from "@/services/ledger";
+import {
+  handleGetDaftar,
+  handlePayInstallment,
+  handlePostPlan,
+  handlePreviewPayment,
+  handleUndoPayment,
+  type InstallmentsDeps,
+} from "./handler";
+
+const TODAY = "2027-01-10";
+let db: Db;
+let userId: number | null;
+let cash: number;
+let categoryId: number;
+const deps = (): InstallmentsDeps => ({ getDb: () => db, today: () => TODAY });
+
+function post(body: unknown): Request {
+  return new Request("http://localhost/api/installments", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+const planBody = () => ({ name: "Phone", categoryId, monthlyAmount: "1,500", nextDueDate: "2027-01-24", paymentsRemaining: 3 });
+
+beforeEach(async () => {
+  db = await getDb(":memory:");
+  await migrate(db);
+  userId = null;
+  const owner = await createUser(db, { name: "Mona", language: "ar", salary: 1_000_000, payDay: 25 });
+  cash = (await db.createSpendingChannel(owner, "Cash", "cash")).id;
+  await updateUser(db, owner, { incomeReceivingChannelId: cash, lastSpendingChannelId: cash });
+  categoryId = (await getCategories(db, owner)).find((category) => category.key === "shopping")!.id;
+  await buildSnapshot(db, owner, TODAY);
+  userId = owner;
+});
+
+describe("/api/installments", () => {
+  it("answers 409 without a profile", async () => {
+    expect((await handleGetDaftar(new Request("http://localhost/api/installments"), null, deps())).status).toBe(409);
+    expect((await handlePostPlan(post(planBody()), null, deps())).status).toBe(409);
+  });
+
+  it("rejects a malformed today override", async () => {
+    const res = await handleGetDaftar(new Request("http://localhost/api/installments?today=2027-02-30"), userId, deps());
+    expect(res.status).toBe(400);
+  });
+
+  it.each([
+    ["missing name", { name: undefined }],
+    ["empty name", { name: "  " }],
+    ["zero amount", { monthlyAmount: 0 }],
+    ["bad amount", { monthlyAmount: "abc" }],
+    ["bad date", { nextDueDate: "2027-02-30" }],
+    ["zero payments", { paymentsRemaining: 0 }],
+    ["too many payments", { paymentsRemaining: 601 }],
+    ["unknown category", { categoryId: 999 }],
+    ["unknown field", { extra: 1 }],
+  ])("rejects %s with 400", async (_label, over) => {
+    const res = await handlePostPlan(post({ ...planBody(), ...over }), userId, deps());
+    expect(res.status).toBe(400);
+  });
+
+  it("creates, lists, previews, pays, replays and undoes one payment", async () => {
+    const created = await handlePostPlan(post(planBody()), userId, deps());
+    expect(created.status).toBe(201);
+    const { plan } = await created.json();
+    expect(plan.rows).toHaveLength(3);
+
+    const daftar = await (await handleGetDaftar(new Request("http://localhost/api/installments"), userId, deps())).json();
+    expect(daftar.plans).toHaveLength(1);
+    expect(daftar.nextDue).toMatchObject({ planId: plan.id, dueDate: "2027-01-24", amount: 150_000 });
+
+    const preview = await handlePreviewPayment(post({ date: TODAY }), String(plan.id), userId, deps());
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ rowId: plan.rows[0].id, amount: 150_000, remainingAmountAfter: 300_000 });
+
+    const paymentBody = { amount: "1,500", date: TODAY, batchId: "route-payment", spendingChannelId: cash, categoryId };
+    const paid = await handlePayInstallment(post(paymentBody), String(plan.id), userId, deps());
+    expect(paid.status).toBe(200);
+    const { payment } = await paid.json();
+
+    const replay = await handlePayInstallment(post(paymentBody), String(plan.id), userId, deps());
+    expect((await replay.json()).payment).toMatchObject({ paymentId: payment.paymentId, replayed: true });
+
+    const undone = await handleUndoPayment(String(payment.paymentId), userId, deps());
+    expect(undone.status).toBe(200);
+    expect((await handleUndoPayment(String(payment.paymentId), userId, deps())).status).toBe(404);
+  });
+
+  it("answers 404 for a plan that is not the user's", async () => {
+    expect((await handlePreviewPayment(post({ date: TODAY }), "999", userId, deps())).status).toBe(404);
+    expect((await handlePayInstallment(post({ amount: "10", date: TODAY, batchId: "x" }), "999", userId, deps())).status).toBe(404);
+  });
+
+  it("rejects a payment from a channel without enough money with a typed 409", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const empty = (await db.createSpendingChannel(userId!, "Empty", "empty")).id;
+    const res = await handlePayInstallment(
+      post({ amount: "1,500", date: TODAY, batchId: "no-funds", spendingChannelId: empty }),
+      String(plan.id),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "insufficient_channel_funds" });
+  });
+
+  it("answers 400 when the amount exceeds the row's unpaid remainder", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const res = await handlePayInstallment(
+      post({ amount: "2,000", date: TODAY, batchId: "too-much" }),
+      String(plan.id),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(400);
+  });
+});

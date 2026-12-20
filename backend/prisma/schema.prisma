@@ -110,6 +110,10 @@ enum FindingStatus {
   snoozed
 }
 
+enum InstallmentFrequency {
+  monthly
+}
+
 model User {
   id              Int               @id @default(autoincrement())
   name            String
@@ -126,6 +130,7 @@ model User {
   legacyGoalsConvertedAt Int? @map("legacy_goals_converted_at")
   channelLinks    ChannelLink[]
   fixedItems      FixedItem[]
+  installmentPlans InstallmentPlan[]
   transactions    Transaction[]
   evidence        TransactionEvidence[]
   merchantMemory  MerchantMemory[]
@@ -295,12 +300,74 @@ model Category {
   nature         Nature
   essential      Boolean
   fixedItems     FixedItem[]
+  installmentPlans InstallmentPlan[]
   transactions   Transaction[]
   merchantMemory MerchantMemory[]
   targets        Target[]
 
   @@index([userId], name: "categories_user_idx")
   @@map("categories")
+}
+
+/// An installment plan: a finite purchase or loan schedule, distinct from a Fixed Cost.
+model InstallmentPlan {
+  id                Int      @id @default(autoincrement())
+  userId            Int      @map("user_id")
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name              String
+  categoryId        Int      @map("category_id")
+  category          Category @relation(fields: [categoryId], references: [id])
+  monthlyAmount     Int      @map("monthly_amount")
+  frequency         InstallmentFrequency @default(monthly)
+  /// Day-of-month the schedule was written on; short months clamp and later recover it.
+  anchorDay         Int      @map("anchor_day")
+  nextDueDate       String   @map("next_due_date")
+  provider          String?
+  purchaseDate      String?  @map("purchase_date")
+  cashPrice         Int?     @map("cash_price")
+  financedAmount    Int?     @map("financed_amount")
+  downPaymentAmount Int?     @map("down_payment_amount")
+  downPaymentDate   String?  @map("down_payment_date")
+  priorCount        Int?     @map("prior_count")
+  priorAmount       Int?     @map("prior_amount")
+  priorLastPaidDate String?  @map("prior_last_paid_date")
+  notes             String?
+  createdAt         Int      @default(0) @map("created_at")
+  schedule          ScheduledInstallment[]
+
+  @@index([userId], name: "installment_plans_user_idx")
+  @@index([categoryId], name: "installment_plans_category_idx")
+  @@map("installment_plans")
+}
+
+/// One dated row of a plan's forward schedule. Paid amount and status are derived from links.
+model ScheduledInstallment {
+  id            Int      @id @default(autoincrement())
+  planId        Int      @map("plan_id")
+  plan          InstallmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  sequence      Int
+  dueDate       String   @map("due_date")
+  plannedAmount Int      @map("planned_amount")
+  voidedAt      Int?     @map("voided_at")
+  payments      InstallmentPayment[]
+
+  @@unique([planId, sequence], name: "scheduled_installments_plan_sequence_uq")
+  @@index([planId, dueDate], name: "scheduled_installments_plan_due_idx")
+  @@map("scheduled_installments")
+}
+
+/// The explicit link between one Ledger expense and one Scheduled Installment row.
+model InstallmentPayment {
+  id            Int      @id @default(autoincrement())
+  scheduleId    Int      @map("schedule_id")
+  schedule      ScheduledInstallment @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  transactionId Int      @unique @map("transaction_id")
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  amount        Int
+  createdAt     Int      @default(0) @map("created_at")
+
+  @@index([scheduleId], name: "installment_payments_schedule_idx")
+  @@map("installment_payments")
 }
 
 model FixedItem {
@@ -334,6 +401,7 @@ model Transaction {
   batchId       String     @map("batch_id")
   batchIndex    Int        @default(0) @map("batch_index")
   evidence      TransactionEvidence[]
+  installmentPayment InstallmentPayment?
   deletedAt     Int?       @map("deleted_at")
   createdAt     Int        @default(0) @map("created_at")
   revision      Int        @default(1)

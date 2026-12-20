@@ -29,6 +29,7 @@ const sts = (over: Partial<SafeToSpend>): SafeToSpend => ({
   fixed: 720_000,
   goal: 0,
   variable: 730_000,
+  installment: 0,
   available: 350_000,
   daysRemaining: 11,
   safePerDay: 31_800,
@@ -52,7 +53,7 @@ const dto = (over: Partial<DashboardDto>): DashboardDto => ({
   categoryTotals: [],
   ledgerRows: [],
   daily: { lengthDays: 30, points: [], projectedRunOutDay: null },
-  history: [{ start: "2026-11-25", end: "2026-12-24", income: 0, fixed: 0, variable: 0, net: 0, current: true }],
+  history: [{ start: "2026-11-25", end: "2026-12-24", income: 0, fixed: 0, variable: 0, installment: 0, net: 0, current: true }],
   ...over,
 });
 
@@ -63,7 +64,7 @@ describe("hasHistory", () => {
     expect(hasHistory(dto({ ledgerRows: [row] }))).toBe(true);
   });
   it("is true when a past cycle exists", () => {
-    const past = { start: "2026-10-25", end: "2026-11-24", income: 1, fixed: 0, variable: 0, net: 1, current: false };
+    const past = { start: "2026-10-25", end: "2026-11-24", income: 1, fixed: 0, variable: 0, installment: 0, net: 1, current: false };
     expect(hasHistory(dto({ history: [past, dto({}).history[0]] }))).toBe(true);
   });
 });

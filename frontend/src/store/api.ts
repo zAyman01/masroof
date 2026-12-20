@@ -6,6 +6,7 @@ import type { DashboardDto, LedgerRow } from "@/lib/dashboard";
 import type { ChannelOverview } from "@/lib/channels";
 import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import type { GoalView } from "@/services/goals";
+import type { DaftarDto, InstallmentPlanDto, PaymentPreviewDto, PaymentResultDto } from "@/services/installments";
 import type { Category } from "@masroof/domain/types";
 import type { Finding } from "@masroof/domain/finding";
 import type { Target, TargetProgress } from "@/services/coach";
@@ -162,7 +163,7 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
 export const apiSlice = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence"],
+  tagTypes: ["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence", "Installments"],
   endpoints: (builder) => ({
     // ---- reads -------------------------------------------------------------
     profile: builder.query<{ profile: ProfileDto | null }, void>({
@@ -213,6 +214,10 @@ export const apiSlice = createApi({
     goals: builder.query<{ goals: GoalView[] }, { today: string }>({
       query: ({ today }) => ({ url: "goals", params: { today } }),
       providesTags: ["Goals"],
+    }),
+    installments: builder.query<DaftarDto, { today: string }>({
+      query: ({ today }) => ({ url: "installments", params: { today } }),
+      providesTags: ["Installments"],
     }),
     channelOverview: builder.query<ChannelOverview, { date?: string }>({
       query: ({ date }) => ({ url: "spending-channels/overview", params: date ? { date } : {} }),
@@ -338,6 +343,30 @@ export const apiSlice = createApi({
       query: ({ id, amount }) => ({ url: `goals/${id}/contribute`, method: "POST", body: { amount } }),
       invalidatesTags: ["Goals", "Dashboard", "Channels", "Ledger"],
     }),
+    createInstallmentPlan: builder.mutation<
+      { plan: InstallmentPlanDto },
+      { name: string; categoryId: number; monthlyAmount: string | number; nextDueDate: string; paymentsRemaining: number }
+    >({
+      query: (body) => ({ url: "installments", method: "POST", body }),
+      invalidatesTags: ["Installments", "Dashboard"],
+    }),
+    previewInstallmentPayment: builder.mutation<
+      PaymentPreviewDto,
+      { planId: number; rowId?: number; amount?: string | number; date: string; categoryId?: number }
+    >({
+      query: ({ planId, ...body }) => ({ url: `installments/${planId}/preview`, method: "POST", body }),
+    }),
+    payInstallment: builder.mutation<
+      { payment: PaymentResultDto },
+      { planId: number; rowId?: number; amount: string; date: string; categoryId?: number; spendingChannelId?: number | null; batchId: string }
+    >({
+      query: ({ planId, ...body }) => ({ url: `installments/${planId}/payments`, method: "POST", body }),
+      invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
+    }),
+    undoInstallmentPayment: builder.mutation<{ id: number }, number>({
+      query: (id) => ({ url: `installments/payments/${id}/undo`, method: "POST" }),
+      invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
+    }),
     createChannelTransfer: builder.mutation<unknown, { date: string; amount: number; fromChannelId: number; toChannelId: number; note: string; batchId: string }>({
       query: (body) => ({ url: "channel-transfers", method: "POST", body }),
       invalidatesTags: ["Channels", "Dashboard", "Ledger"],
@@ -386,6 +415,7 @@ export const {
   useLedgerInfiniteQuery,
   useLedgerSummaryQuery,
   useGoalsQuery,
+  useInstallmentsQuery,
   useChannelOverviewQuery,
   useChannelCycleQuery,
   useSpendingChannelsQuery,
@@ -414,6 +444,10 @@ export const {
   useDeleteRecurringSplitMutation,
   useCreateGoalMutation,
   useContributeGoalMutation,
+  useCreateInstallmentPlanMutation,
+  usePreviewInstallmentPaymentMutation,
+  usePayInstallmentMutation,
+  useUndoInstallmentPaymentMutation,
   useCreateChannelTransferMutation,
   useAssignEntryChannelMutation,
   useRestoreEntryMutation,

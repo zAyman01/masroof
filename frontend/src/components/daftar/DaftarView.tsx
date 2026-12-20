@@ -1,0 +1,445 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Check, PencilLine, ReceiptText, X } from "lucide-react";
+import { toast } from "sonner";
+import { PlanForm } from "@/components/daftar/PlanForm";
+import { CategoryPicker } from "@/components/CategoryPicker";
+import { Money } from "@/components/Money";
+import { SpendingChannelPicker } from "@/components/SpendingChannelPicker";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { catName, type CategoryOption } from "@/lib/category-options";
+import { piastersToEgpText } from "@/lib/drafts";
+import { fill } from "@/lib/insights";
+import { namedDate, progressWindow, rowStatusKey } from "@/lib/installments";
+import type { Dict, DictKey, Lang } from "@/lib/i18n";
+import { useDict, useLang } from "@/lib/use-dict";
+import { cn } from "@/lib/utils";
+import type { InstallmentPlanDto, PaymentPreviewDto } from "@/services/installments";
+import {
+  useCategoriesQuery,
+  useInstallmentsQuery,
+  usePayInstallmentMutation,
+  usePreviewInstallmentPaymentMutation,
+  useSpendingChannelsQuery,
+  useUndoInstallmentPaymentMutation,
+} from "@/store/api";
+
+const NO_CATEGORIES: CategoryOption[] = [];
+
+/** One row of up to ten hand-drawn boxes, expandable to the whole plan above ten payments. */
+function ProgressMarks({ plan, t, lang, onSelect }: { plan: InstallmentPlanDto; t: Dict; lang: Lang; onSelect: (rowId: number) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const live = plan.rows.filter((row) => !row.voided);
+  const firstOpen = live.findIndex((row) => row.status !== "settled");
+  const nextIndex = firstOpen === -1 ? live.length : firstOpen;
+  const { start, count, long } = progressWindow(live.length, nextIndex, { expanded });
+  const box = "inline-grid size-7 place-items-center rounded-[3px_6px_4px_5px/6px_3px_6px_4px] border-[1.5px] border-ink-2 bg-paper text-[0.6rem] leading-none";
+  return (
+    <div className="mt-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {Array.from({ length: count }, (_, offset) => {
+          const index = start + offset;
+          const row = live[index]!;
+          const settled = row.status === "settled";
+          const content = settled ? <Check className="size-4" strokeWidth={3} aria-hidden /> : long ? <small aria-hidden>{index + 1}</small> : null;
+          const style = cn(box, settled ? "text-green" : "text-ink-2", index === nextIndex && "border-blue text-blue");
+          return settled ? (
+            <span key={row.id} className={style} aria-hidden>
+              {content}
+            </span>
+          ) : (
+            <button
+              key={row.id}
+              type="button"
+              onClick={() => onSelect(row.id)}
+              aria-label={`${t.daftarPayRow} · ${namedDate(row.dueDate, lang)}`}
+              className={cn(style, "cursor-pointer hover:bg-paper-2")}
+            >
+              {content}
+            </button>
+          );
+        })}
+      </div>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          className="mt-1 min-h-9 text-sm text-blue underline decoration-wavy underline-offset-4"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? t.daftarShowFewer : fill(t.daftarShowAll, { n: String(live.length) })}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function PlanCard({
+  plan,
+  category,
+  t,
+  lang,
+  onPay,
+}: {
+  plan: InstallmentPlanDto;
+  category: CategoryOption | undefined;
+  t: Dict;
+  lang: Lang;
+  onPay: (rowId: number) => void;
+}) {
+  return (
+    <article className="border-b border-rule py-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="flex items-center gap-2 font-hand text-2xl">
+          <ReceiptText className="size-5 text-green" aria-hidden />
+          {plan.name}
+        </h2>
+        <p className="text-sm text-ink-2">
+          {t.daftarRemaining} <strong className="text-base text-ink"><Money value={plan.remainingAmount} lang={lang} /></strong>
+        </p>
+      </div>
+      {category && <span className="mt-0.5 inline-block text-xs text-ink-2">{catName(category, lang)}</span>}
+
+      <ProgressMarks plan={plan} t={t} lang={lang} onSelect={onPay} />
+
+      <p className="mt-2 text-sm text-ink-2">
+        {fill(t.daftarLeftOfTotal, { left: String(plan.remainingCount), total: String(plan.totalCount) })}
+        {plan.lastDueDate && (
+          <>
+            {" · "}
+            {t.daftarLast} <bdi>{namedDate(plan.lastDueDate, lang)}</bdi>
+          </>
+        )}
+      </p>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        {plan.nextDue ? (
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-lg font-semibold"><Money value={plan.nextDue.amount} lang={lang} /></span>
+            <span className="text-sm text-ink-2">{namedDate(plan.nextDue.dueDate, lang)}</span>
+            {plan.overdue && <span className="stamp px-1.5 py-0.5 text-xs">{t.daftarOverdue}</span>}
+          </p>
+        ) : (
+          <span className="stamp">{t.daftarSettled}</span>
+        )}
+        {plan.nextDue && (
+          <Button variant="outline" className="h-11" onClick={() => onPay(plan.nextDue!.rowId)}>
+            <PencilLine aria-hidden />
+            {t.daftarRecord}
+          </Button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function PreviewLine({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 border-b border-rule/70 pb-1 last:border-0">
+      <dt className="text-ink-2">{label}</dt>
+      <dd className="text-end font-medium">{children}</dd>
+    </div>
+  );
+}
+
+function PaymentPreview({ preview, t, lang }: { preview: PaymentPreviewDto | null; t: Dict; lang: Lang }) {
+  const beforeAfter = (before: number, after: number) => (
+    <>
+      <Money value={after} lang={lang} />{" "}
+      <span className="text-xs text-ink-2">
+        ({t.daftarBefore} <Money value={before} lang={lang} />)
+      </span>
+    </>
+  );
+  return (
+    <dl className="space-y-1.5 rounded-sm border border-rule p-3 text-sm">
+      <PreviewLine label={t.payCycle}>
+        {preview ? `${namedDate(preview.cycle.start, lang)} – ${namedDate(preview.cycle.end, lang)}` : "…"}
+      </PreviewLine>
+      <PreviewLine label={t.daftarPayRowAfter}>{preview ? t[rowStatusKey(preview.rowStatusAfter)] : "…"}</PreviewLine>
+      <PreviewLine label={t.daftarPayRemainingAfter}>{preview ? <Money value={preview.remainingAmountAfter} lang={lang} /> : "…"}</PreviewLine>
+      <PreviewLine label={t.daftarPayReserve}>{preview ? beforeAfter(preview.reserveBefore, preview.reserveAfter) : "…"}</PreviewLine>
+      <PreviewLine label={t.daftarPaySafe}>
+        {preview ? beforeAfter(preview.safeToSpendBefore.available, preview.safeToSpendAfter.available) : "…"}
+      </PreviewLine>
+    </dl>
+  );
+}
+
+/**
+ * Bottom-sheet payment entry: a full payment with the actual date, category and channel.
+ * Shows the affected cycle, the row's resulting status, remaining amount, reserve and Safe-to-Spend
+ * before confirming; the amount is the row's unpaid remainder (partial payments arrive in #42).
+ */
+function PaymentSheet({
+  plan,
+  rowId,
+  date: today,
+  t,
+  lang,
+  categories,
+  onClose,
+}: {
+  plan: InstallmentPlanDto;
+  rowId: number;
+  date: string;
+  t: Dict;
+  lang: Lang;
+  categories: CategoryOption[];
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [date, setDate] = useState(today);
+  const [categoryKey, setCategoryKey] = useState(() => categories.find((category) => category.id === plan.categoryId)?.key ?? "");
+  const [channelId, setChannelId] = useState<number | null>(null);
+  const [preview, setPreview] = useState<PaymentPreviewDto | null>(null);
+  const [error, setError] = useState<DictKey | null>(null);
+  const [batchId] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `payment-${Date.now()}`));
+  const [triggerPreview] = usePreviewInstallmentPaymentMutation();
+  const [pay, { isLoading }] = usePayInstallmentMutation();
+  const [undo] = useUndoInstallmentPaymentMutation();
+  const { data: channelData } = useSpendingChannelsQuery({});
+  const channels = channelData?.spendingChannels ?? [];
+  const effectiveCategoryKey = categoryKey || categories.find((category) => category.id === plan.categoryId)?.key || "";
+  const categoryId = categories.find((category) => category.key === effectiveCategoryKey)?.id;
+  const fresh = preview !== null && preview.date === date;
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    triggerPreview({ planId: plan.id, rowId, date, ...(categoryId === undefined ? {} : { categoryId }) })
+      .unwrap()
+      .then((result) => {
+        if (cancelled) return;
+        setError(null);
+        setPreview(result);
+        setChannelId((current) => current ?? result.defaultChannelId);
+      })
+      .catch(() => {
+        if (!cancelled) setError("daftarPayFailed");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [plan.id, rowId, date, categoryId, triggerPreview]);
+
+  async function confirm(event: React.FormEvent) {
+    event.preventDefault();
+    if (!preview || isLoading) return;
+    setError(null);
+    try {
+      const result = await pay({
+        planId: plan.id,
+        rowId: preview.rowId,
+        amount: piastersToEgpText(preview.amount),
+        date,
+        ...(categoryId === undefined ? {} : { categoryId }),
+        spendingChannelId: channelId,
+        batchId,
+      }).unwrap();
+      toast.success(t.daftarPaySaved, {
+        action: {
+          label: t.undo,
+          onClick: () => {
+            void undo(result.payment.paymentId)
+              .unwrap()
+              .then(() => toast.success(t.daftarPayUndone))
+              .catch(() => toast.error(t.daftarPayFailed));
+          },
+        },
+      });
+      onClose();
+    } catch (cause) {
+      const code = (cause as { data?: { code?: string } })?.data?.code;
+      setError(code === "insufficient_channel_funds" ? "daftarPayChannelRejected" : "daftarPayFailed");
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="payment-sheet-title"
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === dialog.current) dialog.current?.close();
+      }}
+      className="paper-stock m-0 mt-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-md p-0 shadow-(--shadow-2) backdrop:bg-ink/30"
+    >
+      <form onSubmit={confirm} className="space-y-4 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="payment-sheet-title" className="font-hand text-2xl">
+              {t.daftarPaymentTitle}
+            </h2>
+            <p className="text-sm text-ink-2">{plan.name}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => dialog.current?.close()}
+            aria-label={t.cancel}
+            className="inline-grid size-10 shrink-0 place-items-center rounded-md text-ink-2 hover:bg-paper-2 hover:text-ink"
+          >
+            <X className="size-5" aria-hidden />
+          </button>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="payment-amount">{t.daftarPayAmount}</Label>
+            <p id="payment-amount" className="field flex min-h-11 items-center text-lg font-semibold">
+              {preview ? <Money value={preview.amount} lang={lang} /> : "…"}
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="payment-date">{t.daftarPayDate}</Label>
+            <Input id="payment-date" type="date" className="num h-11" value={date} onChange={(event) => setDate(event.target.value)} />
+          </div>
+          {categories.length > 0 && (
+            <div className="space-y-1.5">
+              <Label htmlFor="payment-category">{t.daftarPayCategory}</Label>
+              <CategoryPicker
+                id="payment-category"
+                t={t}
+                lang={lang}
+                categories={categories}
+                value={effectiveCategoryKey}
+                onChange={setCategoryKey}
+                kind="expense"
+                nature="variable"
+              />
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <SpendingChannelPicker
+              id="payment-channel"
+              label={t.daftarPayChannel}
+              unassignedLabel={t.unassigned}
+              value={channelId}
+              channels={channels}
+              onChange={setChannelId}
+            />
+          </div>
+        </div>
+
+        <PaymentPreview preview={preview} t={t} lang={lang} />
+
+        {error && (
+          <p role="alert" className="text-sm font-medium text-margin">
+            {t[error]}
+          </p>
+        )}
+
+        <div className="flex items-center justify-end gap-2">
+          <Button type="button" variant="ghost" className="h-11" onClick={() => dialog.current?.close()}>
+            {t.cancel}
+          </Button>
+          <Button type="submit" className="h-11" disabled={!fresh || isLoading} aria-busy={isLoading}>
+            <PencilLine aria-hidden />
+            {isLoading ? t.daftarPaySaving : t.daftarPayConfirm}
+          </Button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+/** The standalone Daftar: dues before payday, plan cards with checked progress, and payment entry. */
+export function DaftarView({ today }: { today: string }) {
+  const t = useDict();
+  const lang = useLang();
+  const { data: daftar } = useInstallmentsQuery({ today });
+  const { data: categoryData } = useCategoriesQuery();
+  const [paying, setPaying] = useState<{ planId: number; rowId: number } | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const categories = categoryData?.categories ?? NO_CATEGORIES;
+  const categoryById = new Map(categories.map((category) => [category.id, category]));
+  const plans = daftar?.plans ?? [];
+  const payingPlan = paying ? plans.find((plan) => plan.id === paying.planId) : undefined;
+
+  return (
+    <div className="ruled pad-margin min-h-[60dvh] pb-16">
+      <header className="border-b-[3px] border-double border-ink pb-2">
+        <p className="num text-sm text-ink-2">
+          {t.daftarSection} · {namedDate(today, lang)}
+        </p>
+        <h1 className="page-title">{t.daftarTitle}</h1>
+        <p className="mt-1 max-w-prose font-hand text-lg text-blue">{t.daftarIntro}</p>
+      </header>
+
+      <section className="mt-5 flex flex-wrap items-start justify-between gap-4" aria-live="polite">
+        <div>
+          <p className="kicker">{t.daftarDueBeforePayday}</p>
+          <strong className="font-display text-3xl"><Money value={daftar?.reservedThisCycle ?? 0} lang={lang} /></strong>
+        </div>
+        {daftar?.nextDue ? (
+          <button
+            type="button"
+            onClick={() => setPaying({ planId: daftar.nextDue!.planId, rowId: daftar.nextDue!.rowId })}
+            className="paper-stock-2 relative w-full max-w-xs rotate-1 px-4 py-3 text-start shadow-[var(--shadow-1)]"
+          >
+            <span aria-hidden className="tape -top-2 start-6 -rotate-3" />
+            <span className="kicker block text-sm">{t.daftarNextUp}</span>
+            <b className="font-hand text-xl">{daftar.nextDue.planName}</b>
+            <span className="mt-1 flex flex-wrap gap-x-2 text-sm">
+              <Money value={daftar.nextDue.amount} lang={lang} />
+              <bdi>{namedDate(daftar.nextDue.dueDate, lang)}</bdi>
+            </span>
+          </button>
+        ) : (
+          <span className="stamp">{t.daftarNothingDue}</span>
+        )}
+      </section>
+
+      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pb-1">
+        <span className="relative font-hand text-xl">
+          {t.daftarSection}
+          <svg aria-hidden viewBox="0 0 100 10" preserveAspectRatio="none" className="absolute -bottom-1 start-0 h-2 w-full text-margin">
+            <path d="M2 7Q41 -1 98 4Q63 4 21 9" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+          </svg>
+        </span>
+        <button type="button" className="ms-auto min-h-11 font-hand text-lg text-blue" onClick={() => setShowForm((value) => !value)}>
+          {t.daftarNew}
+        </button>
+      </div>
+
+      {showForm && <PlanForm t={t} lang={lang} today={today} categories={categories} onDone={() => setShowForm(false)} />}
+
+      {plans.length === 0 ? (
+        <section className="py-10">
+          <h2 className="font-hand text-3xl text-green">{t.daftarEmptyTitle}</h2>
+          <p className="mt-2 max-w-prose text-ink-2">{t.daftarEmptyBody}</p>
+        </section>
+      ) : (
+        plans.map((plan) => (
+          <PlanCard
+            key={plan.id}
+            plan={plan}
+            category={categoryById.get(plan.categoryId)}
+            t={t}
+            lang={lang}
+            onPay={(rowId) => setPaying({ planId: plan.id, rowId })}
+          />
+        ))
+      )}
+
+      {paying && payingPlan && (
+        <PaymentSheet
+          plan={payingPlan}
+          rowId={paying.rowId}
+          date={today}
+          t={t}
+          lang={lang}
+          categories={categories}
+          onClose={() => setPaying(null)}
+        />
+      )}
+    </div>
+  );
+}

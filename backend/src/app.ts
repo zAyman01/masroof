@@ -22,6 +22,7 @@ import { evidenceRoute } from "./routes/evidence/route";
 import { transcribeRoute } from "./routes/transcribe/route";
 import { findingsRoute } from "./routes/findings/route";
 import { goalsRoute } from "./routes/goals/route";
+import { installmentsRoute } from "./routes/installments/route";
 import { insightsRoute } from "./routes/insights/route";
 import { ledgerRoute } from "./routes/ledger/route";
 import { parseRoute } from "./routes/parse/route";
@@ -189,6 +190,7 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/api/telegram", telegramApiRoute);
   app.route("/api/parse", parseRoute);
   app.route("/api/goals", goalsRoute);
+  app.route("/api/installments", installmentsRoute);
   app.route("/api/targets", targetsRoute);
   app.route("/api/findings", findingsRoute);
   app.route("/api/entries", entriesRoute);

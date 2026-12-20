@@ -120,6 +120,42 @@ _Avoid_: Tag, label, free-text category
 A recurring obligation (such as rent, utilities, or an installment) reserved from **Pay Cycle** income before calculating daily spending room.
 _Avoid_: Variable expense, discretionary spend
 
+**Fixed Cost**:
+A recurring bill with no payoff, managed under Spending Channels; a fixed-term rental stays one. Distinct from an **Installment Plan**, which has a finish line.
+_Avoid_: Installment, loan, subscription
+
+**Installment Plan**:
+A user-owned **Fixed Commitment** for a finite purchase or loan: a name, one expense category, a positive monthly amount, a next due date, and at least one payment remaining, with optional contract facts left blank when unknown. It generates a forward schedule and creates no historical expenses.
+_Avoid_: Fixed Cost, bill, subscription, debt
+
+**Scheduled Installment**:
+One dated row of an **Installment Plan**'s forward schedule, with a due date and planned amount. Its paid amount and status derive from linked payments; a voided row keeps its record but stops counting.
+_Avoid_: Expense, transaction, installment payment
+
+**Installment Payment**:
+The explicit link between one **Ledger** expense and one **Scheduled Installment**. Nothing links automatically, and the plan's progress is derived from these links.
+_Avoid_: Auto-match, category match
+
+**Prior Progress**:
+The count, amount, and last paid date of installments paid before tracking began. A baseline for display, never a source of schedule rows or expenses.
+_Avoid_: Opening balance, backfill
+
+**Remaining Amount**:
+The sum of the unpaid portions of an **Installment Plan**'s non-voided **Scheduled Installments**.
+_Avoid_: Balance owed, total, payoff
+
+**Finish Line**:
+The due date of an **Installment Plan**'s last non-voided **Scheduled Installment**, as distinct from its actual completion date, the last settlement.
+_Avoid_: Deadline, payoff date
+
+**Down Payment**:
+Money paid at purchase before the financed schedule. A plan fact, not the first installment, a reserve, or an automatically created expense.
+_Avoid_: First installment, deposit
+
+**Financing Fee**:
+A charge for paying over time. A fee already inside the installment amount counts through the schedule; a separately paid fee is an ordinary **Ledger** expense. Dedicated fee fields are deferred.
+_Avoid_: Interest rate, penalty
+
 **Safe-to-Spend**:
 The daily spending allowance for the rest of the current **Pay Cycle**, derived from remaining income after **Fixed Commitments**, savings goal contributions, and variable spending divided by remaining days.
 _Avoid_: Bank balance, credit limit

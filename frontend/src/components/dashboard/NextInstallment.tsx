@@ -1,0 +1,34 @@
+"use client";
+
+import Link from "next/link";
+import { BookOpenIcon } from "lucide-react";
+import { Money } from "@/components/Money";
+import { namedDate } from "@/lib/installments";
+import type { Dict, Lang } from "@/lib/i18n";
+import { useInstallmentsQuery } from "@/store/api";
+
+/** Home's taped note for the next installment; opens the Daftar. Renders nothing when no plan has an unpaid row. */
+export function NextInstallment({ today, t, lang }: { today: string; t: Dict; lang: Lang }) {
+  const { data } = useInstallmentsQuery({ today });
+  const next = data?.nextDue;
+  if (!next) return null;
+  return (
+    <Link
+      href="/daftar"
+      className="paper-stock-2 relative mt-5 block w-full max-w-sm rotate-[0.6deg] px-4 py-3 shadow-[var(--shadow-1)] transition-transform hover:-translate-y-0.5"
+    >
+      <span aria-hidden className="tape -top-2 start-8 -rotate-3" />
+      <span className="kicker flex items-center gap-1.5 text-sm">
+        <BookOpenIcon className="size-4" aria-hidden />
+        {t.daftarNextOnHome}
+      </span>
+      <b className="font-hand text-xl">{next.planName}</b>
+      <span className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm">
+        <Money value={next.amount} lang={lang} className="font-semibold" />
+        <span className="text-ink-2">
+          {t.daftarHomeDue} <bdi>{namedDate(next.dueDate, lang)}</bdi>
+        </span>
+      </span>
+    </Link>
+  );
+}
