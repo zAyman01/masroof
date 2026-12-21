@@ -351,7 +351,7 @@ model ScheduledInstallment {
   voidedAt      Int?     @map("voided_at")
   payments      InstallmentPayment[]
 
-  @@unique([planId, sequence], name: "scheduled_installments_plan_sequence_uq")
+  @@unique([planId, sequence], name: "scheduled_installments_plan_sequence_uq", map: "scheduled_installments_plan_sequence_uq")
   @@index([planId, dueDate], name: "scheduled_installments_plan_due_idx")
   @@map("scheduled_installments")
 }
