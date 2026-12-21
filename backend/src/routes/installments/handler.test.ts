@@ -67,21 +67,24 @@ describe("/api/installments", () => {
     expect(res.status).toBe(400);
   });
 
-  it("creates, lists, previews, pays, replays and undoes one payment", async () => {
-    const created = await handlePostPlan(post(planBody()), userId, deps());
+  it.each([
+    ["Phone", "1,500"],
+    ["تليفون", "١٥٠٠"],
+  ])("creates, lists, previews, pays, replays and undoes a payment for %s", async (name, monthlyAmount) => {
+    const created = await handlePostPlan(post({ ...planBody(), name, monthlyAmount }), userId, deps());
     expect(created.status).toBe(201);
     const { plan } = await created.json();
     expect(plan.rows).toHaveLength(3);
 
     const daftar = await (await handleGetDaftar(new Request("http://localhost/api/installments"), userId, deps())).json();
     expect(daftar.plans).toHaveLength(1);
-    expect(daftar.nextDue).toMatchObject({ planId: plan.id, dueDate: "2027-01-24", amount: 150_000 });
+    expect(daftar.nextDue).toMatchObject({ planId: plan.id, planName: name, dueDate: "2027-01-24", amount: 150_000 });
 
     const preview = await handlePreviewPayment(post({ date: TODAY }), String(plan.id), userId, deps());
     expect(preview.status).toBe(200);
     expect(await preview.json()).toMatchObject({ rowId: plan.rows[0].id, amount: 150_000, remainingAmountAfter: 300_000 });
 
-    const paymentBody = { amount: "1,500", date: TODAY, batchId: "route-payment", spendingChannelId: cash, categoryId };
+    const paymentBody = { amount: monthlyAmount, date: TODAY, batchId: "route-payment", spendingChannelId: cash, categoryId };
     const paid = await handlePayInstallment(post(paymentBody), String(plan.id), userId, deps());
     expect(paid.status).toBe(200);
     const { payment } = await paid.json();
@@ -95,8 +98,10 @@ describe("/api/installments", () => {
   });
 
   it("answers 404 for a plan that is not the user's", async () => {
-    expect((await handlePreviewPayment(post({ date: TODAY }), "999", userId, deps())).status).toBe(404);
-    expect((await handlePayInstallment(post({ amount: "10", date: TODAY, batchId: "x" }), "999", userId, deps())).status).toBe(404);
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const other = await createUser(db, { name: "Ali", language: "en", salary: 100_000, payDay: 1 });
+    expect((await handlePreviewPayment(post({ date: TODAY }), String(plan.id), other, deps())).status).toBe(404);
+    expect((await handlePayInstallment(post({ amount: "1500", date: TODAY, batchId: "x" }), String(plan.id), other, deps())).status).toBe(404);
   });
 
   it("rejects a payment from a channel without enough money with a typed 409", async () => {
@@ -112,14 +117,14 @@ describe("/api/installments", () => {
     expect(await res.json()).toMatchObject({ code: "insufficient_channel_funds" });
   });
 
-  it("answers 400 when the amount exceeds the row's unpaid remainder", async () => {
+  it.each([
+    ["partial payment", "1,000", TODAY],
+    ["overpayment", "2,000", TODAY],
+    ["future payment", "1,500", "2027-01-11"],
+  ])("rejects %s on preview and confirmation", async (_, amount, date) => {
     const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
-    const res = await handlePayInstallment(
-      post({ amount: "2,000", date: TODAY, batchId: "too-much" }),
-      String(plan.id),
-      userId,
-      deps(),
-    );
-    expect(res.status).toBe(400);
+    expect((await handlePreviewPayment(post({ amount, date }), String(plan.id), userId, deps())).status).toBe(400);
+    expect((await handlePayInstallment(post({ amount, date, batchId: "invalid" }), String(plan.id), userId, deps())).status).toBe(400);
+    expect(await db.listInstallmentPayments(userId!)).toEqual([]);
   });
 });

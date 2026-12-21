@@ -55,7 +55,7 @@ function pay(planId: number, over: Partial<{ amount: number; date: string; batch
     categoryId: shoppingId,
     spendingChannelId: cash,
     ...over,
-  });
+  }, TODAY);
 }
 
 async function cashRemaining(): Promise<number> {
@@ -173,6 +173,8 @@ describe("payment", () => {
     const channel = await cashRemaining();
     const second = await pay(created.id, { batchId: "same-batch" });
     expect(second).toMatchObject({ paymentId: first.paymentId, transactionId: first.transactionId, replayed: true });
+    const other = await db.createSpendingChannel(userId, "Card", "card");
+    await expect(pay(created.id, { batchId: "same-batch", spendingChannelId: other.id })).rejects.toThrow("batch already used");
     expect(await cashRemaining()).toBe(channel);
     expect(await listInstallmentPayments(db, userId, created.id)).toHaveLength(1);
   });
@@ -187,11 +189,33 @@ describe("payment", () => {
     expect(before.installment).toBe(250_000);
     expect(before.available).toBe(1_000_000 - 200_000 - 250_000);
 
+    const preview = await previewInstallmentPayment(db, userId, phone.id, { date: TODAY }, TODAY);
+    expect(preview).toMatchObject({ reserveBefore: 250_000, reserveAfter: 100_000, remainingAmountAfter: 300_000 });
     await pay(phone.id);
     const after = safeToSpend(await buildSnapshot(db, userId, TODAY));
+    expect(after).toMatchObject(preview.safeToSpendAfter);
     expect(after.fixed).toBe(200_000);
     expect(after.installment).toBe(250_000); // 150k actual + 100k still due on the other plan
     expect(after.available).toBe(before.available);
+  });
+
+  it("previews a selected future row without writing salary and keeps another plan's actual spending", async () => {
+    const phone = await plan();
+    const fridge = await plan({ name: "Fridge", monthlyAmount: 100_000 });
+    const today = "2027-01-25";
+    const rowId = phone.rows[2]!.id;
+    const preview = () => previewInstallmentPayment(db, userId, phone.id, { rowId, date: today }, today);
+    expect((await preview()).safeToSpendBefore.available).toBe(500_000);
+    expect(await listTxns(db, userId, today, "2027-02-24")).toEqual([]);
+    await payInstallment(db, userId, fridge.id, { date: today, amount: 100_000, batchId: "fridge" }, today);
+    const projected = await preview();
+    expect(projected.safeToSpendAfter.available).toBe(350_000);
+    const input = { date: today, amount: 150_000, rowId, batchId: "early" };
+    await payInstallment(db, userId, phone.id, input, today);
+    expect(safeToSpend(await buildSnapshot(db, userId, today))).toMatchObject(projected.safeToSpendAfter);
+    const saved = (await listDaftar(db, userId, today)).plans.find((item) => item.id === phone.id)!;
+    expect(saved.rows.map((item) => item.status)).toEqual(["unpaid", "unpaid", "settled"]);
+    await expect(payInstallment(db, userId, phone.id, { ...input, rowId: phone.rows[0]!.id }, today)).rejects.toThrow("batch already used");
   });
 
   it("excludes a paid installment from Fixed Costs category deductions", async () => {

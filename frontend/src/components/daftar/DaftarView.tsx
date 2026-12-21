@@ -39,13 +39,13 @@ function ProgressMarks({ plan, t, lang, onSelect }: { plan: InstallmentPlanDto; 
   const box = "inline-grid size-7 place-items-center rounded-[3px_6px_4px_5px/6px_3px_6px_4px] border-[1.5px] border-ink-2 bg-paper text-[0.6rem] leading-none";
   return (
     <div className="mt-3">
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className={cn("flex items-center gap-1", expanded ? "flex-wrap" : "overflow-x-auto")}>
         {Array.from({ length: count }, (_, offset) => {
           const index = start + offset;
           const row = live[index]!;
           const settled = row.status === "settled";
           const content = settled ? <Check className="size-4" strokeWidth={3} aria-hidden /> : long ? <small aria-hidden>{index + 1}</small> : null;
-          const style = cn(box, settled ? "text-green" : "text-ink-2", index === nextIndex && "border-blue text-blue");
+          const style = cn(box, "min-w-6", settled ? "text-green" : "text-ink-2", index === nextIndex && "border-blue text-blue");
           return settled ? (
             <span key={row.id} className={style} aria-hidden>
               {content}
@@ -138,7 +138,7 @@ function PlanCard({
 
 function PreviewLine({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-rule/70 pb-1 last:border-0">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-rule/70 pb-1 last:border-0">
       <dt className="text-ink-2">{label}</dt>
       <dd className="text-end font-medium">{children}</dd>
     </div>
@@ -157,7 +157,7 @@ function PaymentPreview({ preview, t, lang }: { preview: PaymentPreviewDto | nul
   return (
     <dl className="space-y-1.5 rounded-sm border border-rule p-3 text-sm">
       <PreviewLine label={t.payCycle}>
-        {preview ? `${namedDate(preview.cycle.start, lang)} – ${namedDate(preview.cycle.end, lang)}` : "…"}
+        {preview ? <><bdi>{namedDate(preview.cycle.start, lang)}</bdi> – <bdi>{namedDate(preview.cycle.end, lang)}</bdi></> : "…"}
       </PreviewLine>
       <PreviewLine label={t.daftarPayRowAfter}>{preview ? t[rowStatusKey(preview.rowStatusAfter)] : "…"}</PreviewLine>
       <PreviewLine label={t.daftarPayRemainingAfter}>{preview ? <Money value={preview.remainingAmountAfter} lang={lang} /> : "…"}</PreviewLine>
@@ -195,17 +195,22 @@ function PaymentSheet({
   const [date, setDate] = useState(today);
   const [categoryKey, setCategoryKey] = useState(() => categories.find((category) => category.id === plan.categoryId)?.key ?? "");
   const [channelId, setChannelId] = useState<number | null>(null);
-  const [preview, setPreview] = useState<PaymentPreviewDto | null>(null);
   const [error, setError] = useState<DictKey | null>(null);
   const [batchId] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `payment-${Date.now()}`));
-  const [triggerPreview] = usePreviewInstallmentPaymentMutation();
+  const [triggerPreview, result] = usePreviewInstallmentPaymentMutation();
   const [pay, { isLoading }] = usePayInstallmentMutation();
   const [undo] = useUndoInstallmentPaymentMutation();
-  const { data: channelData } = useSpendingChannelsQuery({});
+  const { data: channelData, isError: channelError } = useSpendingChannelsQuery({});
   const channels = channelData?.spendingChannels ?? [];
   const effectiveCategoryKey = categoryKey || categories.find((category) => category.id === plan.categoryId)?.key || "";
   const categoryId = categories.find((category) => category.key === effectiveCategoryKey)?.id;
-  const fresh = preview !== null && preview.date === date;
+  const args = result.originalArgs;
+  const preview = args?.planId === plan.id && args.rowId === rowId && args.date === date && args.categoryId === categoryId
+    ? result.data ?? null : null;
+  const selectedChannel = channelId ?? preview?.defaultChannelId ?? null;
+  const canConfirm = preview && !isLoading && channelData && categoryId !== undefined &&
+    (selectedChannel === null || channels.some((channel) => channel.id === selectedChannel && !channel.archived));
+  const row = plan.rows.find((item) => item.id === rowId);
 
   useEffect(() => {
     const element = dialog.current;
@@ -213,26 +218,14 @@ function PaymentSheet({
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    triggerPreview({ planId: plan.id, rowId, date, ...(categoryId === undefined ? {} : { categoryId }) })
-      .unwrap()
-      .then((result) => {
-        if (cancelled) return;
-        setError(null);
-        setPreview(result);
-        setChannelId((current) => current ?? result.defaultChannelId);
-      })
-      .catch(() => {
-        if (!cancelled) setError("daftarPayFailed");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [plan.id, rowId, date, categoryId, triggerPreview]);
+    if (!date || date > today || categoryId === undefined) return;
+    const request = triggerPreview({ planId: plan.id, rowId, date, categoryId });
+    return () => request.abort();
+  }, [plan.id, rowId, date, today, categoryId, triggerPreview]);
 
   async function confirm(event: React.FormEvent) {
     event.preventDefault();
-    if (!preview || isLoading) return;
+    if (!preview || !canConfirm) return;
     setError(null);
     try {
       const result = await pay({
@@ -241,7 +234,7 @@ function PaymentSheet({
         amount: piastersToEgpText(preview.amount),
         date,
         ...(categoryId === undefined ? {} : { categoryId }),
-        spendingChannelId: channelId,
+        spendingChannelId: selectedChannel,
         batchId,
       }).unwrap();
       toast.success(t.daftarPaySaved, {
@@ -278,7 +271,8 @@ function PaymentSheet({
             <h2 id="payment-sheet-title" className="font-hand text-2xl">
               {t.daftarPaymentTitle}
             </h2>
-            <p className="text-sm text-ink-2">{plan.name}</p>
+            <p className="text-sm text-ink-2 wrap-anywhere">{plan.name}</p>
+            {row && <p>{t.daftarPayRow} {row.sequence} · <bdi>{namedDate(row.dueDate, lang)}</bdi></p>}
           </div>
           <button
             type="button"
@@ -299,7 +293,7 @@ function PaymentSheet({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="payment-date">{t.daftarPayDate}</Label>
-            <Input id="payment-date" type="date" className="num h-11" value={date} onChange={(event) => setDate(event.target.value)} />
+            <Input id="payment-date" type="date" required max={today} className="num h-11" value={date} onChange={(event) => { setDate(event.target.value); setError(null); }} />
           </div>
           {categories.length > 0 && (
             <div className="space-y-1.5">
@@ -310,7 +304,7 @@ function PaymentSheet({
                 lang={lang}
                 categories={categories}
                 value={effectiveCategoryKey}
-                onChange={setCategoryKey}
+                onChange={(key) => { setCategoryKey(key); setError(null); }}
                 kind="expense"
                 nature="variable"
               />
@@ -320,19 +314,20 @@ function PaymentSheet({
             <SpendingChannelPicker
               id="payment-channel"
               label={t.daftarPayChannel}
-              unassignedLabel={t.unassigned}
-              value={channelId}
+              unassignedLabel={preview?.defaultChannelId == null ? t.unassigned : undefined}
+              value={selectedChannel}
+              disabled={!preview || !channelData}
               channels={channels}
-              onChange={setChannelId}
+              onChange={(id) => { setChannelId(id); setError(null); }}
             />
           </div>
         </div>
 
         <PaymentPreview preview={preview} t={t} lang={lang} />
 
-        {error && (
+        {(error || result.isError || channelError || date > today) && (
           <p role="alert" className="text-sm font-medium text-margin">
-            {t[error]}
+            {date > today ? t.daftarFuturePayment : error ? t[error] : t.daftarPreviewFailed}
           </p>
         )}
 
@@ -340,7 +335,7 @@ function PaymentSheet({
           <Button type="button" variant="ghost" className="h-11" onClick={() => dialog.current?.close()}>
             {t.cancel}
           </Button>
-          <Button type="submit" className="h-11" disabled={!fresh || isLoading} aria-busy={isLoading}>
+          <Button type="submit" className="h-11" disabled={!canConfirm} aria-busy={isLoading}>
             <PencilLine aria-hidden />
             {isLoading ? t.daftarPaySaving : t.daftarPayConfirm}
           </Button>
@@ -354,8 +349,10 @@ function PaymentSheet({
 export function DaftarView({ today }: { today: string }) {
   const t = useDict();
   const lang = useLang();
-  const { data: daftar } = useInstallmentsQuery({ today });
-  const { data: categoryData } = useCategoriesQuery();
+  const daftarQuery = useInstallmentsQuery({ today });
+  const categoryQuery = useCategoriesQuery();
+  const daftar = daftarQuery.currentData;
+  const categoryData = categoryQuery.data;
   const [paying, setPaying] = useState<{ planId: number; rowId: number } | null>(null);
   const [showForm, setShowForm] = useState(false);
   const categories = categoryData?.categories ?? NO_CATEGORIES;
@@ -363,8 +360,15 @@ export function DaftarView({ today }: { today: string }) {
   const plans = daftar?.plans ?? [];
   const payingPlan = paying ? plans.find((plan) => plan.id === paying.planId) : undefined;
 
+  if (!daftar || !categoryData) {
+    if (daftarQuery.isError || categoryQuery.isError) {
+      return <div role="alert">{t.daftarLoadFailed} <Button onClick={() => { void daftarQuery.refetch(); void categoryQuery.refetch(); }}>{t.retry}</Button></div>;
+    }
+    return <p role="status">{t.daftarLoading}</p>;
+  }
+
   return (
-    <div className="ruled pad-margin min-h-[60dvh] pb-16">
+    <div className="ruled pad-margin min-h-[60dvh] pb-16 wrap-anywhere">
       <header className="border-b-[3px] border-double border-ink pb-2">
         <p className="num text-sm text-ink-2">
           {t.daftarSection} · {namedDate(today, lang)}

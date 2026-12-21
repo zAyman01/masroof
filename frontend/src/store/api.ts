@@ -301,11 +301,11 @@ export const apiSlice = createApi({
     }),
     saveSettings: builder.mutation<unknown, SaveSettingsBody>({
       query: (body) => ({ url: "settings", method: "POST", body }),
-      invalidatesTags: ["Settings", "Profile", "Dashboard", "Ledger", "Goals", "Categories"],
+      invalidatesTags: ["Settings", "Profile", "Dashboard", "Ledger", "Goals", "Categories", "Installments"],
     }),
     updateProfile: builder.mutation<{ name: string; language: "ar" | "en"; salary: number; payDay: number }, { name?: string; salary?: string | number; payDay?: number; language?: "ar" | "en" }>({
       query: (body) => ({ url: "settings/profile", method: "PATCH", body }),
-      invalidatesTags: ["Profile", "Settings", "Dashboard"],
+      invalidatesTags: ["Profile", "Settings", "Dashboard", "Installments"],
     }),
     saveFixedItem: builder.mutation<unknown, { id?: number; name: string; categoryKey: string; expected: string }>({
       query: (body) => ({ url: "settings/fixed-items", method: "POST", body }),
@@ -377,11 +377,11 @@ export const apiSlice = createApi({
     }),
     restoreEntry: builder.mutation<unknown, { id: number }>({
       query: ({ id }) => ({ url: `entries/${id}`, method: "PATCH", body: { restore: true } }),
-      invalidatesTags: ["Ledger"],
+      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments"],
     }),
     deleteEntry: builder.mutation<unknown, { id: number }>({
       query: ({ id }) => ({ url: `entries/${id}`, method: "DELETE" }),
-      invalidatesTags: ["Ledger", "Dashboard"],
+      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments"],
     }),
     createEntries: builder.mutation<{ ids: number[] }, unknown>({
       query: (body) => ({ url: "entries", method: "POST", body }),
@@ -389,7 +389,7 @@ export const apiSlice = createApi({
     }),
     undoBatch: builder.mutation<unknown, { ids: number[] }>({
       query: (body) => ({ url: "entries/undo-batch", method: "POST", body }),
-      invalidatesTags: ["Ledger", "Dashboard"],
+      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments"],
     }),
     findingAction: builder.mutation<unknown, { key: string; action: string; target?: unknown }>({
       query: (body) => ({ url: "findings", method: "POST", body }),

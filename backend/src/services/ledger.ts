@@ -1,6 +1,6 @@
 import { getCategories } from "../db/categories";
 import type { Db } from "../db/client";
-import { ensureSalary, getUser, listFixedItems, listGoals, listInstallmentPayments, listScheduledInstallments, listTxns } from "../db/repo";
+import { ensureSalary, getUser, listFixedItems, listGoals, listInstallmentPayments, listScheduledInstallments, listTxns, pendingSalary } from "../db/repo";
 import { CONFIG } from "@masroof/domain/config";
 import { completedCycles, cycleFor } from "@masroof/domain/cycle";
 import type { CycleData, LedgerSnapshot } from "@masroof/domain/snapshot";
@@ -10,13 +10,14 @@ import { toInstallmentsState } from "./installment-state";
 
 /**
  * Build the user's ledger snapshot at `today`. Idempotently adds the current cycle's
- * salary first, so a fresh cycle always has its income. `past` runs from the most recent
+ * salary first (simulated for previews). `past` runs from the most recent
  * completed cycle back to the oldest one with at least one txn.
  */
-export async function buildSnapshot(db: Db, userId: number, today: string): Promise<LedgerSnapshot> {
+export async function buildSnapshot(db: Db, userId: number, today: string, options: { readOnly?: boolean } = {}): Promise<LedgerSnapshot> {
   const [user, categoryList] = await Promise.all([getUser(db, userId), getCategories(db, userId)]);
   const cycle = cycleFor(today, user.payDay);
-  await ensureSalary(db, userId, cycle, { user, categories: categoryList });
+  const prefetched = { user, categories: categoryList };
+  if (!options.readOnly) await ensureSalary(db, userId, cycle, prefetched);
   const cycles = completedCycles(today, user.payDay, CONFIG.lookbackCycles);
   const rangeStart = cycles.length > 0 ? cycles[cycles.length - 1]!.start : cycle.start;
 
@@ -29,6 +30,10 @@ export async function buildSnapshot(db: Db, userId: number, today: string): Prom
   ]);
 
   const currentTxns: Txn[] = [];
+  if (options.readOnly) {
+    const salary = await pendingSalary(db, userId, cycle, prefetched);
+    if (salary) currentTxns.push({ id: -2, ...salary.row, nature: salary.nature, essential: salary.essential });
+  }
   const pastBuckets: Txn[][] = cycles.map(() => []);
   for (const t of allTxns) {
     if (t.date >= cycle.start && t.date <= cycle.end) {

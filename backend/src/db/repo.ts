@@ -213,6 +213,17 @@ export async function ensureSalary(
   cycle: Cycle,
   prefetched?: { user?: User; categories?: Category[] },
 ): Promise<void> {
+  const pending = await pendingSalary(db, userId, cycle, prefetched);
+  if (pending) await insertTxns(db, userId, pending.batchId, [pending.row]);
+}
+
+/** Calculate the same income for a read-only preview without creating a salary batch. */
+export async function pendingSalary(
+  db: Db,
+  userId: number,
+  cycle: Cycle,
+  prefetched?: { user?: User; categories?: Category[] },
+) {
   const user = prefetched?.user ?? (await getUser(db, userId));
   if (user.salary <= 0) return;
   const batchId = `salary:${cycle.start}`;
@@ -227,8 +238,9 @@ export async function ensureSalary(
   const cats = prefetched?.categories ?? (await getCategories(db, userId));
   const salary = cats.find((c) => c.key === "salary");
   if (!salary) throw new Error("Salary category missing: run db:migrate:deploy and db:seed first");
-  await insertTxns(db, userId, batchId, [
-    {
+  return {
+    batchId,
+    row: {
       date: cycle.start,
       amount: user.salary,
       type: "income",
@@ -237,8 +249,10 @@ export async function ensureSalary(
       merchantNorm: "salary",
       note: "",
       source: "salary",
-    },
-  ]);
+    } satisfies NewTxn,
+    nature: salary.nature,
+    essential: salary.essential,
+  };
 }
 
 // ---------------------------------------------------------- fixed items

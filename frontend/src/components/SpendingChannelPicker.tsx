@@ -18,7 +18,7 @@ export function SpendingChannelPicker({
 }: {
   id: string;
   label: string;
-  unassignedLabel: string;
+  unassignedLabel?: string;
   value: number | null;
   channels: SpendingChannelOption[];
   disabled?: boolean;
@@ -30,7 +30,7 @@ export function SpendingChannelPicker({
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       <NativeSelect id={id} value={value === null ? "" : String(value)} disabled={disabled} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}>
-        <option value="">{unassignedLabel}</option>
+        {unassignedLabel && <option value="">{unassignedLabel}</option>}
         {active.map((channel) => (
           <option key={channel.id} value={channel.id}>
             {channelKindName(channel.kindName, lang)}

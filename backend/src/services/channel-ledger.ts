@@ -60,7 +60,7 @@ export async function insertChannelAwareTxns(db: Db, userId: number, batchId: st
   return runChannelLedgerTransaction(db, userId, (tx) => insertChannelAwareTxnsInTransaction(tx, userId, batchId, rows));
 }
 
-export async function insertChannelAwareTxnsInTransaction(tx: Db, userId: number, batchId: string, rows: NewTxn[]): Promise<number[]> {
+export async function insertChannelAwareTxnsInTransaction(tx: Db, userId: number, batchId: string, rows: NewTxn[], today: string = todayCairo()): Promise<number[]> {
   if (rows.length === 0) return [];
   if (await batchExists(tx, userId, batchId)) return insertTxns(tx, userId, batchId, rows);
 
@@ -84,7 +84,7 @@ export async function insertChannelAwareTxnsInTransaction(tx: Db, userId: number
   const saved = await insertTxns(tx, userId, batchId, resolved);
   const lastChannel = [...resolved].reverse().find((row) => row.spendingChannelId != null)?.spendingChannelId;
   if (lastChannel != null) await tx.updateUser(userId, { lastSpendingChannelId: lastChannel });
-  await validateAffectedPayCycles(tx, userId, resolved.map((row) => row.date), "insufficient_channel_funds");
+  await validateAffectedPayCycles(tx, userId, resolved.map((row) => row.date), "insufficient_channel_funds", today);
   return saved;
 }
 

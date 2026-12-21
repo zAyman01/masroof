@@ -2,6 +2,7 @@ import { getCategories } from "../db/categories";
 import type { Db } from "../db/client";
 import {
   batchExists,
+  ensureSalary,
   getInstallmentPlan,
   getUser,
   insertInstallmentPayment,
@@ -29,8 +30,7 @@ import {
   type InstallmentRowStatus,
 } from "@masroof/domain/installments";
 import { normalizeMerchant } from "@masroof/domain/text";
-import type { LedgerSnapshot } from "@masroof/domain/snapshot";
-import type { Category, Cycle, Piasters, Txn } from "@masroof/domain/types";
+import type { Category, Cycle, Piasters } from "@masroof/domain/types";
 import {
   assertNonNegativeCycles,
   insertChannelAwareTxnsInTransaction,
@@ -202,7 +202,7 @@ async function expenseCategory(db: Db, userId: number, categoryId?: number): Pro
 
 /**
  * Saves a plan and its forward schedule: one dated row per remaining payment from the next due
- * date. No past rows and no expenses are created; a prior balance is plan history, not Ledger history.
+ * date, even when overdue. Prior progress creates no extra rows or expenses.
  */
 export async function createInstallmentPlan(
   db: Db,
@@ -258,9 +258,6 @@ export async function createInstallmentPlan(
 }
 
 type PlanState = {
-  plan: InstallmentPlan;
-  rows: ScheduledInstallment[];
-  payments: InstallmentPaymentRow[];
   state: InstallmentsState;
   target: { id: number; dueDate: string; plannedAmount: Piasters };
   paidAmount: Piasters;
@@ -268,12 +265,10 @@ type PlanState = {
 };
 
 /** The plan with its rows and live payment state, and the row a payment would target. */
-async function loadPlanState(db: Db, userId: number, planId: number, rowId?: number): Promise<PlanState> {
-  const plan = await getInstallmentPlan(db, userId, planId);
-  if (!plan) throw new InstallmentNotFoundError();
+async function loadPlanState(db: Db, userId: number, plan: InstallmentPlan, rowId?: number): Promise<PlanState> {
   const [rows, payments] = await Promise.all([
-    listScheduledInstallments(db, userId, planId),
-    listInstallmentPayments(db, userId, planId),
+    listScheduledInstallments(db, userId, plan.id),
+    listInstallmentPayments(db, userId, plan.id),
   ]);
   const state = toInstallmentsState(rows, payments);
   const paid = paidByRow(state.payments);
@@ -282,7 +277,14 @@ async function loadPlanState(db: Db, userId: number, planId: number, rowId?: num
   const paidAmount = paid.get(target.id) ?? 0;
   const unpaid = unpaidPortion(target.plannedAmount, paidAmount);
   if (unpaid <= 0) throw new InstallmentValidationError("installment is already settled");
-  return { plan, rows, payments, state, target, paidAmount, unpaid };
+  return { state, target, paidAmount, unpaid };
+}
+
+function validatePayment(input: PreviewPaymentInput, unpaid: Piasters, today: string) {
+  if (input.date > today) throw new InstallmentValidationError("payment date cannot be in the future");
+  if (input.amount !== undefined && input.amount !== unpaid) {
+    throw new InstallmentValidationError("pay the full unpaid remainder of this installment");
+  }
 }
 
 export type PreviewPaymentInput = { rowId?: number; amount?: Piasters; date: string; categoryId?: number };
@@ -321,52 +323,37 @@ export async function previewInstallmentPayment(
   input: PreviewPaymentInput,
   today: string,
 ): Promise<PaymentPreview> {
-  const loaded = await loadPlanState(db, userId, planId, input.rowId);
-  const amount = input.amount ?? loaded.unpaid;
-  if (!Number.isSafeInteger(amount) || amount <= 0) throw new InstallmentValidationError("amount must be positive");
-  if (amount > loaded.unpaid) throw new InstallmentValidationError("amount exceeds this installment's unpaid remainder");
+  const plan = await getInstallmentPlan(db, userId, planId);
+  if (!plan) throw new InstallmentNotFoundError();
+  const loaded = await loadPlanState(db, userId, plan, input.rowId);
+  validatePayment(input, loaded.unpaid, today);
+  const amount = loaded.unpaid;
 
-  const categoryId = input.categoryId ?? loaded.plan.categoryId;
-  const category = await expenseCategory(db, userId, categoryId);
+  const categoryId = input.categoryId ?? plan.categoryId;
+  await expenseCategory(db, userId, categoryId);
   const user = await getUser(db, userId);
   const cycle = cycleFor(input.date, user.payDay);
-  const snapshot = await buildSnapshot(db, userId, today);
+  const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
 
+  // Linked expenses enter the budget only through installmentImpact.
+  const all = snapshot.installments ?? loaded.state;
   const afterState: InstallmentsState = {
-    rows: loaded.state.rows,
+    rows: all.rows,
     payments: [
-      ...loaded.state.payments,
+      ...all.payments,
       { scheduleId: loaded.target.id, transactionId: PREVIEW_TXN_ID, amount, date: input.date },
     ],
   };
-  const afterSnapshot: LedgerSnapshot = { ...snapshot, installments: afterState, current: { ...snapshot.current, txns: [...snapshot.current.txns] } };
-  if (input.date >= afterSnapshot.current.cycle.start && input.date <= afterSnapshot.current.cycle.end) {
-    const previewTxn: Txn = {
-      id: PREVIEW_TXN_ID,
-      date: input.date,
-      amount,
-      type: "expense",
-      categoryId: category.id,
-      spendingChannelId: null,
-      merchantNorm: normalizeMerchant(loaded.plan.name),
-      note: "",
-      nature: category.nature,
-      essential: category.essential,
-      source: "form",
-    };
-    afterSnapshot.current.txns.push(previewTxn);
-  }
-
   const before = safeToSpend(snapshot);
-  const after = safeToSpend(afterSnapshot);
+  const after = safeToSpend({ ...snapshot, installments: afterState });
   const remainingBefore = installmentRemaining(loaded.state.rows, loaded.state.payments).amount;
-  const remainingAfter = installmentRemaining(afterState.rows, afterState.payments).amount;
-  const impactBefore = installmentImpact(loaded.state, cycle, today);
+  const remainingAfter = remainingBefore - amount;
+  const impactBefore = installmentImpact(all, cycle, today);
   const impactAfter = installmentImpact(afterState, cycle, today);
 
   return {
     planId,
-    planName: loaded.plan.name,
+    planName: plan.name,
     rowId: loaded.target.id,
     dueDate: loaded.target.dueDate,
     date: input.date,
@@ -381,7 +368,7 @@ export async function previewInstallmentPayment(
     reserveAfter: impactAfter.reserve,
     safeToSpendBefore: { available: before.available, safePerDay: before.safePerDay, installment: before.installment },
     safeToSpendAfter: { available: after.available, safePerDay: after.safePerDay, installment: after.installment },
-    defaultCategoryId: loaded.plan.categoryId,
+    defaultCategoryId: plan.categoryId,
     defaultChannelId: await resolveDefaultChannel(db, userId),
   };
 }
@@ -415,30 +402,47 @@ export async function payInstallment(
   userId: number,
   planId: number,
   input: PayInstallmentInput,
+  today: string,
 ): Promise<PayInstallmentResult> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
     const plan = await getInstallmentPlan(tx, userId, planId);
     if (!plan) throw new InstallmentNotFoundError();
-    const category = await expenseCategory(tx, userId, input.categoryId ?? plan.categoryId);
-
+    if (input.batchId.startsWith("salary:")) throw new InstallmentValidationError("reserved batch id");
+    const categoryId = input.categoryId ?? plan.categoryId;
     const replay = await batchExists(tx, userId, input.batchId);
+    const loaded = replay ? null : await loadPlanState(tx, userId, plan, input.rowId);
+    if (loaded) {
+      validatePayment(input, loaded.unpaid, today);
+      await expenseCategory(tx, userId, categoryId);
+      const user = await getUser(tx, userId);
+      await ensureSalary(tx, userId, cycleFor(today, user.payDay), { user });
+    }
     const [transactionId] = await insertChannelAwareTxnsInTransaction(tx, userId, input.batchId, [
       {
         date: input.date,
         amount: input.amount,
         type: "expense",
-        categoryId: category.id,
+        categoryId,
         spendingChannelId: input.spendingChannelId ?? null,
         merchantNorm: normalizeMerchant(plan.name),
         note: "",
         source: "form",
       },
-    ]);
+    ], today);
     if (transactionId === undefined) throw new Error("payment expense was not saved");
 
-    const payments = await listInstallmentPayments(tx, userId, planId);
-    const existing = payments.find((payment) => payment.transactionId === transactionId);
-    if (existing) {
+    if (!loaded) {
+      const payments = await listInstallmentPayments(tx, userId, planId);
+      const existing = payments.find((payment) => payment.transactionId === transactionId);
+      const expense = await tx.getTxnChannelState(userId, transactionId);
+      if (
+        !existing || !expense || existing.txnDeletedAt !== null ||
+        (input.spendingChannelId != null && input.spendingChannelId !== expense.spendingChannelId) ||
+        (input.rowId !== undefined && input.rowId !== existing.scheduleId) ||
+        input.amount !== existing.amount || input.date !== existing.date
+      ) {
+        throw new InstallmentValidationError("batch already used");
+      }
       return {
         paymentId: existing.id,
         transactionId,
@@ -449,30 +453,10 @@ export async function payInstallment(
         replayed: true,
       };
     }
-    if (replay) throw new InstallmentValidationError("batch already used");
-
-    return applyPayment(tx, userId, planId, input, transactionId);
+    const rowId = loaded.target.id;
+    const paymentId = await insertInstallmentPayment(tx, userId, { scheduleId: rowId, transactionId, amount: input.amount });
+    return { paymentId, transactionId, planId, rowId, amount: input.amount, date: input.date, replayed: false };
   });
-}
-
-/** Links the new expense to its row after re-checking the row's unpaid remainder. */
-async function applyPayment(
-  tx: Db,
-  userId: number,
-  planId: number,
-  input: PayInstallmentInput,
-  transactionId: number,
-): Promise<PayInstallmentResult> {
-  const loaded = await loadPlanState(tx, userId, planId, input.rowId);
-  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new InstallmentValidationError("amount must be positive");
-  if (input.amount > loaded.unpaid) throw new InstallmentValidationError("amount exceeds this installment's unpaid remainder");
-
-  const paymentId = await insertInstallmentPayment(tx, userId, {
-    scheduleId: loaded.target.id,
-    transactionId,
-    amount: input.amount,
-  });
-  return { paymentId, transactionId, planId, rowId: loaded.target.id, amount: input.amount, date: input.date, replayed: false };
 }
 
 /**

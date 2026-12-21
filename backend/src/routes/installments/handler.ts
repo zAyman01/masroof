@@ -146,7 +146,7 @@ export async function handlePayInstallment(
   const parsed = paySchema.safeParse(body);
   if (!parsed.success) return error(400, "invalid payment body");
   try {
-    const payment = await payInstallment(await deps.getDb(), userId, id, parsed.data);
+    const payment = await payInstallment(await deps.getDb(), userId, id, parsed.data, deps.today());
     return Response.json({ payment });
   } catch (e) {
     return failure(e, "save");
