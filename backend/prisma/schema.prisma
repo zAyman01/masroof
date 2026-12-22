@@ -131,6 +131,8 @@ model User {
   channelLinks    ChannelLink[]
   fixedItems      FixedItem[]
   installmentPlans InstallmentPlan[]
+  installmentCancellations InstallmentCancellation[]
+  installmentSettlements InstallmentSettlement[]
   transactions    Transaction[]
   evidence        TransactionEvidence[]
   merchantMemory  MerchantMemory[]
@@ -334,6 +336,8 @@ model InstallmentPlan {
   notes             String?
   createdAt         Int      @default(0) @map("created_at")
   schedule          ScheduledInstallment[]
+  cancellations     InstallmentCancellation[]
+  settlements       InstallmentSettlement[]
 
   @@index([userId], name: "installment_plans_user_idx")
   @@index([categoryId], name: "installment_plans_category_idx")
@@ -350,6 +354,7 @@ model ScheduledInstallment {
   plannedAmount Int      @map("planned_amount")
   voidedAt      Int?     @map("voided_at")
   payments      InstallmentPayment[]
+  allocations   InstallmentSettlementAllocation[]
 
   @@unique([planId, sequence], name: "scheduled_installments_plan_sequence_uq", map: "scheduled_installments_plan_sequence_uq")
   @@index([planId, dueDate], name: "scheduled_installments_plan_due_idx")
@@ -370,6 +375,61 @@ model InstallmentPayment {
 
   @@index([scheduleId], name: "installment_payments_schedule_idx")
   @@map("installment_payments")
+}
+
+/// One period during which a plan was cancelled.
+model InstallmentCancellation {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @map("user_id")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId        Int      @map("plan_id")
+  plan          InstallmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  /// The date the cancellation took effect.
+  startedAt     String   @map("started_at")
+  /// The date the plan was restored; null while the plan stays cancelled.
+  endedAt       String?  @map("ended_at")
+  /// What was unpaid when the plan was cancelled: the dated snapshot.
+  unpaidAmount  Int      @map("unpaid_amount")
+  /// The user's own reason for cancelling, when they gave one.
+  reason        String?
+  createdAt     Int      @default(0) @map("created_at")
+
+  @@index([userId], name: "installment_cancellations_user_idx")
+  @@index([planId], name: "installment_cancellations_plan_idx")
+  @@map("installment_cancellations")
+}
+
+/// One payoff: a single Ledger expense that settles every row of one plan it covers.
+model InstallmentSettlement {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @map("user_id")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId        Int      @map("plan_id")
+  plan          InstallmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  transactionId Int      @unique @map("transaction_id")
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  /// The exact sum of the remainders the payoff covers.
+  amount        Int
+  createdAt     Int      @default(0) @map("created_at")
+  allocations   InstallmentSettlementAllocation[]
+
+  @@index([userId], name: "installment_settlements_user_idx")
+  @@index([planId], name: "installment_settlements_plan_idx")
+  @@map("installment_settlements")
+}
+
+/// One row a payoff covers, and what it pays there.
+model InstallmentSettlementAllocation {
+  id            Int      @id @default(autoincrement())
+  settlementId  Int      @map("settlement_id")
+  settlement    InstallmentSettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  scheduleId    Int      @map("schedule_id")
+  schedule      ScheduledInstallment @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  amount        Int
+
+  @@unique([settlementId, scheduleId], name: "installment_settlement_allocations_uq")
+  @@index([scheduleId], name: "installment_settlement_allocations_schedule_idx")
+  @@map("installment_settlement_allocations")
 }
 
 model FixedItem {
@@ -404,6 +464,7 @@ model Transaction {
   batchIndex    Int        @default(0) @map("batch_index")
   evidence      TransactionEvidence[]
   installmentPayment InstallmentPayment?
+  installmentSettlement InstallmentSettlement?
   deletedAt     Int?       @map("deleted_at")
   createdAt     Int        @default(0) @map("created_at")
   revision      Int        @default(1)

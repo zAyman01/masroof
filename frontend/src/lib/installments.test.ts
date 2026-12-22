@@ -7,10 +7,13 @@ import {
   draftTotal,
   equalDrafts,
   namedDate,
+  planActionReady,
   planBase,
   paymentAmount,
   progressWindow,
   rowStatusKey,
+  settlePreviewIsCurrent,
+  settlePreviewMatches,
   storedOverrides,
 } from "./installments";
 
@@ -175,5 +178,71 @@ describe("editing a saved plan", () => {
   it("has no rows when the date is cleared", () => {
     expect(planBase("", 3, 100_000, 31, stored)).toEqual([]);
     expect(equalDrafts("", 3, 100_000)).toEqual([]);
+  });
+});
+
+describe("planActionReady", () => {
+  const ready = { busy: false, previewReady: true, previewCurrent: true, blocked: false, needsPreview: true };
+
+  it("lets a ready action confirm", () => {
+    expect(planActionReady(ready)).toBe(true);
+  });
+
+  it("waits while something else is running", () => {
+    expect(planActionReady({ ...ready, busy: true })).toBe(false);
+  });
+
+  it("refuses a cancellation blocked by a future-dated expense", () => {
+    expect(planActionReady({ ...ready, blocked: true })).toBe(false);
+  });
+
+  it("refuses a missing or failed preview", () => {
+    expect(planActionReady({ ...ready, previewReady: false })).toBe(false);
+  });
+
+  it("refuses a stale preview", () => {
+    expect(planActionReady({ ...ready, previewCurrent: false })).toBe(false);
+  });
+
+  it("lets an action without a preview confirm", () => {
+    expect(planActionReady({ ...ready, needsPreview: false, previewReady: false, previewCurrent: false })).toBe(true);
+  });
+});
+
+describe("settlePreviewMatches", () => {
+  const terms = { planId: 1, date: "2027-01-10", categoryId: 9 };
+
+  it("matches the terms it was asked about", () => {
+    expect(settlePreviewMatches({ ...terms }, terms)).toBe(true);
+  });
+
+  it("does not match a missing preview", () => {
+    expect(settlePreviewMatches(undefined, terms)).toBe(false);
+  });
+
+  it("does not match another plan", () => {
+    expect(settlePreviewMatches({ ...terms, planId: 2 }, terms)).toBe(false);
+  });
+
+  it("does not match a date the user changed afterwards", () => {
+    expect(settlePreviewMatches({ ...terms, date: "2027-01-11" }, terms)).toBe(false);
+  });
+
+  it("does not match a category the user changed afterwards", () => {
+    expect(settlePreviewMatches({ ...terms, categoryId: 10 }, terms)).toBe(false);
+  });
+});
+
+describe("settlePreviewIsCurrent", () => {
+  it("matches a preview of the same date", () => {
+    expect(settlePreviewIsCurrent({ date: "2027-01-10" }, { date: "2027-01-10" })).toBe(true);
+  });
+
+  it("does not match a preview of another date", () => {
+    expect(settlePreviewIsCurrent({ date: "2027-01-09" }, { date: "2027-01-10" })).toBe(false);
+  });
+
+  it("does not match a missing preview", () => {
+    expect(settlePreviewIsCurrent(undefined, { date: "2027-01-10" })).toBe(false);
   });
 });

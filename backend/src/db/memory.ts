@@ -14,12 +14,18 @@ import type {
   FindingStateRow,
   FixedItem,
   FixedItemInput,
+  InstallmentCancellation,
   InstallmentPlan,
   InstallmentPaymentOrigin,
   InstallmentPaymentRow,
   InstallmentPlanPatch,
+  InstallmentSettlement,
+  InstallmentSettlementAllocation,
+  NewInstallmentCancellation,
   NewInstallmentPayment,
   NewInstallmentPlan,
+  NewInstallmentSettlement,
+  NewInstallmentSettlementAllocation,
   NewScheduledInstallment,
   ScheduledInstallment,
   ScheduledInstallmentRow,
@@ -74,6 +80,9 @@ type Data = {
   installmentPlans: (InstallmentPlan & { userId: number })[];
   scheduledInstallments: ScheduledInstallment[];
   installmentPayments: (NewInstallmentPayment & { id: number; createdAt: number })[];
+  installmentCancellations: (InstallmentCancellation & { userId: number })[];
+  installmentSettlements: (Omit<InstallmentSettlement, "date" | "txnDeletedAt"> & { userId: number })[];
+  installmentSettlementAllocations: (NewInstallmentSettlementAllocation & { id: number })[];
   transactions: TxnRow[];
   spendingChannels: (SpendingChannel & { userId: number })[];
   channelTransfers: (ChannelTransfer & { userId: number })[];
@@ -106,6 +115,9 @@ export class MemoryDb implements Db {
     installmentPlans: [],
     scheduledInstallments: [],
     installmentPayments: [],
+    installmentCancellations: [],
+    installmentSettlements: [],
+    installmentSettlementAllocations: [],
     transactions: [],
     spendingChannels: [],
     channelTransfers: [],
@@ -881,11 +893,12 @@ export class MemoryDb implements Db {
   async deleteScheduledInstallments(userId: number, planId: number, ids: number[]): Promise<number> {
     const owned = this.ownedPlanIds(userId);
     if (!owned.has(planId) || ids.length === 0) return 0;
-    // A row with a payment keeps its link: only rows no payment touches can go.
+    // A row with a payment or a payoff allocation keeps it: only rows nothing pays can go.
     const paid = new Set(this.data.installmentPayments.map((payment) => payment.scheduleId));
+    const allocated = new Set(this.data.installmentSettlementAllocations.map((allocation) => allocation.scheduleId));
     let removed = 0;
     this.data.scheduledInstallments = this.data.scheduledInstallments.filter((row) => {
-      if (row.planId !== planId || !ids.includes(row.id) || paid.has(row.id)) return true;
+      if (row.planId !== planId || !ids.includes(row.id) || paid.has(row.id) || allocated.has(row.id)) return true;
       removed += 1;
       return false;
     });
@@ -945,6 +958,9 @@ export class MemoryDb implements Db {
   async columnExists(table: string, column: string): Promise<boolean> {
     const columns: Record<string, string[]> = {
       installment_payments: ["id", "schedule_id", "transaction_id", "amount", "origin", "created_at"],
+      installment_cancellations: ["id", "user_id", "plan_id", "started_at", "ended_at", "unpaid_amount", "reason", "created_at"],
+      installment_settlements: ["id", "user_id", "plan_id", "transaction_id", "amount", "created_at"],
+      installment_settlement_allocations: ["id", "settlement_id", "schedule_id", "amount"],
     };
     return (columns[table] ?? []).includes(column);
   }
@@ -978,6 +994,171 @@ export class MemoryDb implements Db {
     const schedule = payment && this.data.scheduledInstallments.find((row) => row.id === payment.scheduleId);
     if (!payment || !schedule || !owned.has(schedule.planId)) return false;
     payment.amount = amount;
+    return true;
+  }
+
+  async listInstallmentCancellations(userId: number, planId?: number): Promise<InstallmentCancellation[]> {
+    const rows = this.data.installmentCancellations
+      .filter((row) => row.userId === userId && (planId === undefined || row.planId === planId))
+      .sort((a, b) => a.id - b.id);
+    return clone(rows.map(({ userId: _userId, ...row }) => row));
+  }
+
+  async insertInstallmentCancellation(userId: number, row: NewInstallmentCancellation): Promise<number> {
+    if (!this.ownedPlanIds(userId).has(row.planId)) throw new Error(`Installment plan not found: ${row.planId}`);
+    const id = nextId(this.data.installmentCancellations);
+    this.data.installmentCancellations.push({ ...clone(row), userId, id, createdAt: nowSec() });
+    return id;
+  }
+
+  async closeInstallmentCancellation(userId: number, planId: number, endedAt: string): Promise<boolean> {
+    const row = this.data.installmentCancellations.find(
+      (candidate) => candidate.userId === userId && candidate.planId === planId && candidate.endedAt === null,
+    );
+    if (!row) return false;
+    row.endedAt = endedAt;
+    return true;
+  }
+
+  private settlementRow(userId: number, settlement: { id: number; planId: number; transactionId: number; amount: number; createdAt: number }): InstallmentSettlement | null {
+    if (!this.ownedPlanIds(userId).has(settlement.planId)) return null;
+    const txn = this.data.transactions.find((row) => row.id === settlement.transactionId && row.userId === userId);
+    if (!txn) return null;
+    return {
+      id: settlement.id,
+      planId: settlement.planId,
+      transactionId: settlement.transactionId,
+      amount: settlement.amount,
+      date: txn.date,
+      txnDeletedAt: txn.deletedAt,
+      createdAt: settlement.createdAt,
+    };
+  }
+
+  async listInstallmentSettlements(userId: number, planId?: number): Promise<InstallmentSettlement[]> {
+    const rows: InstallmentSettlement[] = [];
+    for (const settlement of [...this.data.installmentSettlements].sort((a, b) => a.id - b.id)) {
+      if (planId !== undefined && settlement.planId !== planId) continue;
+      const row = this.settlementRow(userId, settlement);
+      if (row) rows.push(row);
+    }
+    return clone(rows);
+  }
+
+  async getInstallmentSettlement(userId: number, id: number): Promise<InstallmentSettlement | null> {
+    const settlement = this.data.installmentSettlements.find((row) => row.id === id);
+    return settlement ? clone(this.settlementRow(userId, settlement)) : null;
+  }
+
+  async getInstallmentSettlementByTransaction(userId: number, transactionId: number): Promise<InstallmentSettlement | null> {
+    const settlement = this.data.installmentSettlements.find((row) => row.transactionId === transactionId);
+    return settlement ? clone(this.settlementRow(userId, settlement)) : null;
+  }
+
+  async insertInstallmentSettlement(userId: number, row: NewInstallmentSettlement): Promise<number> {
+    if (!this.ownedPlanIds(userId).has(row.planId)) throw new Error(`Installment plan not found: ${row.planId}`);
+    if (!this.data.transactions.some((txn) => txn.id === row.transactionId && txn.userId === userId)) {
+      throw new Error(`Transaction not found: ${row.transactionId}`);
+    }
+    if (this.data.installmentSettlements.some((settlement) => settlement.transactionId === row.transactionId)) {
+      throw Object.assign(new Error("transaction already linked"), { code: "P2002" });
+    }
+    const id = nextId(this.data.installmentSettlements);
+    this.data.installmentSettlements.push({ ...clone(row), userId, id, createdAt: nowSec() });
+    return id;
+  }
+
+  async deleteInstallmentSettlement(userId: number, id: number): Promise<boolean> {
+    const settlement = this.data.installmentSettlements.find((row) => row.id === id && row.userId === userId);
+    if (!settlement) return false;
+    this.data.installmentSettlements = this.data.installmentSettlements.filter((row) => row.id !== id);
+    this.data.installmentSettlementAllocations = this.data.installmentSettlementAllocations.filter(
+      (row) => row.settlementId !== id,
+    );
+    return true;
+  }
+
+  private allocationRow(userId: number, allocation: { id: number; settlementId: number; scheduleId: number; amount: number }): InstallmentSettlementAllocation | null {
+    const settlement = this.data.installmentSettlements.find((row) => row.id === allocation.settlementId);
+    if (!settlement || !this.ownedPlanIds(userId).has(settlement.planId)) return null;
+    const txn = this.data.transactions.find((row) => row.id === settlement.transactionId && row.userId === userId);
+    if (!txn) return null;
+    return {
+      id: allocation.id,
+      settlementId: allocation.settlementId,
+      scheduleId: allocation.scheduleId,
+      amount: allocation.amount,
+      transactionId: settlement.transactionId,
+      date: txn.date,
+      txnDeletedAt: txn.deletedAt,
+    };
+  }
+
+  async listInstallmentSettlementAllocations(userId: number, settlementId?: number): Promise<InstallmentSettlementAllocation[]> {
+    const rows: InstallmentSettlementAllocation[] = [];
+    for (const allocation of [...this.data.installmentSettlementAllocations].sort((a, b) => a.id - b.id)) {
+      if (settlementId !== undefined && allocation.settlementId !== settlementId) continue;
+      const row = this.allocationRow(userId, allocation);
+      if (row) rows.push(row);
+    }
+    return clone(rows);
+  }
+
+  async insertInstallmentSettlementAllocations(userId: number, rows: NewInstallmentSettlementAllocation[]): Promise<void> {
+    for (const row of rows) {
+      const settlement = this.data.installmentSettlements.find((candidate) => candidate.id === row.settlementId);
+      if (!settlement || settlement.userId !== userId) continue;
+      if (this.data.installmentSettlementAllocations.some((candidate) => candidate.settlementId === row.settlementId && candidate.scheduleId === row.scheduleId)) {
+        throw Object.assign(new Error("allocation already exists"), { code: "P2002" });
+      }
+      this.data.installmentSettlementAllocations.push({ ...clone(row), id: nextId(this.data.installmentSettlementAllocations) });
+    }
+  }
+
+  async deleteInstallmentSettlementAllocations(userId: number, settlementId: number): Promise<number> {
+    const settlement = this.data.installmentSettlements.find((row) => row.id === settlementId && row.userId === userId);
+    if (!settlement) return 0;
+    const before = this.data.installmentSettlementAllocations.length;
+    this.data.installmentSettlementAllocations = this.data.installmentSettlementAllocations.filter(
+      (row) => row.settlementId !== settlementId,
+    );
+    return before - this.data.installmentSettlementAllocations.length;
+  }
+
+  async setScheduledInstallmentsVoided(userId: number, planId: number, voided: boolean): Promise<number> {
+    if (!this.ownedPlanIds(userId).has(planId)) return 0;
+    let changed = 0;
+    for (const row of this.data.scheduledInstallments) {
+      if (row.planId !== planId) continue;
+      if (voided) {
+        if (row.voidedAt !== null) continue;
+        row.voidedAt = nowSec();
+      } else {
+        if (row.voidedAt === null) continue;
+        row.voidedAt = null;
+      }
+      changed += 1;
+    }
+    return changed;
+  }
+
+  async deleteInstallmentPlan(userId: number, id: number): Promise<boolean> {
+    if (!this.ownedPlanIds(userId).has(id)) return false;
+    const rowIds = new Set(this.data.scheduledInstallments.filter((row) => row.planId === id).map((row) => row.id));
+    // A link keeps its row while its expense is only soft-deleted: deleting the plan would take a
+    // restorable link with it.
+    if (this.data.installmentPayments.some((payment) => rowIds.has(payment.scheduleId))) return false;
+    if (this.data.installmentSettlementAllocations.some((allocation) => rowIds.has(allocation.scheduleId))) return false;
+    if (this.data.installmentSettlements.some((settlement) => settlement.planId === id)) return false;
+    this.data.installmentPayments = this.data.installmentPayments.filter((payment) => !rowIds.has(payment.scheduleId));
+    const settlementIds = new Set(this.data.installmentSettlements.filter((row) => row.planId === id).map((row) => row.id));
+    this.data.installmentSettlementAllocations = this.data.installmentSettlementAllocations.filter(
+      (row) => !settlementIds.has(row.settlementId),
+    );
+    this.data.installmentSettlements = this.data.installmentSettlements.filter((row) => row.planId !== id);
+    this.data.installmentCancellations = this.data.installmentCancellations.filter((row) => row.planId !== id);
+    this.data.scheduledInstallments = this.data.scheduledInstallments.filter((row) => row.planId !== id);
+    this.data.installmentPlans = this.data.installmentPlans.filter((row) => !(row.userId === userId && row.id === id));
     return true;
   }
 

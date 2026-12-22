@@ -11,13 +11,15 @@ import {
   insertEvidence,
   listEvidenceForTxns,
   listInstallmentPayments,
+  listInstallmentSettlementAllocations,
+  listInstallmentSettlements,
   listScheduledInstallments,
   listTxns,
   updateUser,
 } from "@/db/repo";
 import { buildSnapshot } from "@/services/ledger";
 import { channelOverview } from "@/services/channel-ledger";
-import { createInstallmentPlan, listDaftar, payInstallment } from "@/services/installments";
+import { createInstallmentPlan, listDaftar, payInstallment, settleInstallmentPlan } from "@/services/installments";
 import { toInstallmentsState } from "@/services/installment-state";
 import { handleDeleteEntry, handlePatchEntry } from "./[id]/handler";
 import { handleEntries, type EntriesDeps } from "./handler";
@@ -316,6 +318,25 @@ describe("installment payments in the Ledger", () => {
     return toInstallmentsState(await listScheduledInstallments(db, userId), await listInstallmentPayments(db, userId));
   }
 
+  /** A one-payment plan, paid off in one expense that covers every row. */
+  async function paidOffPlan(today: string, date: string, batchId: string) {
+    const created = await createInstallmentPlan(db, userId, today, {
+      name: "Phone",
+      categoryId: cat.shopping!,
+      monthlyAmount: 150_000,
+      nextDueDate: "2027-01-24",
+      paymentsRemaining: 1,
+    });
+    const settlement = await settleInstallmentPlan(
+      db,
+      userId,
+      created.id,
+      { amount: 150_000, date, batchId, categoryId: cat.shopping!, spendingChannelId: cash },
+      today,
+    );
+    return { plan: created, settlement };
+  }
+
   /** What the Cash channel still holds this cycle. */
   async function cashRemaining(): Promise<number> {
     const overview = await channelOverview(db, userId, TODAY, TODAY);
@@ -449,5 +470,66 @@ describe("installment payments in the Ledger", () => {
     expect((await listInstallmentPayments(db, userId)).map((link) => link.amount)).toEqual([150_000]);
     const daftar = await listDaftar(db, userId, TODAY);
     expect(daftar.plans[0]!.rows[0]).toMatchObject({ status: "settled", paidAmount: 150_000 });
+  });
+
+  it("keeps a payoff an expense and locks its amount", async () => {
+    const { settlement } = await paidOffPlan(TODAY, TODAY, "payoff");
+    const income = await handlePatchEntry(
+      patch({ type: "income", categoryKey: "salary" }),
+      String(settlement.transactionId),
+      userId,
+      deps(),
+    );
+    expect(income.status).toBe(400);
+
+    // The amount is locked to the remainders the payoff covers: it does not move.
+    const amount = await handlePatchEntry(patch({ amount: 1400 }), String(settlement.transactionId), userId, deps());
+    expect(amount.status).toBe(400);
+
+    const expense = (await listTxns(db, userId, "2026-12-25", "2027-01-24")).find(
+      (txn) => txn.id === settlement.transactionId,
+    );
+    expect(expense).toMatchObject({ type: "expense", amount: 150_000, categoryId: cat.shopping });
+    const daftar = await listDaftar(db, userId, TODAY);
+    expect(daftar.plans[0]!.rows[0]).toMatchObject({ status: "settled", paidAmount: 150_000 });
+  });
+
+  it("moves a payoff with its date and keeps its allocations whole", async () => {
+    const { settlement } = await paidOffPlan(TODAY, TODAY, "payoff-date");
+    const res = await handlePatchEntry(patch({ date: "2027-01-20" }), String(settlement.transactionId), userId, deps());
+    expect(res.status).toBe(200);
+
+    const allocations = await listInstallmentSettlementAllocations(db, userId, settlement.settlementId);
+    expect(allocations).toHaveLength(1);
+    expect(allocations[0]!.date).toBe("2027-01-20");
+    expect(allocations[0]!.amount).toBe(150_000);
+  });
+
+  it("brings a deleted payoff back with every allocation, and refuses one that was replaced", async () => {
+    const { plan, settlement } = await paidOffPlan(TODAY, TODAY, "payoff-restore");
+    expect((await handleDeleteEntry(String(settlement.transactionId), userId, deps())).status).toBe(200);
+    const deleted = await listDaftar(db, userId, TODAY);
+    expect(deleted.plans[0]).toMatchObject({ completed: false, remainingAmount: 150_000 });
+
+    // The row is open again: the user pays it off a second time.
+    const second = await settleInstallmentPlan(
+      db,
+      userId,
+      plan.id,
+      { amount: 150_000, date: TODAY, categoryId: cat.shopping!, spendingChannelId: cash, batchId: "payoff-replaced" },
+      TODAY,
+    );
+
+    // The first payoff no longer fits the row: it comes back with none of its allocations.
+    const refused = await handlePatchEntry(patch({ restore: true }), String(settlement.transactionId), userId, deps());
+    expect(refused.status).toBe(400);
+    expect((await db.getTxnChannelState(userId, settlement.transactionId))?.deletedAt).not.toBeNull();
+
+    // The replacement still owns the row.
+    const daftar = await listDaftar(db, userId, TODAY);
+    expect(daftar.plans[0]!.rows[0]).toMatchObject({ status: "settled", paidAmount: 150_000 });
+    expect(daftar.plans[0]!.remainingAmount).toBe(0);
+    expect(await listInstallmentSettlements(db, userId)).toHaveLength(2);
+    expect(second.settlementId).not.toBe(settlement.settlementId);
   });
 });

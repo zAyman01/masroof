@@ -153,9 +153,12 @@ async function applyEntryEdit(request: ApplyEntryEditRequest): Promise<void> {
   const categories = await getCategories(tx, userId);
   const nextType = edit.type ?? existing.type;
   let nextCategoryId = existing.categoryId;
+  // A payoff is one expense spread over several rows: its amount and its allocations are locked,
+  // so the amount cannot change and the expense never becomes income.
+  const settlement = await tx.getInstallmentSettlementByTransaction(userId, id);
 
   // An installment payment is an expense: it pays a row of a plan, so it never becomes income.
-  if (edit.type === "income" && (await tx.getInstallmentPaymentByTransaction(userId, id))) {
+  if (edit.type === "income" && (settlement || (await tx.getInstallmentPaymentByTransaction(userId, id)))) {
     throw new InstallmentValidationError("an installment payment stays an expense");
   }
 
@@ -180,7 +183,13 @@ async function applyEntryEdit(request: ApplyEntryEditRequest): Promise<void> {
 
   // A linked installment payment follows its expense: the allocation moves with the amount, and an
   // edit that would exceed the row it pays is refused before the expense changes.
-  if (patch.amount !== undefined) await syncInstallmentPaymentAmount(tx, userId, id, patch.amount);
+  if (patch.amount !== undefined) {
+    // A payoff's amount is locked to the remainders it covers: changing it would break the rows.
+    if (settlement && patch.amount !== existing.amount) {
+      throw new InstallmentValidationError("a payoff amount cannot be changed");
+    }
+    await syncInstallmentPaymentAmount(tx, userId, id, patch.amount);
+  }
   if (!(await updateChannelAwareTxnInTransaction(tx, userId, id, patch))) throw new EntryNotFound();
 
   const finalMerchant = patch.merchantNorm ?? existing.merchantNorm;

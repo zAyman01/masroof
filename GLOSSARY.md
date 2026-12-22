@@ -136,6 +136,14 @@ _Avoid_: Expense, transaction, installment payment
 The explicit link between one **Ledger** expense and one **Scheduled Installment**. Nothing links automatically, and the plan's progress is derived from these links.
 _Avoid_: Auto-match, category match
 
+**Payoff**:
+One **Ledger** expense that settles every unpaid **Scheduled Installment** of an **Installment Plan** at once, allocated across the rows it covers. Its amount is the exact sum of the remainders and stays locked while the expense is linked.
+_Avoid_: Discount, write-off, waiver
+
+**Plan Cancellation**:
+Stopping the tracking of an **Installment Plan**: the unpaid remainders are voided, the current and future reserves are released, and the payments already made stay where they are. The plan waits in the history with its cancellation date and a dated snapshot of the amount unpaid then.
+_Avoid_: Delete, refund, waiver
+
 **Prior Progress**:
 The count, amount, and last paid date of installments paid before tracking began. A baseline for display, never a source of schedule rows or expenses.
 _Avoid_: Opening balance, backfill

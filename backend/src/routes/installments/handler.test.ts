@@ -4,14 +4,23 @@ import { getDb, migrate, type Db } from "@/db/client";
 import { createUser, updateUser } from "@/db/repo";
 import { buildSnapshot } from "@/services/ledger";
 import {
+  handleCancelPlan,
+  handleDeletePlan,
   handleGetDaftar,
   handleGetLinkable,
   handleLinkExpense,
   handlePayInstallment,
   handlePostPlan,
+  handlePreviewCancellation,
   handlePreviewPayment,
+  handlePreviewRestore,
+  handlePreviewSettlement,
+  handleRestorePlan,
+  handleSettlePlan,
   handleUndoPayment,
+  handleUndoSettlement,
   handleUnlinkPayment,
+  handleUnlinkSettlement,
   handleUpdatePlan,
   type InstallmentsDeps,
 } from "./handler";
@@ -328,5 +337,107 @@ describe("/api/installments/:id/linkable and /link", () => {
     ).json();
     expect(after.expenses).toEqual([]);
     expect(after.nextCursor).toBeNull();
+  });
+});
+
+describe("paying off, cancelling and restoring a plan", () => {
+  it("previews a payoff, records it once, replays it and undoes it", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const rawId = String(plan.id);
+
+    const preview = await handlePreviewSettlement(post({ date: TODAY }), rawId, userId, deps());
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ amount: 450_000 });
+
+    const body = { amount: "4,500", date: TODAY, batchId: "route-payoff", spendingChannelId: cash, categoryId };
+    const settled = await handleSettlePlan(post(body), rawId, userId, deps());
+    expect(settled.status).toBe(200);
+    const { settlement } = await settled.json();
+    expect(settlement).toMatchObject({ amount: 450_000, replayed: false });
+
+    // The same batch returns the first payoff.
+    const replay = await handleSettlePlan(post(body), rawId, userId, deps());
+    expect((await replay.json()).settlement).toMatchObject({ settlementId: settlement.settlementId, replayed: true });
+
+    // An amount that is not the exact sum is refused.
+    const wrong = await handleSettlePlan(post({ ...body, amount: "4,000", batchId: "route-payoff-2" }), rawId, userId, deps());
+    expect(wrong.status).toBe(400);
+
+    const undone = await handleUndoSettlement(String(settlement.settlementId), userId, deps());
+    expect(undone.status).toBe(200);
+    expect((await handleUndoSettlement(String(settlement.settlementId), userId, deps())).status).toBe(404);
+
+    const daftar = await (await handleGetDaftar(new Request("http://localhost/api/installments"), userId, deps())).json();
+    expect(daftar.plans[0].completed).toBe(false);
+    expect(daftar.plans[0].remainingAmount).toBe(450_000);
+  });
+
+  it("unlinks a payoff and keeps the expense", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const rawId = String(plan.id);
+    const { settlement } = await (
+      await handleSettlePlan(post({ amount: "4,500", date: TODAY, batchId: "route-payoff-3" }), rawId, userId, deps())
+    ).json();
+
+    const unlinked = await handleUnlinkSettlement(String(settlement.settlementId), userId, deps());
+    expect(unlinked.status).toBe(200);
+    expect((await handleUnlinkSettlement(String(settlement.settlementId), userId, deps())).status).toBe(404);
+    const daftar = await (await handleGetDaftar(new Request("http://localhost/api/installments"), userId, deps())).json();
+    expect(daftar.plans[0].remainingAmount).toBe(450_000);
+  });
+
+  it("cancels a plan with a reason and restores it again", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const rawId = String(plan.id);
+
+    const preview = await handlePreviewCancellation(post({}), rawId, userId, deps());
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ unpaidAmount: 450_000, reserveBefore: 150_000, reserveAfter: 0 });
+
+    const cancelled = await handleCancelPlan(post({ reason: "bought it cash" }), rawId, userId, deps());
+    expect(cancelled.status).toBe(200);
+    expect((await cancelled.json()).plan).toMatchObject({
+      cancelled: true,
+      cancelledAt: TODAY,
+      cancellationReason: "bought it cash",
+      cancelledUnpaidAmount: 450_000,
+    });
+
+    // A cancelled plan takes no new payment and no new link.
+    const paid = await handlePayInstallment(post({ amount: "1,500", date: TODAY, batchId: "route-late" }), rawId, userId, deps());
+    expect(paid.status).toBe(400);
+
+    const restorePreview = await handlePreviewRestore(post({}), rawId, userId, deps());
+    expect(restorePreview.status).toBe(200);
+    expect(await restorePreview.json()).toMatchObject({ unpaidAmount: 450_000, reserveBefore: 0, reserveAfter: 150_000 });
+
+    const restored = await handleRestorePlan(rawId, userId, deps());
+    expect(restored.status).toBe(200);
+    expect((await restored.json()).plan).toMatchObject({ cancelled: false, remainingAmount: 450_000 });
+  });
+
+  it("deletes a plan only when it has no linked payment", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const rawId = String(plan.id);
+    await handlePayInstallment(post({ amount: "1,500", date: TODAY, batchId: "route-keep" }), rawId, userId, deps());
+    expect((await handleDeletePlan(rawId, userId, deps())).status).toBe(400);
+
+    const { plan: free } = await (
+      await handlePostPlan(post({ ...planBody(), name: "Fridge" }), userId, deps())
+    ).json();
+    expect((await handleDeletePlan(String(free.id), userId, deps())).status).toBe(200);
+    expect((await handleDeletePlan(String(free.id), userId, deps())).status).toBe(404);
+  });
+
+  it("answers 404 for another profile's plan", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const other = await createUser(db, { name: "Ali", language: "en", salary: 100_000, payDay: 1 });
+    const rawId = String(plan.id);
+    expect((await handlePreviewSettlement(post({ date: TODAY }), rawId, other, deps())).status).toBe(404);
+    expect((await handlePreviewCancellation(post({}), rawId, other, deps())).status).toBe(404);
+    expect((await handleCancelPlan(post({}), rawId, other, deps())).status).toBe(404);
+    expect((await handlePreviewRestore(post({}), rawId, other, deps())).status).toBe(404);
+    expect((await handleRestorePlan(rawId, other, deps())).status).toBe(404);
+    expect((await handleDeletePlan(rawId, other, deps())).status).toBe(404);
   });
 });

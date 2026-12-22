@@ -2,14 +2,23 @@ import { Hono } from "hono";
 import type { AppEnv } from "../../auth/middleware";
 import {
   defaultDeps,
+  handleCancelPlan,
+  handleDeletePlan,
   handleGetDaftar,
   handleGetLinkable,
   handleLinkExpense,
   handlePayInstallment,
   handlePostPlan,
+  handlePreviewCancellation,
   handlePreviewPayment,
+  handlePreviewRestore,
+  handlePreviewSettlement,
+  handleRestorePlan,
+  handleSettlePlan,
   handleUndoPayment,
+  handleUndoSettlement,
   handleUnlinkPayment,
+  handleUnlinkSettlement,
   handleUpdatePlan,
 } from "./handler";
 
@@ -19,6 +28,9 @@ installmentsRoute.get("/", (c) => handleGetDaftar(c.req.raw, c.var.userId, { ...
 installmentsRoute.post("/", (c) => handlePostPlan(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
 installmentsRoute.patch("/:id", (c) =>
   handleUpdatePlan(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.delete("/:id", (c) =>
+  handleDeletePlan(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
 );
 installmentsRoute.post("/:id/preview", (c) =>
   handlePreviewPayment(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
@@ -37,4 +49,28 @@ installmentsRoute.post("/:id/link", (c) =>
 );
 installmentsRoute.post("/payments/:id/unlink", (c) =>
   handleUnlinkPayment(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/:id/settle/preview", (c) =>
+  handlePreviewSettlement(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/:id/settle", (c) =>
+  handleSettlePlan(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/settlements/:id/undo", (c) =>
+  handleUndoSettlement(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/settlements/:id/unlink", (c) =>
+  handleUnlinkSettlement(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/:id/cancel/preview", (c) =>
+  handlePreviewCancellation(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/:id/cancel", (c) =>
+  handleCancelPlan(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/:id/restore/preview", (c) =>
+  handlePreviewRestore(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/:id/restore", (c) =>
+  handleRestorePlan(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
 );

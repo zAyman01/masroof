@@ -1,7 +1,16 @@
 import type { InstallmentsState } from "@masroof/domain/installments";
 import type { Piasters } from "@masroof/domain/types";
 import type { Db } from "../db/client";
-import { listInstallmentPayments, listScheduledInstallments, type InstallmentPaymentRow, type ScheduledInstallment } from "../db/repo";
+import {
+  listInstallmentCancellations,
+  listInstallmentPayments,
+  listInstallmentSettlementAllocations,
+  listScheduledInstallments,
+  type InstallmentCancellation,
+  type InstallmentPaymentRow,
+  type InstallmentSettlementAllocation,
+  type ScheduledInstallment,
+} from "../db/repo";
 
 /** A plan problem the user can fix by changing the form: the route answers 400. */
 export class InstallmentValidationError extends Error {
@@ -16,7 +25,12 @@ export class InstallmentValidationError extends Error {
  * expense still exists. A soft-deleted expense keeps its link in storage but stops counting toward
  * progress or reserve.
  */
-export function toInstallmentsState(rows: ScheduledInstallment[], payments: InstallmentPaymentRow[]): InstallmentsState {
+export function toInstallmentsState(
+  rows: ScheduledInstallment[],
+  payments: InstallmentPaymentRow[],
+  extra?: { allocations?: InstallmentSettlementAllocation[]; cancellations?: InstallmentCancellation[] },
+): InstallmentsState {
+  const allocations = extra?.allocations ?? [];
   return {
     rows: rows.map((row) => ({
       id: row.id,
@@ -25,15 +39,55 @@ export function toInstallmentsState(rows: ScheduledInstallment[], payments: Inst
       plannedAmount: row.plannedAmount,
       voided: row.voidedAt !== null,
     })),
-    payments: payments
-      .filter((payment) => payment.txnDeletedAt === null)
-      .map((payment) => ({
-        scheduleId: payment.scheduleId,
-        transactionId: payment.transactionId,
-        amount: payment.amount,
-        date: payment.date,
-      })),
+    payments: [
+      ...payments
+        .filter((payment) => payment.txnDeletedAt === null)
+        .map((payment) => ({
+          scheduleId: payment.scheduleId,
+          transactionId: payment.transactionId,
+          amount: payment.amount,
+          date: payment.date,
+        })),
+      // A payoff is one expense spread over the rows it settles: each allocation is what the
+      // expense pays in that row.
+      ...allocations
+        .filter((allocation) => allocation.txnDeletedAt === null)
+        .map((allocation) => ({
+          scheduleId: allocation.scheduleId,
+          transactionId: allocation.transactionId,
+          amount: allocation.amount,
+          date: allocation.date,
+        })),
+    ],
+    ...(extra?.cancellations
+      ? {
+          cancellations: extra.cancellations.map((period) => ({
+            planId: period.planId,
+            startedAt: period.startedAt,
+            endedAt: period.endedAt,
+          })),
+        }
+      : {}),
   };
+}
+
+/**
+ * The user's whole schedule as the budget reads it: the rows, the links, the payoff allocations
+ * and the cancellation periods.
+ */
+export async function loadInstallmentsState(db: Db, userId: number, planId?: number): Promise<InstallmentsState> {
+  const [rows, payments, allocations, cancellations] = await Promise.all([
+    listScheduledInstallments(db, userId, planId),
+    listInstallmentPayments(db, userId, planId),
+    listInstallmentSettlementAllocations(db, userId),
+    listInstallmentCancellations(db, userId, planId),
+  ]);
+  // The allocations of one plan only cover that plan's rows.
+  const rowIds = new Set(rows.map((row) => row.id));
+  return toInstallmentsState(rows, payments, {
+    allocations: allocations.filter((allocation) => rowIds.has(allocation.scheduleId)),
+    cancellations,
+  });
 }
 
 /** What a linked row still allows: what it plans to collect, what its other links pay, and this link's own share. */
@@ -56,6 +110,11 @@ export type InstallmentAttribution = {
   rowId: number;
   /** The row's place in the plan's schedule. */
   sequence: number;
+  /**
+   * The rows a payoff covers, when the expense paid a whole plan off. One expense, many rows:
+   * the first one is the row above.
+   */
+  allocations?: { rowId: number; sequence: number; amount: Piasters }[];
 };
 
 /**
@@ -76,5 +135,51 @@ export async function linkedRowRoom(db: Db, userId: number, transactionId: numbe
   const paid = links
     .filter((link) => link.scheduleId === payment.scheduleId && link.id !== payment.id && link.txnDeletedAt === null)
     .reduce((sum, link) => sum + link.amount, 0);
-  return { id: payment.id, plannedAmount: row.plannedAmount, paid, amount: payment.amount };
+  // The payoffs that cover the row count too: the room is what the row has left, whoever paid it.
+  const allocations = await listInstallmentSettlementAllocations(db, userId);
+  const paidByPayoffs = allocations
+    .filter((allocation) => allocation.scheduleId === payment.scheduleId && allocation.txnDeletedAt === null)
+    .reduce((sum, allocation) => sum + allocation.amount, 0);
+  return { id: payment.id, plannedAmount: row.plannedAmount, paid: paid + paidByPayoffs, amount: payment.amount };
+}
+
+/**
+ * Whether a restored payoff still fits the rows it covers.
+ *
+ * Every row is checked before the expense comes back, so the restore is all-or-none: a payoff
+ * never comes back with only some of its allocations. An expense that is not a payoff fits.
+ *
+ * The allocations of a payoff have to add up to the amount it paid, and the row may not collect
+ * more than it plans: a payoff that was deleted and replaced by another one does not come back.
+ */
+export async function settlementFitsRows(db: Db, userId: number, transactionId: number): Promise<boolean> {
+  const settlement = await db.getInstallmentSettlementByTransaction(userId, transactionId);
+  if (!settlement) return true;
+  const [allocations, rows, links, allAllocations] = await Promise.all([
+    listInstallmentSettlementAllocations(db, userId, settlement.id),
+    listScheduledInstallments(db, userId),
+    listInstallmentPayments(db, userId),
+    listInstallmentSettlementAllocations(db, userId),
+  ]);
+  // A payoff whose allocations do not add up to what it paid is broken: it does not come back.
+  const covered = allocations.reduce((sum, allocation) => sum + allocation.amount, 0);
+  if (covered !== settlement.amount) return false;
+  for (const allocation of allocations) {
+    const row = rows.find((candidate) => candidate.id === allocation.scheduleId);
+    if (!row) return false;
+    const paid = links
+      .filter((link) => link.scheduleId === row.id && link.txnDeletedAt === null)
+      .reduce((sum, link) => sum + link.amount, 0);
+    // The other live payoffs on the row: the one that comes back has to fit beside them.
+    const paidByOtherPayoffs = allAllocations
+      .filter(
+        (candidate) =>
+          candidate.scheduleId === row.id &&
+          candidate.settlementId !== settlement.id &&
+          candidate.txnDeletedAt === null,
+      )
+      .reduce((sum, candidate) => sum + candidate.amount, 0);
+    if (paid + paidByOtherPayoffs + allocation.amount > row.plannedAmount) return false;
+  }
+  return true;
 }

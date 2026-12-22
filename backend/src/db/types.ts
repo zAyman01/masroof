@@ -238,6 +238,61 @@ export type NewInstallmentPayment = {
   origin?: InstallmentPaymentOrigin;
 };
 
+/** One period during which a plan was cancelled. */
+export type InstallmentCancellation = {
+  id: number;
+  planId: number;
+  startedAt: string;
+  endedAt: string | null;
+  unpaidAmount: Piasters;
+  reason: string | null;
+  createdAt: number;
+};
+
+/** The write side of a cancellation period. */
+export type NewInstallmentCancellation = {
+  planId: number;
+  startedAt: string;
+  endedAt: string | null;
+  unpaidAmount: Piasters;
+  reason: string | null;
+};
+
+/** One payoff: a single Ledger expense that settles every row of one plan it covers. */
+export type InstallmentSettlement = {
+  id: number;
+  planId: number;
+  transactionId: number;
+  amount: Piasters;
+  /** The expense's date: it decides the Pay Cycle the payment counts in. */
+  date: string;
+  txnDeletedAt: number | null;
+  createdAt: number;
+};
+export type NewInstallmentSettlement = {
+  planId: number;
+  transactionId: number;
+  amount: Piasters;
+};
+
+/** One row a payoff covers, and what it pays there. */
+export type InstallmentSettlementAllocation = {
+  id: number;
+  settlementId: number;
+  scheduleId: number;
+  amount: Piasters;
+  /** The expense the payoff was paid with. */
+  transactionId: number;
+  /** The expense's date: it decides the Pay Cycle the payment counts in. */
+  date: string;
+  txnDeletedAt: number | null;
+};
+export type NewInstallmentSettlementAllocation = {
+  settlementId: number;
+  scheduleId: number;
+  amount: Piasters;
+};
+
 export type Goal = {
   id: number;
   name: string;
@@ -526,6 +581,32 @@ export interface Db {
   /** Changes a link's allocation, so it follows its expense after an edit. */
   updateInstallmentPaymentAmount(userId: number, id: number, amount: Piasters): Promise<boolean>;
   deleteInstallmentPayment(userId: number, id: number): Promise<boolean>;
+
+  /**
+   * The user's cancellation periods, oldest first. Each period says when the plan stopped
+   * reserving and when it started again, so a plan can be cancelled more than once.
+   */
+  listInstallmentCancellations(userId: number, planId?: number): Promise<InstallmentCancellation[]>;
+  insertInstallmentCancellation(userId: number, row: NewInstallmentCancellation): Promise<number>;
+  /** Closes the plan's open period on the day the plan is restored. */
+  closeInstallmentCancellation(userId: number, planId: number, endedAt: string): Promise<boolean>;
+
+  /** The user's payoffs, or one plan's payoffs. */
+  listInstallmentSettlements(userId: number, planId?: number): Promise<InstallmentSettlement[]>;
+  getInstallmentSettlement(userId: number, id: number): Promise<InstallmentSettlement | null>;
+  /** The payoff of one expense, or null when the expense is not a payoff. */
+  getInstallmentSettlementByTransaction(userId: number, transactionId: number): Promise<InstallmentSettlement | null>;
+  insertInstallmentSettlement(userId: number, row: NewInstallmentSettlement): Promise<number>;
+  deleteInstallmentSettlement(userId: number, id: number): Promise<boolean>;
+  /** The rows a payoff covers. A soft-deleted expense keeps them but they stop counting. */
+  listInstallmentSettlementAllocations(userId: number, settlementId?: number): Promise<InstallmentSettlementAllocation[]>;
+  insertInstallmentSettlementAllocations(userId: number, rows: NewInstallmentSettlementAllocation[]): Promise<void>;
+  deleteInstallmentSettlementAllocations(userId: number, settlementId: number): Promise<number>;
+
+  /** Voids the plan's rows when it is cancelled, and brings them back when it is restored. */
+  setScheduledInstallmentsVoided(userId: number, planId: number, voided: boolean): Promise<number>;
+  /** Deletes the plan and everything that belongs to it. */
+  deleteInstallmentPlan(userId: number, id: number): Promise<boolean>;
 
   /**
    * True when the column is there. The origin column is added by hand, so the paths that write or

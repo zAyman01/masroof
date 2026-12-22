@@ -12,6 +12,7 @@ import {
   installmentRowStatus,
   nextUnpaidRow,
   scheduleTotal,
+  settlementAllocations,
   type InstallmentsState,
 } from "./installments";
 import type { LedgerSnapshot } from "./snapshot";
@@ -182,6 +183,90 @@ describe("cycle impact", () => {
   it("carries an overdue balance into the new cycle", () => {
     const next = cycleFor("2027-01-25", 25);
     expect(installmentImpact(state([]), next, "2027-01-25").reserve).toBe(250_000);
+  });
+});
+
+describe("a cancelled plan", () => {
+  const cycle = cycleFor("2027-01-10", 25); // 2026-12-25 .. 2027-01-24
+  const closed = cycleFor("2026-12-10", 25); // 2026-11-25 .. 2026-12-24
+
+  /** A plan with one row due in the closed cycle and one due in the current one. */
+  const state = (cancellations?: InstallmentsState["cancellations"]): InstallmentsState => ({
+    rows: [
+      { id: 21, planId: 1, dueDate: "2026-12-24", plannedAmount: 150_000, voided: false },
+      { id: 22, planId: 1, dueDate: "2027-01-24", plannedAmount: 150_000, voided: false },
+    ],
+    payments: [],
+    ...(cancellations ? { cancellations } : {}),
+  });
+
+  it("reserves as usual while the plan is tracked", () => {
+    expect(installmentImpact(state(), cycle, "2027-01-10").reserve).toBe(300_000);
+  });
+
+  it("releases the current reserve from the day the plan is cancelled", () => {
+    const cancelled = state([{ planId: 1, startedAt: "2027-01-10", endedAt: null }]);
+    expect(installmentImpact(cancelled, cycle, "2027-01-10").reserve).toBe(0);
+  });
+
+  it("keeps what a cycle that closed before the cancellation reserved", () => {
+    const cancelled = state([{ planId: 1, startedAt: "2027-01-10", endedAt: null }]);
+    expect(installmentImpact(cancelled, closed, "2027-01-10").reserve).toBe(150_000);
+  });
+
+  it("does not bring back a reserve for a cycle that closed while the plan was cancelled", () => {
+    const restored = state([{ planId: 1, startedAt: "2027-01-10", endedAt: "2027-02-02" }]);
+    expect(installmentImpact(restored, cycle, "2027-02-02").reserve).toBe(0);
+  });
+
+  it("resumes the current reserve when the plan is restored", () => {
+    const restored = state([{ planId: 1, startedAt: "2027-01-10", endedAt: "2027-02-02" }]);
+    const next = cycleFor("2027-02-02", 25); // 2027-01-25 .. 2027-02-24
+    expect(installmentImpact(restored, next, "2027-02-02").reserve).toBe(300_000);
+  });
+
+  it("keeps the cycles of two plans apart when one of them is cancelled", () => {
+    const mixed: InstallmentsState = {
+      rows: [
+        { id: 21, planId: 1, dueDate: "2027-01-24", plannedAmount: 150_000, voided: false },
+        { id: 31, planId: 2, dueDate: "2027-01-24", plannedAmount: 100_000, voided: false },
+      ],
+      payments: [],
+      cancellations: [{ planId: 1, startedAt: "2027-01-10", endedAt: null }],
+    };
+    expect(installmentImpact(mixed, cycle, "2027-01-10").reserve).toBe(100_000);
+  });
+});
+
+describe("a payoff", () => {
+  it("covers the exact remainder of every row that is not settled", () => {
+    const rows = [
+      { id: 21, planId: 1, dueDate: "2027-01-24", plannedAmount: 150_000, voided: false },
+      { id: 22, planId: 1, dueDate: "2027-02-24", plannedAmount: 150_000, voided: false },
+    ];
+    const payments = [{ scheduleId: 21, transactionId: 1, amount: 60_000, date: "2027-01-10" }];
+    expect(settlementAllocations(rows, payments)).toEqual([
+      { scheduleId: 21, amount: 90_000 },
+      { scheduleId: 22, amount: 150_000 },
+    ]);
+  });
+
+  it("counts the spending of a payoff once, not once per row it covers", () => {
+    const cycle = cycleFor("2027-01-10", 25);
+    const payoff: InstallmentsState = {
+      rows: [
+        { id: 21, planId: 1, dueDate: "2027-01-24", plannedAmount: 150_000, voided: false },
+        { id: 22, planId: 1, dueDate: "2027-02-24", plannedAmount: 150_000, voided: false },
+      ],
+      payments: [
+        { scheduleId: 21, transactionId: 7, amount: 150_000, date: "2027-01-10" },
+        { scheduleId: 22, transactionId: 7, amount: 150_000, date: "2027-01-10" },
+      ],
+    };
+    const impact = installmentImpact(payoff, cycle, "2027-01-10");
+    expect(impact.actual).toBe(300_000);
+    expect(impact.reserve).toBe(0);
+    expect(impact.total).toBe(300_000);
   });
 });
 

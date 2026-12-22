@@ -3,7 +3,9 @@ import { getDb, type Db } from "@/db/client";
 import { isRealDate, resolveToday, todayCairo } from "@/lib/today";
 import { toPiasters } from "@masroof/domain/money";
 import {
+  cancelInstallmentPlan,
   createInstallmentPlan,
+  deleteInstallmentPlan,
   InstallmentConflictError,
   InstallmentNotFoundError,
   InstallmentValidationError,
@@ -11,9 +13,16 @@ import {
   listLinkableExpenses,
   linkInstallmentExpense,
   payInstallment,
+  previewInstallmentCancellation,
   previewInstallmentPayment,
+  previewInstallmentRestore,
+  previewInstallmentSettlement,
+  restoreInstallmentPlan,
+  settleInstallmentPlan,
   undoInstallmentPayment,
+  undoInstallmentSettlement,
   unlinkInstallmentPayment,
+  unlinkInstallmentSettlement,
   updateInstallmentPlan,
   type LinkableCursor,
 } from "@/services/installments";
@@ -97,6 +106,26 @@ const paySchema = previewSchema.extend({
 const linkSchema = z.strictObject({
   rowId: z.number().int().positive(),
   transactionId: z.number().int().positive(),
+});
+
+/** Paying a plan off: the date and the category of the one expense the payoff makes. */
+const settlePreviewSchema = z.strictObject({
+  date,
+  categoryId: z.number().int().positive().optional(),
+});
+
+/** The payoff itself: the locked amount, the date, the category, the channel and the batch. */
+const settleSchema = z.strictObject({
+  amount: positiveEgp,
+  date,
+  categoryId: z.number().int().positive().optional(),
+  spendingChannelId: z.number().int().positive().nullable().optional(),
+  batchId: z.string().min(1).max(100),
+});
+
+/** Cancelling a plan: an optional reason. */
+const cancelSchema = z.strictObject({
+  reason: z.string().trim().max(300).nullable().optional(),
 });
 
 function error(status: number, message: string): Response {
@@ -342,5 +371,193 @@ export async function handleUnlinkPayment(
     return Response.json({ id });
   } catch (e) {
     return failure(e, "unlink");
+  }
+}
+
+/**
+ * POST /api/installments/:id/settle/preview `{ date, categoryId? }` -> what paying the plan off
+ * would do: the exact amount, the rows it settles and the reserve it replaces.
+ */
+export async function handlePreviewSettlement(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = settlePreviewSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid preview body");
+  try {
+    return Response.json(
+      await previewInstallmentSettlement(await deps.getDb(), userId, id, parsed.data, deps.today()),
+    );
+  } catch (e) {
+    return failure(e, "preview");
+  }
+}
+
+/**
+ * POST /api/installments/:id/settle `{ amount (EGP), date, categoryId?, spendingChannelId?, batchId }`
+ * -> `{ settlement }`. One Ledger expense for the exact sum of the unpaid remainders, allocated
+ * across every row it covers. A replayed `batchId` returns the first call's payoff.
+ */
+export async function handleSettlePlan(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = settleSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid settlement body");
+  try {
+    const settlement = await settleInstallmentPlan(await deps.getDb(), userId, id, parsed.data, deps.today());
+    return Response.json({ settlement });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+/** POST /api/installments/settlements/:id/undo -> immediate Undo: the expense and every allocation. */
+export async function handleUndoSettlement(
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    const ok = await undoInstallmentSettlement(await deps.getDb(), userId, id, deps.today());
+    if (!ok) return error(404, "not found");
+    return Response.json({ id });
+  } catch (e) {
+    return failure(e, "undo");
+  }
+}
+
+/**
+ * POST /api/installments/settlements/:id/unlink -> removes the whole allocation set and keeps the
+ * expense: it goes back to being ordinary spending.
+ */
+export async function handleUnlinkSettlement(
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    const ok = await unlinkInstallmentSettlement(await deps.getDb(), userId, id);
+    if (!ok) return error(404, "not found");
+    return Response.json({ id });
+  } catch (e) {
+    return failure(e, "unlink");
+  }
+}
+
+/**
+ * POST /api/installments/:id/cancel/preview -> what cancelling the plan would do: the unpaid
+ * amount, the reserve it releases and the payments that stay.
+ */
+export async function handlePreviewCancellation(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    return Response.json(await previewInstallmentCancellation(await deps.getDb(), userId, id, deps.today()));
+  } catch (e) {
+    return failure(e, "preview");
+  }
+}
+
+/**
+ * POST /api/installments/:id/cancel `{ reason? }` -> `{ plan }`. The unpaid remainders are voided,
+ * the current and future reserves are released and the payments stay.
+ */
+export async function handleCancelPlan(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = cancelSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid cancellation body");
+  try {
+    const plan = await cancelInstallmentPlan(await deps.getDb(), userId, id, parsed.data, deps.today());
+    return Response.json({ plan });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+/** POST /api/installments/:id/restore/preview -> what restoring the plan would do. */
+export async function handlePreviewRestore(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    return Response.json(await previewInstallmentRestore(await deps.getDb(), userId, id, deps.today()));
+  } catch (e) {
+    return failure(e, "preview");
+  }
+}
+
+/** POST /api/installments/:id/restore -> `{ plan }`. The rows it had start reserving again. */
+export async function handleRestorePlan(
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    const plan = await restoreInstallmentPlan(await deps.getDb(), userId, id, deps.today());
+    return Response.json({ plan });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+/** DELETE /api/installments/:id -> removes a plan that has no linked payment. */
+export async function handleDeletePlan(
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    const ok = await deleteInstallmentPlan(await deps.getDb(), userId, id);
+    if (!ok) return error(404, "not found");
+    return Response.json({ id });
+  } catch (e) {
+    return failure(e, "delete");
   }
 }

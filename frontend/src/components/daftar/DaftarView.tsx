@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Link2, PencilLine, ReceiptText, X } from "lucide-react";
+import { Ban, Check, CircleCheck, Link2, PencilLine, ReceiptText, RotateCcw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { LinkExpenseSheet } from "@/components/daftar/LinkExpenseSheet";
+import { PlanActionsSheet, type PlanAction } from "@/components/daftar/PlanActionsSheet";
 import { PlanForm } from "@/components/daftar/PlanForm";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { Money } from "@/components/Money";
@@ -28,7 +29,9 @@ import {
   usePreviewInstallmentPaymentMutation,
   useSpendingChannelsQuery,
   useUndoInstallmentPaymentMutation,
+  useUndoInstallmentSettlementMutation,
   useUnlinkInstallmentPaymentMutation,
+  useUnlinkInstallmentSettlementMutation,
 } from "@/store/api";
 
 const NO_CATEGORIES: CategoryOption[] = [];
@@ -91,6 +94,9 @@ export function PlanCard({
   onLink,
   onUnlink,
   onEdit,
+  onAction,
+  onUnlinkPayoff,
+  onUndoPayoff,
 }: {
   plan: InstallmentPlanDto;
   category: CategoryOption | undefined;
@@ -100,9 +106,16 @@ export function PlanCard({
   onLink: (rowId: number) => void;
   onUnlink: (paymentId: number) => void;
   onEdit: (planId: number) => void;
+  onAction: (planId: number, action: PlanAction) => void;
+  onUnlinkPayoff: (planId: number, settlementId: number) => void;
+  onUndoPayoff: (planId: number, settlementId: number) => void;
 }) {
   // An older API leaves the linked payments out: the plan then simply has none.
   const linkedPayments = plan.payments ?? [];
+  const payoffs = plan.settlements ?? [];
+  // A cancelled plan waits in the history: it takes no new payment and no new link.
+  const cancelled = plan.cancelled === true;
+  const canDelete = linkedPayments.length === 0 && payoffs.length === 0;
   return (
     <article className="border-b border-rule py-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -115,6 +128,25 @@ export function PlanCard({
         </p>
       </div>
       {category && <span className="mt-0.5 inline-block text-xs text-ink-2">{catName(category, lang)}</span>}
+
+      {cancelled && (
+        <section className="mt-2 rounded-sm border border-rule p-3 text-sm" aria-label={t.daftarCancelled}>
+          <p className="font-medium">
+            <span className="stamp px-1.5 py-0.5 text-xs">{t.daftarCancelled}</span>{" "}
+            {plan.cancelledAt && (
+              <span className="text-ink-2">
+                {t.daftarCancelledOn} <bdi>{namedDate(plan.cancelledAt, lang)}</bdi>
+              </span>
+            )}
+          </p>
+          {typeof plan.cancelledUnpaidAmount === "number" && (
+            <p className="mt-1 text-ink-2">
+              {t.daftarCancelledUnpaid} <Money value={plan.cancelledUnpaidAmount} lang={lang} />
+            </p>
+          )}
+          {plan.cancellationReason && <p className="mt-1 text-ink-2 wrap-anywhere">{plan.cancellationReason}</p>}
+        </section>
+      )}
 
       {plan.priorCount !== null && (
         <p className="mt-1 text-sm text-ink-2">
@@ -160,15 +192,52 @@ export function PlanCard({
         </section>
       )}
 
-      <p className="mt-2 text-sm text-ink-2">
-        {fill(t.daftarLeftOfTotal, { left: String(plan.remainingCount), total: String(plan.totalCount) })}
-        {plan.lastDueDate && (
-          <>
-            {" · "}
-            {t.daftarLast} <bdi>{namedDate(plan.lastDueDate, lang)}</bdi>
-          </>
-        )}
-      </p>
+      {payoffs.length > 0 && (
+        <section className="mt-3">
+          <h3 className="text-sm text-ink-2">{t.daftarPayoff}</h3>
+          <ul className="mt-1 space-y-1">
+            {payoffs.map((payoff) => (
+              <li
+                key={payoff.id}
+                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-rule/70 pb-1 text-sm"
+              >
+                <span className="num">
+                  <Money value={payoff.amount} lang={lang} /> · <bdi>{namedDate(payoff.date, lang)}</bdi>
+                </span>
+                <span className="text-ink-2">
+                  {lang === "ar" ? payoff.categoryNameAr : payoff.categoryNameEn} ·{" "}
+                  {payoff.channelName ?? t.unassigned}
+                </span>
+                <span className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    className="h-11"
+                    aria-label={`${t.daftarUndoPayoff}: ${plan.name}`}
+                    onClick={() => onUndoPayoff(plan.id, payoff.id)}
+                  >
+                    {t.undo}
+                  </Button>
+                  <Button variant="ghost" className="h-11" onClick={() => onUnlinkPayoff(plan.id, payoff.id)}>
+                    {t.daftarUnlink}
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {!cancelled && (
+        <p className="mt-2 text-sm text-ink-2">
+          {fill(t.daftarLeftOfTotal, { left: String(plan.remainingCount), total: String(plan.totalCount) })}
+          {plan.lastDueDate && (
+            <>
+              {" · "}
+              {t.daftarLast} <bdi>{namedDate(plan.lastDueDate, lang)}</bdi>
+            </>
+          )}
+        </p>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         {plan.nextDue ? (
@@ -178,25 +247,50 @@ export function PlanCard({
             {plan.overdue && <span className="stamp px-1.5 py-0.5 text-xs">{t.daftarOverdue}</span>}
           </p>
         ) : (
-          <span className="stamp">{t.daftarSettled}</span>
+          <span className="stamp">{cancelled ? t.daftarCancelled : t.daftarSettled}</span>
         )}
-        {plan.nextDue && (
+        {plan.nextDue && !cancelled && (
           <Button variant="outline" className="h-11" onClick={() => onPay(plan.nextDue!.rowId)}>
             <PencilLine aria-hidden />
             {t.daftarRecord}
           </Button>
         )}
-        {plan.nextDue && (
+        {plan.nextDue && !cancelled && (
           <Button variant="outline" className="h-11" onClick={() => onLink(plan.nextDue!.rowId)}>
             <Link2 aria-hidden />
             {t.daftarLink}
           </Button>
         )}
-        {!plan.completed && (
+        {!plan.completed && !cancelled && (
           <Button variant="ghost" className="h-11" onClick={() => onEdit(plan.id)}>
             <PencilLine aria-hidden />
             {t.daftarEdit}
           </Button>
+        )}
+        {cancelled ? (
+          <Button variant="outline" className="h-11" onClick={() => onAction(plan.id, "restore")}>
+            <RotateCcw aria-hidden />
+            {t.daftarRestore}
+          </Button>
+        ) : (
+          <>
+            {plan.remainingAmount > 0 && (
+              <Button variant="outline" className="h-11" onClick={() => onAction(plan.id, "settle")}>
+                <CircleCheck aria-hidden />
+                {t.daftarSettle}
+              </Button>
+            )}
+            <Button variant="ghost" className="h-11" onClick={() => onAction(plan.id, "cancel")}>
+              <Ban aria-hidden />
+              {t.daftarCancel}
+            </Button>
+            {canDelete && (
+              <Button variant="ghost" className="h-11" onClick={() => onAction(plan.id, "delete")}>
+                <Trash2 aria-hidden />
+                {t.daftarDelete}
+              </Button>
+            )}
+          </>
         )}
       </div>
     </article>
@@ -491,13 +585,20 @@ export function DaftarView({ today }: { today: string }) {
   const [linking, setLinking] = useState<{ planId: number; rowId: number } | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
+  const [action, setAction] = useState<{ planId: number; action: PlanAction } | null>(null);
   const [unlink] = useUnlinkInstallmentPaymentMutation();
+  const [unlinkPayoff] = useUnlinkInstallmentSettlementMutation();
+  const [undoPayoff] = useUndoInstallmentSettlementMutation();
   const categories = categoryData?.categories ?? NO_CATEGORIES;
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const plans = daftar?.plans ?? [];
+  // A cancelled plan waits in the history: it is inactive and takes no new payment.
+  const activePlans = plans.filter((plan) => plan.cancelled !== true);
+  const cancelledPlans = plans.filter((plan) => plan.cancelled === true);
   const payingPlan = paying ? plans.find((plan) => plan.id === paying.planId) : undefined;
   const linkingPlan = linking ? plans.find((plan) => plan.id === linking.planId) : undefined;
   const editingPlan = editing === null ? undefined : plans.find((plan) => plan.id === editing);
+  const actionPlan = action ? plans.find((plan) => plan.id === action.planId) : undefined;
 
   /** Removes a link and keeps the expense: it goes back to being ordinary spending. */
   async function unlinkPayment(paymentId: number) {
@@ -506,6 +607,26 @@ export function DaftarView({ today }: { today: string }) {
       toast.success(t.daftarUnlinked);
     } catch {
       toast.error(t.daftarUnlinkFailed);
+    }
+  }
+
+  /** Removes a payoff's whole allocation set and keeps the expense. */
+  async function unlinkPayoffAction(planId: number, settlementId: number) {
+    try {
+      await unlinkPayoff(settlementId).unwrap();
+      toast.success(t.daftarUnlinked);
+    } catch {
+      toast.error(t.daftarUnlinkFailed);
+    }
+  }
+
+  /** Undoes a payoff: the expense it made and every allocation it made go together. */
+  async function undoPayoffAction(planId: number, settlementId: number) {
+    try {
+      await undoPayoff(settlementId).unwrap();
+      toast.success(t.daftarPayoffUndone);
+    } catch {
+      toast.error(t.daftarPayoffFailed);
     }
   }
 
@@ -584,22 +705,61 @@ export function DaftarView({ today }: { today: string }) {
           <p className="mt-2 max-w-prose text-ink-2">{t.daftarEmptyBody}</p>
         </section>
       ) : (
-        plans.map((plan) => (
-          <PlanCard
-            key={plan.id}
-            plan={plan}
-            category={categoryById.get(plan.categoryId)}
-            t={t}
-            lang={lang}
-            onPay={(rowId) => setPaying({ planId: plan.id, rowId })}
-            onLink={(rowId) => setLinking({ planId: plan.id, rowId })}
-            onUnlink={(paymentId) => void unlinkPayment(paymentId)}
-            onEdit={(planId) => {
-              setShowForm(false);
-              setEditing(planId);
-            }}
-          />
-        ))
+        <>
+          {activePlans.map((plan) => (
+            <PlanCard
+              key={plan.id}
+              plan={plan}
+              category={categoryById.get(plan.categoryId)}
+              t={t}
+              lang={lang}
+              onPay={(rowId) => setPaying({ planId: plan.id, rowId })}
+              onLink={(rowId) => setLinking({ planId: plan.id, rowId })}
+              onUnlink={(paymentId) => void unlinkPayment(paymentId)}
+              onEdit={(planId) => {
+                setShowForm(false);
+                setEditing(planId);
+              }}
+              onAction={(planId, next) => {
+                setShowForm(false);
+                setEditing(null);
+                setAction({ planId, action: next });
+              }}
+              onUnlinkPayoff={(planId, settlementId) => void unlinkPayoffAction(planId, settlementId)}
+            onUndoPayoff={(planId, settlementId) => void undoPayoffAction(planId, settlementId)}
+            />
+          ))}
+          {cancelledPlans.length > 0 && (
+            <section aria-labelledby="daftar-cancelled-plans" className="mt-8">
+              <h2 id="daftar-cancelled-plans" className="border-b border-rule pb-1 font-hand text-xl text-ink-2">
+                {t.daftarCancelledSection}
+              </h2>
+              {cancelledPlans.map((plan) => (
+                <PlanCard
+                  key={plan.id}
+                  plan={plan}
+                  category={categoryById.get(plan.categoryId)}
+                  t={t}
+                  lang={lang}
+                  onPay={(rowId) => setPaying({ planId: plan.id, rowId })}
+                  onLink={(rowId) => setLinking({ planId: plan.id, rowId })}
+                  onUnlink={(paymentId) => void unlinkPayment(paymentId)}
+                  onEdit={(planId) => {
+                    setShowForm(false);
+                    setEditing(planId);
+                  }}
+                  onAction={(planId, next) => {
+                    setShowForm(false);
+                    setEditing(null);
+                    setAction({ planId, action: next });
+                  }}
+                  onUnlinkPayoff={(planId, settlementId) => void unlinkPayoffAction(planId, settlementId)}
+            onUndoPayoff={(planId, settlementId) => void undoPayoffAction(planId, settlementId)}
+                />
+              ))}
+            </section>
+          )}
+        </>
       )}
 
       {paying && payingPlan && (
@@ -626,6 +786,18 @@ export function DaftarView({ today }: { today: string }) {
           lang={lang}
           categories={categories}
           onClose={() => setLinking(null)}
+        />
+      )}
+
+      {action && actionPlan && (
+        <PlanActionsSheet
+          plan={actionPlan}
+          action={action.action}
+          today={today}
+          t={t}
+          lang={lang}
+          categories={categories}
+          onClose={() => setAction(null)}
         />
       )}
     </div>

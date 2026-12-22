@@ -31,6 +31,49 @@ export type PlanPaymentDto = {
   note: string;
 };
 
+/** One row of a plan, as the previews show it: what it plans, what it paid and what is left. */
+export type PlanRowPreviewDto = {
+  rowId: number;
+  sequence: number;
+  dueDate: string;
+  plannedAmount: number;
+  paidAmount: number;
+  /** What the row still owes. */
+  unpaid: number;
+};
+
+/** One payoff of a plan: the single expense that settles every row it covers. */
+export type PlanSettlementDto = {
+  /** The payoff's own id: what an Undo or an Unlink takes. */
+  id: number;
+  transactionId: number;
+  planId: number;
+  amount: number;
+  date: string;
+  categoryId: number;
+  categoryNameAr: string;
+  categoryNameEn: string;
+  spendingChannelId: number | null;
+  /** The channel's name; null when the expense has no channel (Unassigned). */
+  channelName: string | null;
+  merchantNorm: string;
+  note: string;
+  /** The rows the payoff settles, and what it pays in each of them. */
+  allocations: { rowId: number; sequence: number; amount: number }[];
+};
+
+/** One period during which the plan was cancelled. */
+export type PlanCancellationDto = {
+  /** The date the cancellation took effect. */
+  startedAt: string;
+  /** The date the plan was restored; null while the plan stays cancelled. */
+  endedAt: string | null;
+  /** What was unpaid when the plan was cancelled: the dated snapshot. */
+  unpaidAmount: number;
+  /** The reason the user gave for cancelling, when they gave one. */
+  reason: string | null;
+};
+
 /** One plan with its derived progress. Money is in piasters. */
 export type InstallmentPlanDto = {
   id: number;
@@ -61,6 +104,21 @@ export type InstallmentPlanDto = {
   lastDueDate: string | null;
   overdue: boolean;
   completed: boolean;
+  /**
+   * The plan is cancelled: it waits in the history until it is restored. An older API leaves these
+   * out, so the page reads them as "not cancelled".
+   */
+  cancelled?: boolean;
+  /** The date the plan was cancelled. */
+  cancelledAt?: string | null;
+  /** The reason the user gave for cancelling, when they gave one. */
+  cancellationReason?: string | null;
+  /** What was unpaid when the plan was cancelled: the dated snapshot. */
+  cancelledUnpaidAmount?: number | null;
+  /** Every cancellation the plan went through, oldest first. */
+  cancellations?: PlanCancellationDto[];
+  /** The payoffs that settled the plan. */
+  settlements?: PlanSettlementDto[];
   rows: InstallmentRowDto[];
   /**
    * The payments linked to the plan's rows. An older API leaves them out, so the page reads them
@@ -183,4 +241,87 @@ export type UpdateInstallmentPlanBody = InstallmentPlanFacts & {
   schedule?: { id?: number; dueDate: string; plannedAmount: string }[];
   /** The rows the editor saw as paid: the edit is rejected when the plan changed under it. */
   paidRowIds?: number[];
+};
+
+/** `POST /api/installments/:id/settle/preview`: what paying the plan off would do. */
+export type SettlePreviewDto = {
+  planId: number;
+  planName: string;
+  today: string;
+  /** The date the payoff would be dated: it decides the Pay Cycle it counts in. */
+  date: string;
+  cycle: Cycle;
+  /** The exact sum of the remainders the payoff covers. It is locked. */
+  amount: number;
+  /** The rows the payoff settles, and what it pays in each of them. */
+  allocations: PlanRowPreviewDto[];
+  reserveBefore: number;
+  reserveAfter: number;
+  safeToSpendBefore: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
+  safeToSpendAfter: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
+  defaultCategoryId: number;
+  defaultChannelId: number | null;
+};
+
+/** `POST /api/installments/:id/settle`: the one expense the payoff makes. */
+export type SettleBody = {
+  /** The locked amount, in EGP. */
+  amount: string;
+  date: string;
+  categoryId?: number;
+  spendingChannelId?: number | null;
+  batchId: string;
+};
+
+export type SettleResultDto = {
+  settlementId: number;
+  transactionId: number;
+  planId: number;
+  amount: number;
+  date: string;
+  /** The rows the payoff settles, and what it pays in each of them. */
+  allocations: { rowId: number; amount: number }[];
+  replayed: boolean;
+};
+
+/** `POST /api/installments/:id/cancel/preview`: what cancelling the plan would do. */
+export type CancellationPreviewDto = {
+  planId: number;
+  planName: string;
+  today: string;
+  cycle: Cycle;
+  /** What the plan still owes: the remainders the cancellation voids. */
+  unpaidAmount: number;
+  /** What the linked payments already paid: it stays. */
+  paidAmount: number;
+  /** The payments that stay, and their ledger and channel effects. */
+  linkedPaymentCount: number;
+  reserveBefore: number;
+  reserveAfter: number;
+  safeToSpendBefore: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
+  safeToSpendAfter: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
+  /** A linked expense dated in the future: the cancellation waits until it is corrected. */
+  blocked: { transactionId: number; date: string; amount: number; merchantNorm: string } | null;
+  /** The rows the cancellation voids, and what each one still owes. */
+  rows: PlanRowPreviewDto[];
+};
+
+/** `POST /api/installments/:id/restore/preview`: what restoring the plan would do. */
+export type RestorePreviewDto = {
+  planId: number;
+  planName: string;
+  today: string;
+  cycle: Cycle;
+  /** What the plan owes again: the rows that come back with their unpaid portions. */
+  unpaidAmount: number;
+  /** What of it is overdue. */
+  overdueAmount: number;
+  reserveBefore: number;
+  reserveAfter: number;
+  safeToSpendBefore: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
+  safeToSpendAfter: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
+  /** Every restored row is settled: the plan comes back completed. */
+  becomesCompleted: boolean;
+  /** The rows that come back, and what each one still owes. */
+  rows: PlanRowPreviewDto[];
 };

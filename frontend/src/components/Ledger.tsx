@@ -63,6 +63,8 @@ function InstallmentPaymentSheet({
   const [amount, setAmount] = useState(() => piastersToEgpText(row.amount));
   const [date, setDate] = useState(row.date);
   const [categoryKey, setCategoryKey] = useState(row.categoryKey);
+  // A payoff paid a whole plan off: its amount is locked to the remainders it covers.
+  const payoff = (row.installment?.allocations?.length ?? 0) > 1;
 
   useEffect(() => {
     const element = dialog.current;
@@ -92,7 +94,8 @@ function InstallmentPaymentSheet({
               {t.ledgerEditTitle}
             </h2>
             <p className="text-sm text-ink-2 wrap-anywhere">
-              {row.installment?.planName} · {t.ledgerEditRow} {row.installment?.sequence}
+              {row.installment?.planName} ·{" "}
+              {payoff ? t.daftarPayoff : `${t.ledgerEditRow} ${row.installment?.sequence}`}
             </p>
           </div>
           <button
@@ -113,6 +116,7 @@ function InstallmentPaymentSheet({
               className="num h-11"
               inputMode="decimal"
               value={amount}
+              readOnly={payoff}
               placeholder={t.placeholderAmount}
               onChange={(event) => setAmount(event.target.value)}
             />
@@ -141,6 +145,8 @@ function InstallmentPaymentSheet({
             />
           </div>
         </div>
+
+        {payoff && <p className="text-xs text-ink-2">{t.ledgerEditPayoff}</p>}
 
         {error && (
           <p role="alert" className="text-sm font-medium text-margin">

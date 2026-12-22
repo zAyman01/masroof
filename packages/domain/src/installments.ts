@@ -31,9 +31,29 @@ export type InstallmentPaymentState = {
 export type InstallmentsState = {
   rows: ScheduledInstallmentState[];
   payments: InstallmentPaymentState[];
+  /**
+   * The plans' cancellation periods. Absent means no plan was ever cancelled, so every row keeps
+   * reserving as it always did.
+   */
+  cancellations?: InstallmentCancellationPeriod[];
 };
 
 export const EMPTY_INSTALLMENTS: InstallmentsState = { rows: [], payments: [] };
+
+/**
+ * One period during which a plan was cancelled.
+ *
+ * The rows of a cancelled plan stop reserving from the day the cancellation happened and start
+ * again when the plan is restored. A cycle that closed before the cancellation keeps what it
+ * reserved, and a cycle that closed while the plan was cancelled never gets a reserve back.
+ */
+export type InstallmentCancellationPeriod = {
+  planId: number;
+  /** The date the cancellation took effect. */
+  startedAt: string;
+  /** The date the plan was restored; null while the plan stays cancelled. */
+  endedAt: string | null;
+};
 
 export type InstallmentRowStatus = "unpaid" | "partially_paid" | "settled";
 
@@ -169,6 +189,46 @@ export function installmentRemaining(
   return { amount, count };
 }
 
+/**
+ * What a payoff has to cover: the unpaid portion of every row that is not settled yet.
+ *
+ * The allocations are the exact remainders, so one expense settles every row it touches. The
+ * amount is locked to their sum: no discount, waiver or fee is inferred.
+ */
+export function settlementAllocations(
+  rows: ScheduledInstallmentState[],
+  payments: InstallmentPaymentState[],
+): { scheduleId: number; amount: Piasters }[] {
+  const paid = paidByRow(payments);
+  const allocations: { scheduleId: number; amount: Piasters }[] = [];
+  for (const row of liveRows(rows)) {
+    const left = unpaidPortion(row.plannedAmount, paid.get(row.id) ?? 0);
+    if (left > 0) allocations.push({ scheduleId: row.id, amount: left });
+  }
+  return allocations;
+}
+
+/**
+ * Whether a row of a plan still reserved money as of a date.
+ *
+ * A row reserves while its plan is tracked. A cancellation stops the rows from reserving from the
+ * day it happened, and a restore starts them again on the day it happened. A date before the
+ * cancellation still reserves, so a cycle that closed before it keeps what it reserved; a date
+ * inside the period does not, so a cycle that closed while the plan was cancelled never gets a
+ * reserve back.
+ */
+export function rowReservesAt(
+  planId: number,
+  cutoff: string,
+  cancellations: InstallmentCancellationPeriod[] | undefined,
+): boolean {
+  for (const period of cancellations ?? []) {
+    if (period.planId !== planId) continue;
+    if (period.startedAt <= cutoff && (period.endedAt === null || cutoff < period.endedAt)) return false;
+  }
+  return true;
+}
+
 /** Rows that still count toward the plan (not voided), in schedule order. */
 export function liveRows(rows: ScheduledInstallmentState[]): ScheduledInstallmentState[] {
   return rows.filter((row) => !row.voided).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id);
@@ -213,21 +273,31 @@ export function installmentImpact(
 ): { actual: Piasters; reserve: Piasters; total: Piasters } {
   const rows = installments?.rows ?? [];
   const payments = installments?.payments ?? [];
+  const cancellations = installments?.cancellations;
   const cutoff = today >= cycle.start && today <= cycle.end ? today : cycle.end;
 
   // One pass over the payments: in-cycle actuals, and what each row had paid by the cutoff.
+  // A payoff is one expense spread over several rows, so the spending of a transaction is counted
+  // once, not once per row it covers.
   let actual = 0;
   const paidByCutoff = new Map<number, Piasters>();
+  const actualByTransaction = new Map<number, Piasters>();
   for (const payment of payments) {
-    if (payment.date >= cycle.start && payment.date <= cycle.end) actual += payment.amount;
+    if (payment.date >= cycle.start && payment.date <= cycle.end) {
+      actualByTransaction.set(payment.transactionId, (actualByTransaction.get(payment.transactionId) ?? 0) + payment.amount);
+    }
     if (payment.date <= cutoff) {
       paidByCutoff.set(payment.scheduleId, (paidByCutoff.get(payment.scheduleId) ?? 0) + payment.amount);
     }
   }
+  for (const amount of actualByTransaction.values()) actual += amount;
 
   let reserve = 0;
   for (const row of rows) {
-    if (row.voided || row.dueDate > cycle.end) continue;
+    if (row.dueDate > cycle.end) continue;
+    // A cancelled plan reserves nothing from the day it was cancelled, and a restore does not
+    // bring back what a cycle reserved while the plan was cancelled.
+    if (!rowReservesAt(row.planId, cutoff, cancellations)) continue;
     reserve += unpaidPortion(row.plannedAmount, paidByCutoff.get(row.id) ?? 0);
   }
 

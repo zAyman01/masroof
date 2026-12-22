@@ -15,7 +15,7 @@ import type {
   SpendingChannel,
 } from "../db/types";
 import { todayCairo } from "../lib/today";
-import { InstallmentValidationError, linkedRowRoom } from "./installment-state";
+import { InstallmentValidationError, linkedRowRoom, settlementFitsRows } from "./installment-state";
 
 export type ChannelConflictReason =
   | "insufficient_channel_funds"
@@ -192,6 +192,11 @@ export async function restoreChannelAwareTxn(db: Db, userId: number, id: number)
  * the transaction, so a refused restore leaves the expense deleted and the channel untouched.
  */
 async function assertRestoredPaymentFitsRow(tx: Db, userId: number, transactionId: number): Promise<void> {
+  // A payoff is one expense spread over several rows: every row it covers is checked before the
+  // expense comes back, so the restore is all-or-none.
+  if (!(await settlementFitsRows(tx, userId, transactionId))) {
+    throw new InstallmentValidationError("this payment is more than the installment it pays");
+  }
   const room = await linkedRowRoom(tx, userId, transactionId);
   if (!room) return;
   if (room.paid + room.amount > room.plannedAmount) {

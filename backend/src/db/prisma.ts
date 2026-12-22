@@ -34,11 +34,17 @@ import type {
   FixedItem,
   FixedItemInput,
   InstallmentFrequency,
+  InstallmentCancellation,
   InstallmentPlan,
   InstallmentPaymentRow,
   InstallmentPlanPatch,
+  InstallmentSettlement,
+  InstallmentSettlementAllocation,
   NewInstallmentPayment,
   NewInstallmentPlan,
+  NewInstallmentCancellation,
+  NewInstallmentSettlement,
+  NewInstallmentSettlementAllocation,
   NewScheduledInstallment,
   ScheduledInstallment,
   ScheduledInstallmentRow,
@@ -69,6 +75,16 @@ type Client = PrismaClient | Prisma.TransactionClient;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const CHANNEL_LEDGER_LOCK_NAMESPACE = 724_501;
 const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
+
+/**
+ * The tables the cancellation and payoff work added by hand.
+ *
+ * They are named here because the paths that read or write them ask the catalog first: a query
+ * against a table that is not there aborts the whole PostgreSQL transaction.
+ */
+const CANCELLATION_TABLE = "installment_cancellations";
+const SETTLEMENT_TABLE = "installment_settlements";
+const ALLOCATION_TABLE = "installment_settlement_allocations";
 
 /** PostgreSQL implementation of the repository seam, backed by generated Prisma Client. */
 type TxnRow = {
@@ -138,17 +154,26 @@ function toTxn(t: TxnRow): Txn {
 
 export class PrismaDb implements Db {
   readonly telegramStore: TelegramStore;
+  /**
+   * The optional relations that are there.
+   *
+   * A table that is there never goes away, so it is remembered. One that is missing is asked
+   * about again every time: the migration may still land.
+   */
+  private readonly presentRelations: Set<string>;
 
   constructor(
     private readonly client: Client,
     private readonly root: boolean = true,
+    presentRelations: Set<string> = new Set(),
   ) {
     this.telegramStore = new PrismaTelegramStore(client);
+    this.presentRelations = presentRelations;
   }
 
   async transaction<T>(fn: (tx: Db) => Promise<T> | T): Promise<T> {
     if (!this.root) return fn(this);
-    return this.client.$transaction(async (tx) => fn(new PrismaDb(tx, false)));
+    return this.client.$transaction(async (tx) => fn(new PrismaDb(tx, false, this.presentRelations)));
   }
 
   async lockUserForChannelMutation(userId: number): Promise<void> {
@@ -1019,9 +1044,17 @@ export class PrismaDb implements Db {
 
   async deleteScheduledInstallments(userId: number, planId: number, ids: number[]): Promise<number> {
     if (ids.length === 0) return 0;
-    // A row with a payment keeps its link: only rows no payment touches can go.
+    // A row with a payment or a payoff allocation keeps it: only rows nothing pays can go. The
+    // allocations are asked for only when their table is there.
+    const withAllocations = await this.optionalRelationExists(ALLOCATION_TABLE, "amount");
     const removable = await this.client.scheduledInstallment.findMany({
-      where: { id: { in: ids }, planId, plan: { userId }, payments: { none: {} } },
+      where: {
+        id: { in: ids },
+        planId,
+        plan: { userId },
+        payments: { none: {} },
+        ...(withAllocations ? { allocations: { none: {} } } : {}),
+      },
       select: { id: true },
     });
     if (removable.length === 0) return 0;
@@ -1078,6 +1111,24 @@ export class PrismaDb implements Db {
     return rows[0]?.exists ?? false;
   }
 
+  /**
+   * Whether an optional relation is there.
+   *
+   * The installment tables are added by hand, so the paths that read them ask the catalog first:
+   * a query against a table that is not there aborts the whole PostgreSQL transaction, and every
+   * later statement in it fails with it. A table that is there is remembered, because it never
+   * goes away; one that is missing is asked about again, because the migration may still land.
+   */
+  private async optionalRelationExists(table: string, column: string): Promise<boolean> {
+    const key = `${table}.${column}`;
+    if (this.presentRelations.has(key)) return true;
+    if (await this.columnExists(table, column)) {
+      this.presentRelations.add(key);
+      return true;
+    }
+    return false;
+  }
+
   async insertInstallmentPayment(userId: number, payment: NewInstallmentPayment): Promise<number> {
     const [schedule, transaction] = await Promise.all([
       this.client.scheduledInstallment.findFirst({ where: { id: payment.scheduleId, plan: { userId } }, select: { id: true } }),
@@ -1127,6 +1178,231 @@ export class PrismaDb implements Db {
       where: { id, schedule: { plan: { userId } } },
       data: { amount },
     });
+    return result.count > 0;
+  }
+
+  async listInstallmentCancellations(userId: number, planId?: number): Promise<InstallmentCancellation[]> {
+    // The tables are added by hand: before the migration is applied no plan was ever cancelled,
+    // so the read asks the catalog instead of querying a table that is not there.
+    if (!(await this.optionalRelationExists(CANCELLATION_TABLE, "started_at"))) return [];
+    const rows = await this.client.installmentCancellation.findMany({
+      where: { userId, ...(planId === undefined ? {} : { planId }) },
+      orderBy: { id: "asc" },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      planId: row.planId,
+      startedAt: row.startedAt,
+      endedAt: row.endedAt,
+      unpaidAmount: row.unpaidAmount,
+      reason: row.reason,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  async insertInstallmentCancellation(userId: number, row: NewInstallmentCancellation): Promise<number> {
+    const created = await this.client.installmentCancellation.create({
+      data: {
+        userId,
+        planId: row.planId,
+        startedAt: row.startedAt,
+        endedAt: row.endedAt,
+        unpaidAmount: row.unpaidAmount,
+        reason: row.reason,
+        createdAt: nowSec(),
+      },
+      select: { id: true },
+    });
+    return created.id;
+  }
+
+  async closeInstallmentCancellation(userId: number, planId: number, endedAt: string): Promise<boolean> {
+    const result = await this.client.installmentCancellation.updateMany({
+      where: { userId, planId, endedAt: null },
+      data: { endedAt },
+    });
+    return result.count > 0;
+  }
+
+  async listInstallmentSettlements(userId: number, planId?: number): Promise<InstallmentSettlement[]> {
+    // The table is added by hand: before the migration is applied no plan was ever paid off, so
+    // the read asks the catalog instead of querying a table that is not there.
+    if (!(await this.optionalRelationExists(SETTLEMENT_TABLE, "amount"))) return [];
+    const rows = await this.client.installmentSettlement.findMany({
+      where: { userId, ...(planId === undefined ? {} : { planId }) },
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        planId: true,
+        transactionId: true,
+        amount: true,
+        createdAt: true,
+        transaction: { select: { date: true, deletedAt: true } },
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      planId: row.planId,
+      transactionId: row.transactionId,
+      amount: row.amount,
+      date: row.transaction.date,
+      txnDeletedAt: row.transaction.deletedAt,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  async getInstallmentSettlement(userId: number, id: number): Promise<InstallmentSettlement | null> {
+    if (!(await this.optionalRelationExists(SETTLEMENT_TABLE, "amount"))) return null;
+    const row = await this.client.installmentSettlement.findFirst({
+      where: { id, userId },
+      select: {
+        id: true,
+        planId: true,
+        transactionId: true,
+        amount: true,
+        createdAt: true,
+        transaction: { select: { date: true, deletedAt: true } },
+      },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      planId: row.planId,
+      transactionId: row.transactionId,
+      amount: row.amount,
+      date: row.transaction.date,
+      txnDeletedAt: row.transaction.deletedAt,
+      createdAt: row.createdAt,
+    };
+  }
+
+  async getInstallmentSettlementByTransaction(userId: number, transactionId: number): Promise<InstallmentSettlement | null> {
+    if (!(await this.optionalRelationExists(SETTLEMENT_TABLE, "amount"))) return null;
+    const row = await this.client.installmentSettlement.findFirst({
+      where: { transactionId, userId },
+      select: {
+        id: true,
+        planId: true,
+        transactionId: true,
+        amount: true,
+        createdAt: true,
+        transaction: { select: { date: true, deletedAt: true } },
+      },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      planId: row.planId,
+      transactionId: row.transactionId,
+      amount: row.amount,
+      date: row.transaction.date,
+      txnDeletedAt: row.transaction.deletedAt,
+      createdAt: row.createdAt,
+    };
+  }
+
+  async insertInstallmentSettlement(userId: number, row: NewInstallmentSettlement): Promise<number> {
+    const created = await this.client.installmentSettlement.create({
+      data: {
+        userId,
+        planId: row.planId,
+        transactionId: row.transactionId,
+        amount: row.amount,
+        createdAt: nowSec(),
+      },
+      select: { id: true },
+    });
+    return created.id;
+  }
+
+  async deleteInstallmentSettlement(userId: number, id: number): Promise<boolean> {
+    const result = await this.client.installmentSettlement.deleteMany({ where: { id, userId } });
+    return result.count > 0;
+  }
+
+  async listInstallmentSettlementAllocations(userId: number, settlementId?: number): Promise<InstallmentSettlementAllocation[]> {
+    // The table is added by hand: before the migration is applied no plan was ever paid off, so
+    // the read asks the catalog instead of querying a table that is not there.
+    if (!(await this.optionalRelationExists(ALLOCATION_TABLE, "amount"))) return [];
+    const rows = await this.client.installmentSettlementAllocation.findMany({
+      where: { settlement: { userId, ...(settlementId === undefined ? {} : { id: settlementId }) } },
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        settlementId: true,
+        scheduleId: true,
+        amount: true,
+        settlement: { select: { transactionId: true, transaction: { select: { date: true, deletedAt: true } } } },
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      settlementId: row.settlementId,
+      scheduleId: row.scheduleId,
+      amount: row.amount,
+      transactionId: row.settlement.transactionId,
+      date: row.settlement.transaction.date,
+      txnDeletedAt: row.settlement.transaction.deletedAt,
+    }));
+  }
+
+  async insertInstallmentSettlementAllocations(userId: number, rows: NewInstallmentSettlementAllocation[]): Promise<void> {
+    if (rows.length === 0) return;
+    const owned = await this.client.installmentSettlement.findMany({
+      where: { userId, id: { in: rows.map((row) => row.settlementId) } },
+      select: { id: true },
+    });
+    const ownedIds = new Set(owned.map((row) => row.id));
+    const mine = rows.filter((row) => ownedIds.has(row.settlementId));
+    if (mine.length === 0) return;
+    await this.client.installmentSettlementAllocation.createMany({ data: mine });
+  }
+
+  async deleteInstallmentSettlementAllocations(userId: number, settlementId: number): Promise<number> {
+    const owned = await this.client.installmentSettlement.findFirst({
+      where: { id: settlementId, userId },
+      select: { id: true },
+    });
+    if (!owned) return 0;
+    const result = await this.client.installmentSettlementAllocation.deleteMany({ where: { settlementId } });
+    return result.count;
+  }
+
+  async setScheduledInstallmentsVoided(userId: number, planId: number, voided: boolean): Promise<number> {
+    const result = await this.client.scheduledInstallment.updateMany({
+      where: { planId, plan: { userId } },
+      data: { voidedAt: voided ? nowSec() : null },
+    });
+    return result.count;
+  }
+
+  async deleteInstallmentPlan(userId: number, id: number): Promise<boolean> {
+    // The settlements and the allocations are optional relations: they are named only when their
+    // tables are there.
+    const withSettlements = await this.optionalRelationExists(SETTLEMENT_TABLE, "amount");
+    const withAllocations = await this.optionalRelationExists(ALLOCATION_TABLE, "amount");
+    const plan = await this.client.installmentPlan.findFirst({
+      where: { id, userId },
+      select: {
+        id: true,
+        ...(withSettlements ? { settlements: { select: { id: true } } } : {}),
+        schedule: {
+          select: {
+            id: true,
+            payments: { select: { id: true } },
+            ...(withAllocations ? { allocations: { select: { id: true } } } : {}),
+          },
+        },
+      },
+    });
+    if (!plan) return false;
+    // A link keeps its row while its expense is only soft-deleted: deleting the plan would take a
+    // restorable link with it.
+    const links = plan.schedule.reduce((sum, row) => sum + row.payments.length, 0);
+    const allocations = plan.schedule.reduce((sum, row) => sum + (row.allocations?.length ?? 0), 0);
+    const settlements = plan.settlements?.length ?? 0;
+    if (links > 0 || allocations > 0 || settlements > 0) return false;
+    const result = await this.client.installmentPlan.deleteMany({ where: { id, userId } });
     return result.count > 0;
   }
 

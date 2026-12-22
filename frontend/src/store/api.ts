@@ -8,6 +8,7 @@ import { encodeCursor } from "@/lib/link-expense";
 import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import type { GoalView } from "@/services/goals";
 import type {
+  CancellationPreviewDto,
   CreateInstallmentPlanBody,
   DaftarDto,
   InstallmentPlanDto,
@@ -15,6 +16,10 @@ import type {
   LinkableExpensesDto,
   PaymentPreviewDto,
   PaymentResultDto,
+  RestorePreviewDto,
+  SettleBody,
+  SettlePreviewDto,
+  SettleResultDto,
   UpdateInstallmentPlanBody,
 } from "@/services/installments";
 import type { Category } from "@masroof/domain/types";
@@ -408,6 +413,54 @@ export const apiSlice = createApi({
       query: (id) => ({ url: `installments/payments/${id}/unlink`, method: "POST" }),
       invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
     }),
+    /** What paying the plan off would do: the exact amount and the rows it settles. */
+    previewInstallmentSettlement: builder.mutation<
+      SettlePreviewDto,
+      { planId: number; date: string; categoryId?: number }
+    >({
+      query: ({ planId, ...body }) => ({ url: `installments/${planId}/settle/preview`, method: "POST", body }),
+    }),
+    /** Pays the plan off: one expense for the exact sum of the remainders. */
+    settleInstallmentPlan: builder.mutation<{ settlement: SettleResultDto }, { planId: number } & SettleBody>({
+      query: ({ planId, ...body }) => ({ url: `installments/${planId}/settle`, method: "POST", body }),
+      invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
+    }),
+    /** Undoes a payoff: the expense and every allocation it made go together. */
+    undoInstallmentSettlement: builder.mutation<{ id: number }, number>({
+      query: (id) => ({ url: `installments/settlements/${id}/undo`, method: "POST" }),
+      invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
+    }),
+    /** Removes a payoff's allocations and keeps the expense as ordinary spending. */
+    unlinkInstallmentSettlement: builder.mutation<{ id: number }, number>({
+      query: (id) => ({ url: `installments/settlements/${id}/unlink`, method: "POST" }),
+      invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
+    }),
+    /** What cancelling the plan would do: the unpaid amount and the reserve it releases. */
+    previewInstallmentCancellation: builder.mutation<CancellationPreviewDto, { planId: number }>({
+      query: ({ planId }) => ({ url: `installments/${planId}/cancel/preview`, method: "POST", body: {} }),
+    }),
+    /** Stops tracking the plan: the unpaid remainders are voided, the payments stay. */
+    cancelInstallmentPlan: builder.mutation<
+      { plan: InstallmentPlanDto },
+      { planId: number; reason?: string | null }
+    >({
+      query: ({ planId, ...body }) => ({ url: `installments/${planId}/cancel`, method: "POST", body }),
+      invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
+    }),
+    /** What restoring the plan would do: the reserve that comes back. */
+    previewInstallmentRestore: builder.mutation<RestorePreviewDto, { planId: number }>({
+      query: ({ planId }) => ({ url: `installments/${planId}/restore/preview`, method: "POST", body: {} }),
+    }),
+    /** Brings the plan back: its rows start reserving again. */
+    restoreInstallmentPlan: builder.mutation<{ plan: InstallmentPlanDto }, { planId: number }>({
+      query: ({ planId }) => ({ url: `installments/${planId}/restore`, method: "POST", body: {} }),
+      invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
+    }),
+    /** Removes a plan that has no linked payment. */
+    deleteInstallmentPlan: builder.mutation<{ id: number }, number>({
+      query: (id) => ({ url: `installments/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Installments", "Dashboard"],
+    }),
     createChannelTransfer: builder.mutation<unknown, { date: string; amount: number; fromChannelId: number; toChannelId: number; note: string; batchId: string }>({
       query: (body) => ({ url: "channel-transfers", method: "POST", body }),
       invalidatesTags: ["Channels", "Dashboard", "Ledger"],
@@ -502,6 +555,15 @@ export const {
   useUndoInstallmentPaymentMutation,
   useLinkInstallmentExpenseMutation,
   useUnlinkInstallmentPaymentMutation,
+  usePreviewInstallmentSettlementMutation,
+  useSettleInstallmentPlanMutation,
+  useUndoInstallmentSettlementMutation,
+  useUnlinkInstallmentSettlementMutation,
+  usePreviewInstallmentCancellationMutation,
+  useCancelInstallmentPlanMutation,
+  usePreviewInstallmentRestoreMutation,
+  useRestoreInstallmentPlanMutation,
+  useDeleteInstallmentPlanMutation,
   useCreateChannelTransferMutation,
   useAssignEntryChannelMutation,
   useUpdateEntryMutation,

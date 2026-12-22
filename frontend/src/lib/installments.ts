@@ -168,3 +168,60 @@ export function paymentAmount(text: string, unpaid: Piasters): { piasters: Piast
   if (piasters === null) return { piasters: null, over: false };
   return { piasters, over: piasters > unpaid };
 }
+
+/**
+ * Whether a plan action may be confirmed: paying a plan off, cancelling it, restoring it or
+ * deleting it.
+ */
+export type PlanActionGate = {
+  /** Something is already running: the action waits for it. */
+  busy: boolean;
+  /** The preview the user was shown loaded and did not fail. */
+  previewReady: boolean;
+  /** The preview still answers what the sheet shows now. */
+  previewCurrent: boolean;
+  /** A linked expense dated in the future blocks the cancellation. */
+  blocked: boolean;
+  /** The action needs a preview at all: deleting a plan does not. */
+  needsPreview: boolean;
+};
+
+/**
+ * Whether the Confirm button of a plan action may be pressed.
+ *
+ * The action needs a preview that loaded, did not fail and still answers what the sheet shows: a
+ * stale preview never confirms, and nothing else may be running while it does.
+ */
+export function planActionReady(gate: PlanActionGate): boolean {
+  if (gate.busy) return false;
+  if (gate.blocked) return false;
+  if (!gate.needsPreview) return true;
+  return gate.previewReady && gate.previewCurrent;
+}
+
+/**
+ * Whether a settle preview still answers the terms the sheet shows: the same plan, the same date
+ * and the same category. A date or a category the user changed afterwards leaves it stale.
+ */
+export function settlePreviewMatches(
+  preview: { planId?: number; date?: string; categoryId?: number } | undefined,
+  terms: { planId: number; date: string; categoryId?: number },
+): boolean {
+  if (!preview) return false;
+  if (preview.planId !== terms.planId) return false;
+  if (preview.date !== terms.date) return false;
+  return preview.categoryId === terms.categoryId;
+}
+
+/**
+ * Whether a settle preview still describes the payment the sheet would make.
+ *
+ * The preview says which date it was asked about, so a preview left over from another date is
+ * never mistaken for the current one.
+ */
+export function settlePreviewIsCurrent(
+  preview: { date?: string } | undefined,
+  terms: { date: string },
+): boolean {
+  return preview !== undefined && preview.date === terms.date;
+}

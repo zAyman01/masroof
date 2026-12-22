@@ -125,11 +125,28 @@ describe("the schedule in both directions", () => {
   });
 });
 
+/** Renders a plan card the way the Daftar does. */
+function card(plan: InstallmentPlanDto, lang: "ar" | "en" = "en"): string {
+  return renderToStaticMarkup(
+    createElement(PlanCard, {
+      plan,
+      category: undefined,
+      t: dict(lang),
+      lang,
+      onPay: () => {},
+      onLink: () => {},
+      onUnlink: () => {},
+      onEdit: () => {},
+      onAction: () => {},
+      onUnlinkPayoff: () => {},
+      onUndoPayoff: () => {},
+    }),
+  );
+}
+
 describe("the plan card", () => {
   it("shows the payments made before tracking and what was paid in all", () => {
-    const markup = renderToStaticMarkup(
-      createElement(PlanCard, { plan, category: undefined, t: dict("en"), lang: "en", onPay: () => {}, onLink: () => {}, onUnlink: () => {}, onEdit: () => {} }),
-    );
+    const markup = card(plan);
     expect(markup).toContain("5 paid before tracking");
     expect(markup).toContain("7,500 EGP");
     // The baseline plus the linked payments.
@@ -138,9 +155,7 @@ describe("the plan card", () => {
 
   it("leaves the baseline out when it is unknown", () => {
     const without = { ...plan, priorCount: null, priorAmount: null };
-    const markup = renderToStaticMarkup(
-      createElement(PlanCard, { plan: without, category: undefined, t: dict("en"), lang: "en", onPay: () => {}, onLink: () => {}, onUnlink: () => {}, onEdit: () => {} }),
-    );
+    const markup = card(without);
     expect(markup).not.toContain("paid before tracking");
     expect(markup).toContain("2,000 EGP");
   });
@@ -166,9 +181,7 @@ describe("the plan card", () => {
         },
       ],
     };
-    const markup = renderToStaticMarkup(
-      createElement(PlanCard, { plan: linked, category: undefined, t: dict("en"), lang: "en", onPay: () => {}, onLink: () => {}, onUnlink: () => {}, onEdit: () => {} }),
-    );
+    const markup = card(linked);
     expect(markup).toContain("Expenses linked to this plan");
     expect(markup).toContain("1,000 EGP");
     expect(markup).toContain("Shopping · Cash");
@@ -179,10 +192,83 @@ describe("the plan card", () => {
     // The #41 API answered without the linked payments: the card has to read them as none.
     const legacy: InstallmentPlanDto = { ...plan };
     delete legacy.payments;
-    const markup = renderToStaticMarkup(
-      createElement(PlanCard, { plan: legacy, category: undefined, t: dict("en"), lang: "en", onPay: () => {}, onLink: () => {}, onUnlink: () => {}, onEdit: () => {} }),
-    );
+    const markup = card(legacy);
     expect(markup).toContain("Phone");
     expect(markup).not.toContain("Expenses linked to this plan");
+  });
+
+  it("offers to settle the rest, to cancel the plan and to delete it when it has no payments", () => {
+    const markup = card(plan);
+    expect(markup).toContain("Settle the rest");
+    expect(markup).toContain("Cancel the plan");
+    expect(markup).toContain("Delete the plan");
+  });
+
+  it("lists the payoff and offers to remove it", () => {
+    const paid = {
+      ...plan,
+      settlements: [
+        {
+          id: 3,
+          transactionId: 91,
+          planId: 1,
+          amount: 400_000,
+          date: "2027-03-31",
+          categoryId: 9,
+          categoryNameAr: "التسوق",
+          categoryNameEn: "Shopping",
+          spendingChannelId: 1,
+          channelName: "Cash",
+          merchantNorm: "phone shop",
+          note: "",
+          allocations: [{ rowId: 3, sequence: 3, amount: 100_000 }],
+        },
+      ],
+    };
+    const markup = card(paid);
+    expect(markup).toContain("Paid off in one payment");
+    expect(markup).toContain("4,000 EGP");
+    // The payoff can be undone, and the button says what it undoes.
+    expect(markup).toContain("Undo the payoff: Phone");
+    // The plan has a payoff now, so it is not deleted.
+    expect(markup).not.toContain("Delete the plan");
+  });
+
+  it("shows a cancelled plan in the history with its snapshot, and offers to restore it", () => {
+    const cancelled: InstallmentPlanDto = {
+      ...plan,
+      remainingAmount: 0,
+      remainingCount: 0,
+      completed: false,
+      cancelled: true,
+      cancelledAt: "2027-03-31",
+      cancellationReason: "bought it cash",
+      cancelledUnpaidAmount: 400_000,
+      cancellations: [{ startedAt: "2027-03-31", endedAt: null, unpaidAmount: 400_000, reason: "bought it cash" }],
+      nextDue: null,
+    };
+    const markup = card(cancelled);
+    expect(markup).toContain("Cancelled");
+    expect(markup).toContain("31 Mar 2027");
+    expect(markup).toContain("4,000 EGP");
+    expect(markup).toContain("bought it cash");
+    expect(markup).toContain("Restore the plan");
+    // A cancelled plan takes no new payment and no new link.
+    expect(markup).not.toContain("Record installment payment");
+    expect(markup).not.toContain("Link an existing expense");
+    expect(markup).not.toContain("Settle the rest");
+  });
+
+  it("writes the cancelled plan in Arabic too", () => {
+    const cancelled: InstallmentPlanDto = {
+      ...plan,
+      cancelled: true,
+      cancelledAt: "2027-03-31",
+      cancelledUnpaidAmount: 400_000,
+      nextDue: null,
+    };
+    const markup = card(cancelled, "ar");
+    expect(markup).toContain("ملغاة");
+    expect(markup).toContain("رجّع الخطة");
   });
 });

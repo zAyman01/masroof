@@ -8,13 +8,19 @@ export type {
   FindingStatus,
   FixedItem,
   FixedItemInput,
+  InstallmentCancellation,
   InstallmentFrequency,
   InstallmentPlan,
   InstallmentPaymentOrigin,
   InstallmentPaymentRow,
   InstallmentPlanPatch,
+  InstallmentSettlement,
+  InstallmentSettlementAllocation,
+  NewInstallmentCancellation,
   NewInstallmentPayment,
   NewInstallmentPlan,
+  NewInstallmentSettlement,
+  NewInstallmentSettlementAllocation,
   NewScheduledInstallment,
   ScheduledInstallment,
   ScheduledInstallmentRow,
@@ -42,11 +48,17 @@ import type {
   FindingStateRow,
   FixedItem,
   FixedItemInput,
+  InstallmentCancellation,
   InstallmentPlan,
   InstallmentPaymentRow,
   InstallmentPlanPatch,
+  InstallmentSettlement,
+  InstallmentSettlementAllocation,
+  NewInstallmentCancellation,
   NewInstallmentPayment,
   NewInstallmentPlan,
+  NewInstallmentSettlement,
+  NewInstallmentSettlementAllocation,
   NewScheduledInstallment,
   ScheduledInstallment,
   ScheduledInstallmentRow,
@@ -343,6 +355,58 @@ export function insertInstallmentPayment(db: Db, userId: number, payment: NewIns
 
 export function deleteInstallmentPayment(db: Db, userId: number, id: number): Promise<boolean> {
   return db.deleteInstallmentPayment(userId, id);
+}
+
+export function listInstallmentCancellations(db: Db, userId: number, planId?: number): Promise<InstallmentCancellation[]> {
+  return db.listInstallmentCancellations(userId, planId);
+}
+
+export function insertInstallmentCancellation(db: Db, userId: number, row: NewInstallmentCancellation): Promise<number> {
+  return db.insertInstallmentCancellation(userId, row);
+}
+
+export function closeInstallmentCancellation(db: Db, userId: number, planId: number, endedAt: string): Promise<boolean> {
+  return db.closeInstallmentCancellation(userId, planId, endedAt);
+}
+
+export function listInstallmentSettlements(db: Db, userId: number, planId?: number): Promise<InstallmentSettlement[]> {
+  return db.listInstallmentSettlements(userId, planId);
+}
+
+export function getInstallmentSettlement(db: Db, userId: number, id: number): Promise<InstallmentSettlement | null> {
+  return db.getInstallmentSettlement(userId, id);
+}
+
+export function getInstallmentSettlementByTransaction(db: Db, userId: number, transactionId: number): Promise<InstallmentSettlement | null> {
+  return db.getInstallmentSettlementByTransaction(userId, transactionId);
+}
+
+export function insertInstallmentSettlement(db: Db, userId: number, row: NewInstallmentSettlement): Promise<number> {
+  return db.insertInstallmentSettlement(userId, row);
+}
+
+export function deleteInstallmentSettlement(db: Db, userId: number, id: number): Promise<boolean> {
+  return db.deleteInstallmentSettlement(userId, id);
+}
+
+export function listInstallmentSettlementAllocations(db: Db, userId: number, settlementId?: number): Promise<InstallmentSettlementAllocation[]> {
+  return db.listInstallmentSettlementAllocations(userId, settlementId);
+}
+
+export function insertInstallmentSettlementAllocations(db: Db, userId: number, rows: NewInstallmentSettlementAllocation[]): Promise<void> {
+  return db.insertInstallmentSettlementAllocations(userId, rows);
+}
+
+export function deleteInstallmentSettlementAllocations(db: Db, userId: number, settlementId: number): Promise<number> {
+  return db.deleteInstallmentSettlementAllocations(userId, settlementId);
+}
+
+export function setScheduledInstallmentsVoided(db: Db, userId: number, planId: number, voided: boolean): Promise<number> {
+  return db.setScheduledInstallmentsVoided(userId, planId, voided);
+}
+
+export function deleteInstallmentPlan(db: Db, userId: number, id: number): Promise<boolean> {
+  return db.deleteInstallmentPlan(userId, id);
 }
 
 // ---------------------------------------------------------------- goals

@@ -6,19 +6,23 @@ import { getCategories } from "../db/categories";
 import { getDb, migrate, type Db } from "../db/client";
 import {
   createUser,
+  deleteInstallmentSettlementAllocations,
   ensureSalary,
   getInstallmentPaymentWithOrigin,
   getUser,
   listInstallmentPayments,
-  listScheduledInstallments,
+  listInstallmentSettlementAllocations,
+  listInstallmentSettlements,
   listTxns,
   updateUser,
   upsertFixedItem,
 } from "../db/repo";
-import { ChannelLedgerConflict, channelOverview } from "./channel-ledger";
-import { toInstallmentsState } from "./installment-state";
+import { ChannelLedgerConflict, channelOverview, deleteChannelAwareTxn, restoreChannelAwareTxn, updateChannelAwareTxn } from "./channel-ledger";
+import { loadInstallmentsState } from "./installment-state";
 import {
+  cancelInstallmentPlan,
   createInstallmentPlan,
+  deleteInstallmentPlan,
   InstallmentConflictError,
   InstallmentNotFoundError,
   InstallmentValidationError,
@@ -26,9 +30,17 @@ import {
   listDaftar,
   listLinkableExpenses,
   payInstallment,
+  previewInstallmentCancellation,
   previewInstallmentPayment,
+  previewInstallmentRestore,
+  previewInstallmentSettlement,
+  restoreInstallmentPlan,
+  settleInstallmentPlan,
+  syncInstallmentPaymentAmount,
   undoInstallmentPayment,
+  undoInstallmentSettlement,
   unlinkInstallmentPayment,
+  unlinkInstallmentSettlement,
   updateInstallmentPlan,
   type NewInstallmentPlanInput,
 } from "./installments";
@@ -85,7 +97,7 @@ async function cashRemaining(): Promise<number> {
 
 /** The user's whole schedule, as the budget reads it. */
 async function installmentsState() {
-  return toInstallmentsState(await listScheduledInstallments(db, userId), await listInstallmentPayments(db, userId));
+  return loadInstallmentsState(db, userId);
 }
 
 /** The dated rows of a plan, as the schedule the user reviewed. */
@@ -804,6 +816,28 @@ describe("forward edits", () => {
     );
     expect((await listDaftar(db, userId, TODAY)).plans[0]!.name).toBe("Phone");
   });
+
+  it("refuses an edit that would drop a row whose payment is only soft-deleted", async () => {
+    const created = await plan({ paymentsRemaining: 2 });
+    const payment = await pay(created.id, { amount: 150_000 });
+    // The Ledger deletes the expense: the link stays and can come back, so the row may not go.
+    await deleteChannelAwareTxn(db, userId, payment.transactionId);
+
+    await expect(
+      updateInstallmentPlan(
+        db,
+        userId,
+        created.id,
+        { schedule: [{ id: created.rows[1]!.id, dueDate: "2027-02-24", plannedAmount: 150_000 }] },
+        TODAY,
+      ),
+    ).rejects.toBeInstanceOf(InstallmentConflictError);
+
+    // Nothing moved: the row the user dropped is still there.
+    const view = (await listDaftar(db, userId, TODAY)).plans[0]!;
+    expect(view.rows).toHaveLength(2);
+    expect(view.rows.map((row) => row.dueDate)).toEqual(["2027-01-24", "2027-02-24"]);
+  });
 });
 
 describe("linking an existing expense", () => {
@@ -1126,5 +1160,583 @@ describe("linking an existing expense", () => {
     // The origin-aware read tells the two apart.
     expect((await getInstallmentPaymentWithOrigin(db, userId, link.paymentId))?.origin).toBe("link");
     expect((await getInstallmentPaymentWithOrigin(db, userId, payment.paymentId))?.origin).toBe("payment");
+  });
+});
+
+describe("paying a plan off", () => {
+  it("records one expense for the exact sum and settles every row it covers", async () => {
+    const phone = await plan();
+    const preview = await previewInstallmentSettlement(db, userId, phone.id, { date: TODAY }, TODAY);
+    expect(preview.amount).toBe(450_000);
+    expect(preview.allocations.map((row) => row.unpaid)).toEqual([150_000, 150_000, 150_000]);
+
+    const channel = await cashRemaining();
+    const settled = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 450_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-1" },
+      TODAY,
+    );
+    expect(settled).toMatchObject({ amount: 450_000, replayed: false });
+    expect(settled.allocations).toHaveLength(3);
+
+    // One expense, one debit.
+    const expenses = (await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense");
+    expect(expenses).toHaveLength(1);
+    expect(expenses[0]!.amount).toBe(450_000);
+    expect(await cashRemaining()).toBe(channel - 450_000);
+
+    // The plan completes: nothing is left to pay and no row reserves anything.
+    const view = (await listDaftar(db, userId, TODAY)).plans[0]!;
+    expect(view.completed).toBe(true);
+    expect(view.remainingAmount).toBe(0);
+    expect(view.rows.every((row) => row.status === "settled")).toBe(true);
+    const state = await installmentsState();
+    const impact = installmentImpact(state, cycleFor(TODAY, 25), TODAY);
+    expect(impact.actual).toBe(450_000);
+    expect(impact.reserve).toBe(0);
+  });
+
+  it("covers the unpaid part of a partly paid row and leaves the payment alone", async () => {
+    const phone = await plan();
+    await pay(phone.id, { amount: 60_000 });
+    const settled = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 390_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-2" },
+      TODAY,
+    );
+    expect(settled.amount).toBe(390_000);
+    const view = (await listDaftar(db, userId, TODAY)).plans[0]!;
+    expect(view.rows[0]).toMatchObject({ paidAmount: 150_000, status: "settled" });
+    expect(view.paidAmount).toBe(450_000);
+  });
+
+  it("undoes the whole allocation set at once: rows, plan, reserve, budget and channel", async () => {
+    const phone = await plan();
+    await pay(phone.id, { amount: 60_000 });
+    const channel = await cashRemaining();
+    const budget = safeToSpend(await buildSnapshot(db, userId, TODAY));
+    const settled = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 390_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-3" },
+      TODAY,
+    );
+
+    expect(await undoInstallmentSettlement(db, userId, settled.settlementId, TODAY)).toBe(true);
+    // The expense the plan created is reversed with it.
+    expect((await db.getTxnChannelState(userId, settled.transactionId))?.deletedAt).not.toBeNull();
+    expect(await listInstallmentSettlements(db, userId, phone.id)).toHaveLength(0);
+    // The partly paid row is partly paid again, and the plan is active again.
+    const view = (await listDaftar(db, userId, TODAY)).plans[0]!;
+    expect(view.rows[0]).toMatchObject({ paidAmount: 60_000, status: "partially_paid" });
+    expect(view.completed).toBe(false);
+    expect(view.remainingAmount).toBe(390_000);
+    // The channel and the budget are where they were.
+    expect(await cashRemaining()).toBe(channel);
+    expect(safeToSpend(await buildSnapshot(db, userId, TODAY)).available).toBe(budget.available);
+  });
+
+  it("unlinks the whole set and keeps the expense as ordinary spending", async () => {
+    const phone = await plan();
+    const channel = await cashRemaining();
+    const settled = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 450_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-4" },
+      TODAY,
+    );
+
+    expect(await unlinkInstallmentSettlement(db, userId, settled.settlementId)).toBe(true);
+    expect(await unlinkInstallmentSettlement(db, userId, settled.settlementId)).toBe(false);
+    // The expense stays: it is ordinary spending again.
+    expect((await db.getTxnChannelState(userId, settled.transactionId))?.deletedAt).toBeNull();
+    expect(await cashRemaining()).toBe(channel - 450_000);
+    // The rows owe what they owe again.
+    const view = (await listDaftar(db, userId, TODAY)).plans[0]!;
+    expect(view.remainingAmount).toBe(450_000);
+    expect(view.completed).toBe(false);
+  });
+
+  it("is retry-safe: the same batch returns the first payoff and debits once", async () => {
+    const phone = await plan();
+    const first = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 450_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-5" },
+      TODAY,
+    );
+    const channel = await cashRemaining();
+    const again = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 450_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-5" },
+      TODAY,
+    );
+    expect(again.replayed).toBe(true);
+    expect(again.settlementId).toBe(first.settlementId);
+    expect(await cashRemaining()).toBe(channel);
+    expect((await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense")).toHaveLength(1);
+  });
+
+  it("locks the amount to the exact sum of the remainders", async () => {
+    const phone = await plan();
+    await expect(
+      settleInstallmentPlan(
+        db,
+        userId,
+        phone.id,
+        { amount: 400_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-6" },
+        TODAY,
+      ),
+    ).rejects.toBeInstanceOf(InstallmentValidationError);
+    expect(await listInstallmentSettlements(db, userId, phone.id)).toHaveLength(0);
+    expect((await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense")).toHaveLength(0);
+  });
+
+  it("moves the allocations with the expense's date and keeps both cycles whole", async () => {
+    const phone = await plan();
+    const settled = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 450_000, date: "2027-01-09", spendingChannelId: cash, batchId: "payoff-7" },
+      TODAY,
+    );
+    const before = await listInstallmentSettlementAllocations(db, userId, settled.settlementId);
+    expect(before.every((allocation) => allocation.date === "2027-01-09")).toBe(true);
+
+    // The next cycle has its own income, so the payoff can move across payday.
+    await ensureSalary(db, userId, cycleFor("2027-02-02", 25));
+    await updateChannelAwareTxn(db, userId, settled.transactionId, { date: "2027-02-02" });
+    const after = await listInstallmentSettlementAllocations(db, userId, settled.settlementId);
+    expect(after.every((allocation) => allocation.date === "2027-02-02")).toBe(true);
+
+    const state = await installmentsState();
+    // The cycle the payoff left keeps the reserve it had.
+    const january = installmentImpact(state, cycleFor("2027-01-10", 25), "2027-02-02");
+    expect(january.actual).toBe(0);
+    expect(january.reserve).toBe(150_000);
+    // The cycle it joined carries the spending.
+    const february = installmentImpact(state, cycleFor("2027-02-02", 25), "2027-02-02");
+    expect(february.actual).toBe(450_000);
+    expect(february.reserve).toBe(0);
+  });
+
+  it("refuses a payoff of a plan that has no unpaid row", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    await pay(phone.id);
+    await expect(
+      previewInstallmentSettlement(db, userId, phone.id, { date: TODAY }, TODAY),
+    ).rejects.toBeInstanceOf(InstallmentValidationError);
+  });
+
+  it("refuses a second payoff of the same plan", async () => {
+    const phone = await plan();
+    await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 450_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-10" },
+      TODAY,
+    );
+    await expect(
+      settleInstallmentPlan(
+        db,
+        userId,
+        phone.id,
+        { amount: 450_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-11" },
+        TODAY,
+      ),
+    ).rejects.toBeInstanceOf(InstallmentValidationError);
+    // One expense and one debit: the second attempt changed nothing.
+    expect((await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense")).toHaveLength(1);
+    expect(await listInstallmentSettlements(db, userId, phone.id)).toHaveLength(1);
+  });
+
+  it("rejects a channel that would go negative and changes nothing", async () => {
+    const empty = (await db.createSpendingChannel(userId, "Empty", "empty")).id;
+    const phone = await plan();
+    const txnsBefore = (await listTxns(db, userId, "0000-01-01", "9999-12-31")).length;
+
+    await expect(
+      settleInstallmentPlan(
+        db,
+        userId,
+        phone.id,
+        { amount: 450_000, date: TODAY, spendingChannelId: empty, batchId: "payoff-12" },
+        TODAY,
+      ),
+    ).rejects.toBeInstanceOf(ChannelLedgerConflict);
+    expect((await listTxns(db, userId, "0000-01-01", "9999-12-31")).length).toBe(txnsBefore);
+    expect(await listInstallmentSettlements(db, userId, phone.id)).toHaveLength(0);
+    expect((await listDaftar(db, userId, TODAY)).plans[0]!.remainingAmount).toBe(450_000);
+  });
+
+  it("brings a deleted payoff back with every allocation, or not at all", async () => {
+    const phone = await plan();
+    const settled = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 450_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-8" },
+      TODAY,
+    );
+    // The Ledger deletes the expense: the payoff stops counting and the rows open again.
+    await deleteChannelAwareTxn(db, userId, settled.transactionId);
+    const deleted = (await listDaftar(db, userId, TODAY)).plans[0]!;
+    expect(deleted.completed).toBe(false);
+    expect(deleted.remainingAmount).toBe(450_000);
+
+    // It comes back with every allocation it made.
+    expect(await restoreChannelAwareTxn(db, userId, settled.transactionId)).toBe(true);
+    const restored = (await listDaftar(db, userId, TODAY)).plans[0]!;
+    expect(restored.completed).toBe(true);
+    expect(restored.remainingAmount).toBe(0);
+  });
+
+  it("refuses to bring a payoff back when it no longer fits the row it covers", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const settled = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 150_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-9" },
+      TODAY,
+    );
+    await deleteChannelAwareTxn(db, userId, settled.transactionId);
+    // The row is open again and takes a new payment.
+    await pay(phone.id, { amount: 150_000 });
+
+    // The payoff does not fit any more: it comes back with none of its allocations.
+    await expect(restoreChannelAwareTxn(db, userId, settled.transactionId)).rejects.toBeInstanceOf(
+      InstallmentValidationError,
+    );
+    const view = (await listDaftar(db, userId, TODAY)).plans[0]!;
+    expect(view.remainingAmount).toBe(0);
+    expect(view.completed).toBe(true);
+  });
+
+  it("does not let a row a payoff settled take a second payment", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const settled = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 150_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-18" },
+      TODAY,
+    );
+
+    // The row is settled: the preview and the payment refuse it.
+    await expect(
+      previewInstallmentPayment(db, userId, phone.id, { rowId: phone.rows[0]!.id, date: TODAY }, TODAY),
+    ).rejects.toBeInstanceOf(InstallmentValidationError);
+    await expect(pay(phone.id, { amount: 10_000 })).rejects.toBeInstanceOf(InstallmentValidationError);
+
+    // The picker has nothing left for it, and never offers the payoff's own expense.
+    const picker = await listLinkableExpenses(db, userId, phone.id, { rowId: phone.rows[0]!.id });
+    expect(picker.unpaid).toBe(0);
+    expect(picker.expenses.some((candidate) => candidate.id === settled.transactionId)).toBe(false);
+
+    // Linking to it is refused as well.
+    batch += 1;
+    const [ordinary] = await db.insertTxns(userId, "late-expense", [
+      {
+        date: TODAY,
+        amount: 90_000,
+        type: "expense",
+        categoryId: shoppingId,
+        spendingChannelId: cash,
+        merchantNorm: "phone shop",
+        note: "",
+        source: "form",
+      },
+    ]);
+    await expect(
+      linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary }),
+    ).rejects.toBeInstanceOf(InstallmentValidationError);
+  });
+
+  it("counts the payoff in the room a linked payment has", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    batch += 1;
+    const [ordinary] = await db.insertTxns(userId, "room-expense", [
+      {
+        date: TODAY,
+        amount: 60_000,
+        type: "expense",
+        categoryId: shoppingId,
+        spendingChannelId: cash,
+        merchantNorm: "phone shop",
+        note: "",
+        source: "form",
+      },
+    ]);
+    await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+    // The payoff covers the rest of the row.
+    await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 90_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-19" },
+      TODAY,
+    );
+
+    // The linked payment cannot grow: the row already collects what it plans.
+    await expect(syncInstallmentPaymentAmount(db, userId, ordinary, 100_000)).rejects.toBeInstanceOf(
+      InstallmentValidationError,
+    );
+    // The amount it already has still fits.
+    await syncInstallmentPaymentAmount(db, userId, ordinary, 60_000);
+  });
+
+  it("refuses to edit a plan a payoff settled, so its rows and allocations stay", async () => {
+    const phone = await plan({ paymentsRemaining: 2 });
+    await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 300_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-20" },
+      TODAY,
+    );
+
+    await expect(updateInstallmentPlan(db, userId, phone.id, { name: "Phone 2" }, TODAY)).rejects.toBeInstanceOf(
+      InstallmentValidationError,
+    );
+    const view = (await listDaftar(db, userId, TODAY)).plans[0]!;
+    expect(view.name).toBe("Phone");
+    expect(view.rows).toHaveLength(2);
+    expect(view.completed).toBe(true);
+  });
+
+  it("does not delete a plan whose payment is only soft-deleted", async () => {
+    const phone = await plan();
+    const payment = await pay(phone.id);
+    await deleteChannelAwareTxn(db, userId, payment.transactionId);
+    // The link is still there and can come back: the plan is not deleted.
+    await expect(deleteInstallmentPlan(db, userId, phone.id)).rejects.toBeInstanceOf(InstallmentValidationError);
+    expect((await listDaftar(db, userId, TODAY)).plans).toHaveLength(1);
+  });
+
+  it("does not delete a plan whose payoff is only soft-deleted", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const settled = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 150_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-21" },
+      TODAY,
+    );
+    await deleteChannelAwareTxn(db, userId, settled.transactionId);
+    await expect(deleteInstallmentPlan(db, userId, phone.id)).rejects.toBeInstanceOf(InstallmentValidationError);
+    expect((await listDaftar(db, userId, TODAY)).plans).toHaveLength(1);
+  });
+
+  it("does not bring back a payoff whose allocations do not add up to what it paid", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const settled = await settleInstallmentPlan(
+      db,
+      userId,
+      phone.id,
+      { amount: 150_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-22" },
+      TODAY,
+    );
+    await deleteChannelAwareTxn(db, userId, settled.transactionId);
+    // The allocation is gone: the payoff no longer says what it paid.
+    await deleteInstallmentSettlementAllocations(db, userId, settled.settlementId);
+
+    await expect(restoreChannelAwareTxn(db, userId, settled.transactionId)).rejects.toBeInstanceOf(
+      InstallmentValidationError,
+    );
+    expect((await db.getTxnChannelState(userId, settled.transactionId))?.deletedAt).not.toBeNull();
+  });
+});
+
+describe("cancelling a plan", () => {
+  it("previews the unpaid amount and the reserve the cancellation releases", async () => {
+    const phone = await plan();
+    await pay(phone.id, { amount: 60_000 });
+    const preview = await previewInstallmentCancellation(db, userId, phone.id, TODAY);
+    expect(preview.unpaidAmount).toBe(390_000);
+    expect(preview.paidAmount).toBe(60_000);
+    expect(preview.linkedPaymentCount).toBe(1);
+    expect(preview.reserveBefore).toBe(90_000);
+    expect(preview.reserveAfter).toBe(0);
+    expect(preview.safeToSpendAfter.available).toBe(preview.safeToSpendBefore.available + 90_000);
+  });
+
+  it("voids only the unpaid remainders, keeps the payments and releases the current reserve", async () => {
+    const phone = await plan();
+    const payment = await pay(phone.id, { amount: 60_000 });
+    const channel = await cashRemaining();
+
+    const cancelled = await cancelInstallmentPlan(db, userId, phone.id, { reason: "bought it cash" }, TODAY);
+    expect(cancelled.cancelled).toBe(true);
+    expect(cancelled.cancelledAt).toBe(TODAY);
+    expect(cancelled.cancellationReason).toBe("bought it cash");
+    expect(cancelled.cancelledUnpaidAmount).toBe(390_000);
+    // The payment stays: its ledger record and its channel effect are untouched.
+    expect((await db.getTxnChannelState(userId, payment.transactionId))?.deletedAt).toBeNull();
+    expect(await cashRemaining()).toBe(channel);
+    // The plan waits in the history: nothing is due any more.
+    const daftar = await listDaftar(db, userId, TODAY);
+    expect(daftar.nextDue).toBeNull();
+    expect(daftar.reservedThisCycle).toBe(0);
+    expect(daftar.plans[0]!.remainingAmount).toBe(0);
+  });
+
+  it("keeps what a closed cycle reserved and releases what the current cycle reserved", async () => {
+    const old = await plan({ nextDueDate: "2026-12-24", paymentsRemaining: 2 });
+    const before = installmentImpact(await installmentsState(), cycleFor("2026-12-10", 25), TODAY);
+    expect(before.reserve).toBe(150_000);
+
+    await cancelInstallmentPlan(db, userId, old.id, {}, TODAY);
+    const state = await installmentsState();
+    // The cycle that closed before the cancellation keeps its reserve.
+    expect(installmentImpact(state, cycleFor("2026-12-10", 25), TODAY).reserve).toBe(150_000);
+    // The current cycle releases it.
+    expect(installmentImpact(state, cycleFor(TODAY, 25), TODAY).reserve).toBe(0);
+  });
+
+  it("keeps the dated snapshot when an old payment is corrected later", async () => {
+    const phone = await plan();
+    const payment = await pay(phone.id, { amount: 60_000 });
+    await cancelInstallmentPlan(db, userId, phone.id, {}, TODAY);
+
+    await unlinkInstallmentPayment(db, userId, payment.paymentId);
+    const view = (await listDaftar(db, userId, TODAY)).plans[0]!;
+    expect(view.cancelled).toBe(true);
+    expect(view.cancelledUnpaidAmount).toBe(390_000);
+    // The correction does not bring the reserve back.
+    expect(installmentImpact(await installmentsState(), cycleFor(TODAY, 25), TODAY).reserve).toBe(0);
+  });
+
+  it("blocks the cancellation while a linked expense is dated in the future", async () => {
+    const phone = await plan();
+    batch += 1;
+    const [future] = await db.insertTxns(userId, "future-expense", [
+      {
+        date: "2027-02-01",
+        amount: 90_000,
+        type: "expense",
+        categoryId: shoppingId,
+        spendingChannelId: cash,
+        merchantNorm: "phone shop",
+        note: "",
+        source: "form",
+      },
+    ]);
+    await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: future });
+
+    const preview = await previewInstallmentCancellation(db, userId, phone.id, TODAY);
+    expect(preview.blocked).toMatchObject({ transactionId: future, date: "2027-02-01", amount: 90_000 });
+    await expect(cancelInstallmentPlan(db, userId, phone.id, {}, TODAY)).rejects.toBeInstanceOf(InstallmentValidationError);
+    expect((await listDaftar(db, userId, TODAY)).plans[0]!.cancelled).toBe(false);
+
+    // The user corrects it and tries again.
+    await updateChannelAwareTxn(db, userId, future, { date: "2027-01-09" });
+    const cancelled = await cancelInstallmentPlan(db, userId, phone.id, {}, TODAY);
+    expect(cancelled.cancelled).toBe(true);
+  });
+
+  it("takes no new payment, no new link and no edit while the plan is cancelled", async () => {
+    const phone = await plan();
+    await cancelInstallmentPlan(db, userId, phone.id, {}, TODAY);
+    batch += 1;
+    const [ordinary] = await db.insertTxns(userId, "late-expense", [
+      {
+        date: TODAY,
+        amount: 90_000,
+        type: "expense",
+        categoryId: shoppingId,
+        spendingChannelId: cash,
+        merchantNorm: "phone shop",
+        note: "",
+        source: "form",
+      },
+    ]);
+
+    await expect(pay(phone.id, { amount: 10_000 })).rejects.toBeInstanceOf(InstallmentValidationError);
+    await expect(
+      linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary }),
+    ).rejects.toBeInstanceOf(InstallmentValidationError);
+    await expect(updateInstallmentPlan(db, userId, phone.id, { name: "Phone 2" }, TODAY)).rejects.toBeInstanceOf(
+      InstallmentValidationError,
+    );
+  });
+
+  it("deletes a plan only when it has no linked payment", async () => {
+    const phone = await plan();
+    await pay(phone.id);
+    await expect(deleteInstallmentPlan(db, userId, phone.id)).rejects.toBeInstanceOf(InstallmentValidationError);
+    expect((await listDaftar(db, userId, TODAY)).plans).toHaveLength(1);
+
+    const free = await plan({ name: "Fridge", paymentsRemaining: 1 });
+    expect(await deleteInstallmentPlan(db, userId, free.id)).toBe(true);
+    expect((await listDaftar(db, userId, TODAY)).plans).toHaveLength(1);
+  });
+});
+
+describe("restoring a plan", () => {
+  it("previews the reserve that comes back and the overdue dues it resumes", async () => {
+    const phone = await plan({ nextDueDate: "2026-12-24", paymentsRemaining: 3 });
+    await cancelInstallmentPlan(db, userId, phone.id, {}, TODAY);
+    const preview = await previewInstallmentRestore(db, userId, phone.id, TODAY);
+    expect(preview.unpaidAmount).toBe(450_000);
+    expect(preview.overdueAmount).toBe(150_000);
+    expect(preview.reserveBefore).toBe(0);
+    expect(preview.reserveAfter).toBe(300_000);
+    expect(preview.becomesCompleted).toBe(false);
+  });
+
+  it("resumes the current and future dues, creates no expense and keeps the plan active", async () => {
+    const phone = await plan({ nextDueDate: "2026-12-24", paymentsRemaining: 3 });
+    await cancelInstallmentPlan(db, userId, phone.id, {}, TODAY);
+    const expensesBefore = (await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense").length;
+
+    const restored = await restoreInstallmentPlan(db, userId, phone.id, "2027-01-20");
+    expect(restored.cancelled).toBe(false);
+    expect(restored.cancelledAt).toBeNull();
+    expect(restored.remainingAmount).toBe(450_000);
+    expect(restored.nextDue?.dueDate).toBe("2026-12-24");
+    expect((await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense")).toHaveLength(expensesBefore);
+  });
+
+  it("does not bring back a reserve for a cycle that closed while the plan was cancelled", async () => {
+    const phone = await plan();
+    await cancelInstallmentPlan(db, userId, phone.id, {}, "2027-01-10");
+    await restoreInstallmentPlan(db, userId, phone.id, "2027-02-02");
+
+    const state = await installmentsState();
+    // The cycle that closed while the plan was cancelled keeps nothing.
+    expect(installmentImpact(state, cycleFor("2027-01-10", 25), "2027-02-02").reserve).toBe(0);
+    // The current cycle reserves the dues that are due in it again.
+    expect(installmentImpact(state, cycleFor("2027-02-02", 25), "2027-02-02").reserve).toBe(300_000);
+  });
+
+  it("goes through repeated cancellation periods and keeps each snapshot", async () => {
+    const phone = await plan();
+    await cancelInstallmentPlan(db, userId, phone.id, { reason: "first" }, "2027-01-10");
+    await restoreInstallmentPlan(db, userId, phone.id, "2027-01-20");
+    await cancelInstallmentPlan(db, userId, phone.id, { reason: "second" }, "2027-02-01");
+
+    const view = (await listDaftar(db, userId, "2027-02-01")).plans[0]!;
+    expect(view.cancelled).toBe(true);
+    expect(view.cancellations).toHaveLength(2);
+    expect(view.cancellations[0]).toMatchObject({ startedAt: "2027-01-10", endedAt: "2027-01-20", reason: "first" });
+    expect(view.cancellations[1]).toMatchObject({ startedAt: "2027-02-01", endedAt: null, reason: "second" });
+  });
+
+  it("refuses to restore a plan that is not cancelled", async () => {
+    const phone = await plan();
+    await expect(previewInstallmentRestore(db, userId, phone.id, TODAY)).rejects.toBeInstanceOf(InstallmentValidationError);
+    await expect(restoreInstallmentPlan(db, userId, phone.id, TODAY)).rejects.toBeInstanceOf(InstallmentValidationError);
   });
 });

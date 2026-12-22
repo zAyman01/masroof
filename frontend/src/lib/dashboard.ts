@@ -9,6 +9,11 @@ export type InstallmentAttribution = {
   planName: string;
   rowId: number;
   sequence: number;
+  /**
+   * The rows a payoff covers, when the expense paid a whole plan off. One expense, many rows:
+   * the first one is the row above.
+   */
+  allocations?: { rowId: number; sequence: number; amount: number }[];
 };
 
 export type LedgerRow = {
