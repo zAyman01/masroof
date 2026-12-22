@@ -7,6 +7,7 @@ import type { CycleData, LedgerSnapshot } from "@masroof/domain/snapshot";
 import type { Category, Txn } from "@masroof/domain/types";
 
 import { toInstallmentsState } from "./installment-state";
+import type { InstallmentAttribution } from "./installment-state";
 
 /**
  * Build the user's ledger snapshot at `today`. Idempotently adds the current cycle's
@@ -64,7 +65,11 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
 }
 
 /** Newest-first rows with category names, as the dashboard and ledger screens show them. */
-export function ledgerRows(txns: Txn[], categories: Record<number, Category>) {
+export function ledgerRows(
+  txns: Txn[],
+  categories: Record<number, Category>,
+  attributions?: Map<number, InstallmentAttribution>,
+) {
   return [...txns]
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
     .map((t) => {
@@ -81,6 +86,8 @@ export function ledgerRows(txns: Txn[], categories: Record<number, Category>) {
         nameEn: cat?.nameEn ?? "",
         note: t.note,
         merchantNorm: t.merchantNorm,
+        /** The installment this expense pays, when it is linked to one. */
+        installment: attributions?.get(t.id) ?? null,
       };
     });
 }

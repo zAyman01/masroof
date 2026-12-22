@@ -381,7 +381,15 @@ export const apiSlice = createApi({
     }),
     assignEntryChannel: builder.mutation<unknown, { id: number; spendingChannelId: number | null }>({
       query: ({ id, ...body }) => ({ url: `entries/${id}`, method: "PATCH", body }),
-      invalidatesTags: ["Ledger", "Channels"],
+      invalidatesTags: ["Ledger", "Channels", "Installments"],
+    }),
+    /** Corrects one expense. The linked installment payments are the ones the Ledger offers. */
+    updateEntry: builder.mutation<
+      unknown,
+      { id: number; amount?: string; date?: string; categoryKey?: string }
+    >({
+      query: ({ id, ...body }) => ({ url: `entries/${id}`, method: "PATCH", body }),
+      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments"],
     }),
     restoreEntry: builder.mutation<unknown, { id: number }>({
       query: ({ id }) => ({ url: `entries/${id}`, method: "PATCH", body: { restore: true } }),
@@ -459,6 +467,7 @@ export const {
   useUndoInstallmentPaymentMutation,
   useCreateChannelTransferMutation,
   useAssignEntryChannelMutation,
+  useUpdateEntryMutation,
   useRestoreEntryMutation,
   useDeleteEntryMutation,
   useCreateEntriesMutation,

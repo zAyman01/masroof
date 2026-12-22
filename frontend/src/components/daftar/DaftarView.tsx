@@ -10,13 +10,15 @@ import { SpendingChannelPicker } from "@/components/SpendingChannelPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { catName, type CategoryOption } from "@/lib/category-options";
 import { piastersToEgpText } from "@/lib/drafts";
 import { fill } from "@/lib/insights";
-import { namedDate, progressWindow, rowStatusKey } from "@/lib/installments";
+import { namedDate, paymentAmount, progressWindow, rowStatusKey } from "@/lib/installments";
 import type { Dict, DictKey, Lang } from "@/lib/i18n";
 import { useDict, useLang } from "@/lib/use-dict";
 import { cn } from "@/lib/utils";
+import { formatMoney } from "@masroof/domain/money";
 import type { InstallmentPlanDto, PaymentPreviewDto } from "@/services/installments";
 import {
   useCategoriesQuery,
@@ -186,6 +188,7 @@ function PaymentPreview({ preview, t, lang }: { preview: PaymentPreviewDto | nul
         {preview ? <><bdi>{namedDate(preview.cycle.start, lang)}</bdi> – <bdi>{namedDate(preview.cycle.end, lang)}</bdi></> : "…"}
       </PreviewLine>
       <PreviewLine label={t.daftarPayRowAfter}>{preview ? t[rowStatusKey(preview.rowStatusAfter)] : "…"}</PreviewLine>
+      <PreviewLine label={t.daftarPayRowLeft}>{preview ? beforeAfter(preview.unpaidBefore, preview.unpaidAfter) : "…"}</PreviewLine>
       <PreviewLine label={t.daftarPayRemainingAfter}>{preview ? <Money value={preview.remainingAmountAfter} lang={lang} /> : "…"}</PreviewLine>
       <PreviewLine label={t.daftarPayReserve}>{preview ? beforeAfter(preview.reserveBefore, preview.reserveAfter) : "…"}</PreviewLine>
       <PreviewLine label={t.daftarPaySafe}>
@@ -195,14 +198,24 @@ function PaymentPreview({ preview, t, lang }: { preview: PaymentPreviewDto | nul
   );
 }
 
+/** What the row still owes: its planned amount minus what its linked payments paid. */
+function rowUnpaid(plan: InstallmentPlanDto, rowId: number): number {
+  const row = plan.rows.find((item) => item.id === rowId);
+  return row ? Math.max(0, row.plannedAmount - row.paidAmount) : 0;
+}
+
 /**
- * Bottom-sheet payment entry: a full payment with the actual date, category and channel.
- * Shows the affected cycle, the row's resulting status, remaining amount, reserve and Safe-to-Spend
- * before confirming; the amount is the row's unpaid remainder (partial payments arrive in #42).
+ * Bottom-sheet payment entry: the amount, the actual date, the category and the channel of one
+ * installment payment.
+ *
+ * Any unpaid row of the plan can be paid, early ones included, and the amount can be a part of
+ * what the row still owes: the rest stays reserved and the row stays open. The preview shows the
+ * affected cycle, the row's resulting status, what is left after the payment, the reserve and
+ * Safe-to-Spend before the user confirms.
  */
 function PaymentSheet({
   plan,
-  rowId,
+  rowId: firstRowId,
   date: today,
   t,
   lang,
@@ -218,7 +231,9 @@ function PaymentSheet({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [rowId, setRowId] = useState(firstRowId);
   const [date, setDate] = useState(today);
+  const [amountText, setAmountText] = useState(() => piastersToEgpText(rowUnpaid(plan, firstRowId)));
   const [categoryKey, setCategoryKey] = useState(() => categories.find((category) => category.id === plan.categoryId)?.key ?? "");
   const [channelId, setChannelId] = useState<number | null>(null);
   const [error, setError] = useState<DictKey | null>(null);
@@ -230,11 +245,18 @@ function PaymentSheet({
   const channels = channelData?.spendingChannels ?? [];
   const effectiveCategoryKey = categoryKey || categories.find((category) => category.id === plan.categoryId)?.key || "";
   const categoryId = categories.find((category) => category.key === effectiveCategoryKey)?.id;
+  const unpaidRows = plan.rows.filter((item) => !item.voided && item.status !== "settled");
+  const unpaid = rowUnpaid(plan, rowId);
+  const typed = paymentAmount(amountText, unpaid);
+  const amount = typed.piasters;
+  // The API reads amounts in EGP, the row's amounts in piasters.
+  const amountEgp = amount === null ? undefined : piastersToEgpText(amount);
   const args = result.originalArgs;
-  const preview = args?.planId === plan.id && args.rowId === rowId && args.date === date && args.categoryId === categoryId
+  const preview = args?.planId === plan.id && args.rowId === rowId && args.date === date && args.categoryId === categoryId && args.amount === amountEgp
     ? result.data ?? null : null;
   const selectedChannel = channelId ?? preview?.defaultChannelId ?? null;
-  const canConfirm = preview && !isLoading && channelData && categoryId !== undefined &&
+  const amountError = typed.over ? "daftarPayOver" : amount === null ? "daftarErrAmount" : null;
+  const canConfirm = preview && !isLoading && channelData && categoryId !== undefined && amountError === null &&
     (selectedChannel === null || channels.some((channel) => channel.id === selectedChannel && !channel.archived));
   const row = plan.rows.find((item) => item.id === rowId);
 
@@ -244,10 +266,17 @@ function PaymentSheet({
   }, []);
 
   useEffect(() => {
-    if (!date || date > today || categoryId === undefined) return;
-    const request = triggerPreview({ planId: plan.id, rowId, date, categoryId });
+    if (!date || date > today || categoryId === undefined || amountEgp === undefined || typed.over) return;
+    const request = triggerPreview({ planId: plan.id, rowId, amount: amountEgp, date, categoryId });
     return () => request.abort();
-  }, [plan.id, rowId, date, today, categoryId, triggerPreview]);
+  }, [plan.id, rowId, amountEgp, date, today, categoryId, typed.over, triggerPreview]);
+
+  /** Another row of the same plan: its own remainder is the new default amount. */
+  function chooseRow(nextRowId: number) {
+    setRowId(nextRowId);
+    setAmountText(piastersToEgpText(rowUnpaid(plan, nextRowId)));
+    setError(null);
+  }
 
   async function confirm(event: React.FormEvent) {
     event.preventDefault();
@@ -311,11 +340,30 @@ function PaymentSheet({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
+          {unpaidRows.length > 1 && (
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="payment-row">{t.daftarPayChooseRow}</Label>
+              <NativeSelect id="payment-row" value={rowId} onChange={(event) => chooseRow(Number(event.target.value))}>
+                {unpaidRows.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {t.daftarPayRow} {item.sequence} · {namedDate(item.dueDate, lang)} · {formatMoney(rowUnpaid(plan, item.id), lang)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="payment-amount">{t.daftarPayAmount}</Label>
-            <p id="payment-amount" className="field flex min-h-11 items-center text-lg font-semibold">
-              {preview ? <Money value={preview.amount} lang={lang} /> : "…"}
-            </p>
+            <Input
+              id="payment-amount"
+              className="num h-11"
+              inputMode="decimal"
+              value={amountText}
+              placeholder={t.placeholderAmount}
+              aria-invalid={amountError ? true : undefined}
+              onChange={(event) => { setAmountText(event.target.value); setError(null); }}
+            />
+            <p className="text-xs text-ink-2">{fill(t.daftarPayAmountHint, { left: formatMoney(unpaid, lang) })}</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="payment-date">{t.daftarPayDate}</Label>
@@ -351,9 +399,15 @@ function PaymentSheet({
 
         <PaymentPreview preview={preview} t={t} lang={lang} />
 
-        {(error || result.isError || channelError || date > today) && (
+        {(amountError || error || result.isError || channelError || date > today) && (
           <p role="alert" className="text-sm font-medium text-margin">
-            {date > today ? t.daftarFuturePayment : error ? t[error] : t.daftarPreviewFailed}
+            {date > today
+              ? t.daftarFuturePayment
+              : amountError
+                ? t[amountError]
+                : error
+                  ? t[error]
+                  : t.daftarPreviewFailed}
           </p>
         )}
 

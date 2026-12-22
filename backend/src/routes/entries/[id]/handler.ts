@@ -14,6 +14,7 @@ import {
   updateChannelAwareTxnInTransaction,
   type ChannelAwareTxnPatch,
 } from "@/services/channel-ledger";
+import { InstallmentValidationError, syncInstallmentPaymentAmount } from "@/services/installments";
 import { channelConflictResponse } from "@/routes/channel-conflict";
 
 export type EntryDeps = { getDb: () => Db | Promise<Db> };
@@ -153,6 +154,11 @@ async function applyEntryEdit(request: ApplyEntryEditRequest): Promise<void> {
   const nextType = edit.type ?? existing.type;
   let nextCategoryId = existing.categoryId;
 
+  // An installment payment is an expense: it pays a row of a plan, so it never becomes income.
+  if (edit.type === "income" && (await tx.getInstallmentPaymentByTransaction(userId, id))) {
+    throw new InstallmentValidationError("an installment payment stays an expense");
+  }
+
   if (edit.categoryKey !== undefined) {
     const cat = categories.find((c) => c.key === edit.categoryKey);
     if (!cat || cat.kind !== nextType) throw invalidEntry("invalid category for entry type");
@@ -172,6 +178,9 @@ async function applyEntryEdit(request: ApplyEntryEditRequest): Promise<void> {
   if (edit.note !== undefined) patch.note = edit.note;
   if (edit.expectedRevision !== undefined) patch.expectedRevision = edit.expectedRevision;
 
+  // A linked installment payment follows its expense: the allocation moves with the amount, and an
+  // edit that would exceed the row it pays is refused before the expense changes.
+  if (patch.amount !== undefined) await syncInstallmentPaymentAmount(tx, userId, id, patch.amount);
   if (!(await updateChannelAwareTxnInTransaction(tx, userId, id, patch))) throw new EntryNotFound();
 
   const finalMerchant = patch.merchantNorm ?? existing.merchantNorm;
@@ -190,6 +199,7 @@ function isInvalidEntry(error: unknown): boolean {
 
 function entryFailure(error: unknown, operation: string): Response {
   if (isChannelLedgerConflict(error)) return channelConflictResponse(error);
+  if (error instanceof InstallmentValidationError) return error400(error);
   if (isInvalidEntry(error)) return error400(error);
   console.error("entry update failed", operation, error instanceof Error ? error.name : typeof error);
   return error500();

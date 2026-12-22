@@ -66,6 +66,8 @@ export type PaymentPreviewDto = {
   inCurrentCycle: boolean;
   amount: number;
   unpaidBefore: number;
+  /** What the row still owes after this payment. */
+  unpaidAfter: number;
   rowStatusAfter: InstallmentRowDto["status"];
   remainingAmountBefore: number;
   remainingAmountAfter: number;

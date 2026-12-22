@@ -44,15 +44,10 @@ import {
   runChannelLedgerTransaction,
 } from "./channel-ledger";
 import { buildSnapshot } from "./ledger";
-import { toInstallmentsState } from "./installment-state";
+import { InstallmentValidationError, linkedRowRoom, toInstallmentsState } from "./installment-state";
+import type { InstallmentAttribution } from "./installment-state";
 
-/** A plan problem the user can fix by changing the form: the route answers 400. */
-export class InstallmentValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "InstallmentValidationError";
-  }
-}
+export { InstallmentValidationError };
 
 /** A plan, row or payment that does not exist or is not this user's: the route answers 404. */
 export class InstallmentNotFoundError extends Error {
@@ -569,11 +564,22 @@ async function loadPlanState(db: Db, userId: number, plan: InstallmentPlan, rowI
   return { state, target, paidAmount, unpaid };
 }
 
-function validatePayment(input: PreviewPaymentInput, unpaid: Piasters, today: string) {
+/**
+ * The amount a payment takes: the row's unpaid remainder by default, or a positive part of it.
+ *
+ * A payment above the remainder is refused: it never spills into a later row and never becomes
+ * credit. A row that is already settled takes no new payment.
+ */
+function validatePayment(input: PreviewPaymentInput, unpaid: Piasters, today: string): Piasters {
   if (input.date > today) throw new InstallmentValidationError("payment date cannot be in the future");
-  if (input.amount !== undefined && input.amount !== unpaid) {
-    throw new InstallmentValidationError("pay the full unpaid remainder of this installment");
+  if (input.amount === undefined) return unpaid;
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
+    throw new InstallmentValidationError("the payment amount must be positive");
   }
+  if (input.amount > unpaid) {
+    throw new InstallmentValidationError("this payment is more than the installment's unpaid amount");
+  }
+  return input.amount;
 }
 
 export type PreviewPaymentInput = { rowId?: number; amount?: Piasters; date: string; categoryId?: number };
@@ -587,6 +593,8 @@ export type PaymentPreview = {
   inCurrentCycle: boolean;
   amount: Piasters;
   unpaidBefore: Piasters;
+  /** What the row still owes after this payment. */
+  unpaidAfter: Piasters;
   rowStatusAfter: InstallmentRowStatus;
   remainingAmountBefore: Piasters;
   remainingAmountAfter: Piasters;
@@ -615,8 +623,7 @@ export async function previewInstallmentPayment(
   const plan = await getInstallmentPlan(db, userId, planId);
   if (!plan) throw new InstallmentNotFoundError();
   const loaded = await loadPlanState(db, userId, plan, input.rowId);
-  validatePayment(input, loaded.unpaid, today);
-  const amount = loaded.unpaid;
+  const amount = validatePayment(input, loaded.unpaid, today);
 
   const categoryId = input.categoryId ?? plan.categoryId;
   await expenseCategory(db, userId, categoryId);
@@ -650,6 +657,7 @@ export async function previewInstallmentPayment(
     inCurrentCycle: cycle.start === snapshot.current.cycle.start,
     amount,
     unpaidBefore: loaded.unpaid,
+    unpaidAfter: loaded.unpaid - amount,
     rowStatusAfter: installmentRowStatus(loaded.target.plannedAmount, loaded.paidAmount + amount),
     remainingAmountBefore: remainingBefore,
     remainingAmountAfter: remainingAfter,
@@ -700,8 +708,8 @@ export async function payInstallment(
     const categoryId = input.categoryId ?? plan.categoryId;
     const replay = await batchExists(tx, userId, input.batchId);
     const loaded = replay ? null : await loadPlanState(tx, userId, plan, input.rowId);
+    const amount = loaded ? validatePayment(input, loaded.unpaid, today) : input.amount;
     if (loaded) {
-      validatePayment(input, loaded.unpaid, today);
       await expenseCategory(tx, userId, categoryId);
       const user = await getUser(tx, userId);
       await ensureSalary(tx, userId, cycleFor(today, user.payDay), { user });
@@ -709,7 +717,7 @@ export async function payInstallment(
     const [transactionId] = await insertChannelAwareTxnsInTransaction(tx, userId, input.batchId, [
       {
         date: input.date,
-        amount: input.amount,
+        amount,
         type: "expense",
         categoryId,
         spendingChannelId: input.spendingChannelId ?? null,
@@ -743,9 +751,59 @@ export async function payInstallment(
       };
     }
     const rowId = loaded.target.id;
-    const paymentId = await insertInstallmentPayment(tx, userId, { scheduleId: rowId, transactionId, amount: input.amount });
-    return { paymentId, transactionId, planId, rowId, amount: input.amount, date: input.date, replayed: false };
+    const paymentId = await insertInstallmentPayment(tx, userId, { scheduleId: rowId, transactionId, amount });
+    return { paymentId, transactionId, planId, rowId, amount, date: input.date, replayed: false };
   });
+}
+
+/**
+ * Which installment each linked expense pays: the expense id -> the plan and the row it settles.
+ *
+ * Only the links whose expense still exists count: a deleted expense is an ordinary one again.
+ */
+export async function installmentAttributions(db: Db, userId: number): Promise<Map<number, InstallmentAttribution>> {
+  const [plans, rows, payments] = await Promise.all([
+    listInstallmentPlans(db, userId),
+    listScheduledInstallments(db, userId),
+    listInstallmentPayments(db, userId),
+  ]);
+  const planById = new Map(plans.map((plan) => [plan.id, plan]));
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const out = new Map<number, InstallmentAttribution>();
+  for (const payment of payments) {
+    if (payment.txnDeletedAt !== null) continue;
+    const row = rowById.get(payment.scheduleId);
+    const plan = row ? planById.get(row.planId) : undefined;
+    if (!row || !plan) continue;
+    out.set(payment.transactionId, {
+      planId: plan.id,
+      planName: plan.name,
+      rowId: row.id,
+      sequence: row.sequence,
+    });
+  }
+  return out;
+}
+
+/**
+ * Keeps a linked payment's allocation in step with its expense after an edit, and refuses an edit
+ * that would push the row's total above what it plans to collect.
+ *
+ * The row's paid amount, the plan's remaining amount, its completion and the reserves all follow
+ * the allocation, so a correction lands everywhere at once.
+ */
+export async function syncInstallmentPaymentAmount(
+  tx: Db,
+  userId: number,
+  transactionId: number,
+  amount: Piasters,
+): Promise<void> {
+  const room = await linkedRowRoom(tx, userId, transactionId);
+  if (!room || room.amount === amount) return;
+  if (room.paid + amount > room.plannedAmount) {
+    throw new InstallmentValidationError("this payment is more than the installment it pays");
+  }
+  await tx.updateInstallmentPaymentAmount(userId, room.id, amount);
 }
 
 /**

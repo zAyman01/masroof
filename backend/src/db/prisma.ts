@@ -1012,6 +1012,14 @@ export class PrismaDb implements Db {
     return row ? toInstallmentPaymentRow(row) : null;
   }
 
+  async getInstallmentPaymentByTransaction(userId: number, transactionId: number): Promise<InstallmentPaymentRow | null> {
+    const row = await this.client.installmentPayment.findFirst({
+      where: { transactionId, transaction: { userId } },
+      include: { transaction: { select: { date: true, deletedAt: true } } },
+    });
+    return row ? toInstallmentPaymentRow(row) : null;
+  }
+
   async insertInstallmentPayment(userId: number, payment: NewInstallmentPayment): Promise<number> {
     const [schedule, transaction] = await Promise.all([
       this.client.scheduledInstallment.findFirst({ where: { id: payment.scheduleId, plan: { userId } }, select: { id: true } }),
@@ -1029,6 +1037,14 @@ export class PrismaDb implements Db {
   async deleteInstallmentPayment(userId: number, id: number): Promise<boolean> {
     const result = await this.client.installmentPayment.deleteMany({
       where: { id, schedule: { plan: { userId } } },
+    });
+    return result.count > 0;
+  }
+
+  async updateInstallmentPaymentAmount(userId: number, id: number, amount: number): Promise<boolean> {
+    const result = await this.client.installmentPayment.updateMany({
+      where: { id, schedule: { plan: { userId } } },
+      data: { amount },
     });
     return result.count > 0;
   }

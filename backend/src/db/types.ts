@@ -493,7 +493,11 @@ export interface Db {
    */
   listInstallmentPayments(userId: number, planId?: number): Promise<InstallmentPaymentRow[]>;
   getInstallmentPayment(userId: number, id: number): Promise<InstallmentPaymentRow | null>;
+  /** The link of one expense, or null when the expense is not an installment payment. */
+  getInstallmentPaymentByTransaction(userId: number, transactionId: number): Promise<InstallmentPaymentRow | null>;
   insertInstallmentPayment(userId: number, payment: NewInstallmentPayment): Promise<number>;
+  /** Changes a link's allocation, so it follows its expense after an edit. */
+  updateInstallmentPaymentAmount(userId: number, id: number, amount: Piasters): Promise<boolean>;
   deleteInstallmentPayment(userId: number, id: number): Promise<boolean>;
 
   listGoals(userId: number): Promise<Goal[]>;

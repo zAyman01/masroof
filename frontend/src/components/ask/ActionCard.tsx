@@ -381,7 +381,7 @@ export function ActionCard({
       // The card writes to a different endpoint per action kind, so there is no single mutation
       // hook: the tags it can touch are invalidated instead. A router.refresh() would not do
       // that in a static export - it re-reads a build-time payload that holds no user data.
-      dispatch(apiSlice.util.invalidateTags(["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels"]));
+      dispatch(apiSlice.util.invalidateTags(["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Installments"]));
     } catch {
       setError(t.actFailed);
       setStatus("open");

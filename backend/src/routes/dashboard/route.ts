@@ -5,6 +5,7 @@ import { safeToSpend } from "@masroof/domain/formulas";
 import { cycleHistory, dailySeries } from "@masroof/domain/series";
 import { resolveToday } from "../../lib/today";
 import { buildSnapshot, ledgerRows } from "../../services/ledger";
+import { installmentAttributions } from "../../services/installments";
 
 export const dashboardRoute = new Hono<AppEnv>();
 
@@ -23,7 +24,7 @@ dashboardRoute.get("/", async (c) => {
       cycle,
       safeToSpend: sts,
       categoryTotals: categoryTotals(txns, snapshot.categories),
-      ledgerRows: ledgerRows(txns, snapshot.categories),
+      ledgerRows: ledgerRows(txns, snapshot.categories, await installmentAttributions(db, userId)),
       daily: dailySeries(snapshot),
       history: cycleHistory(snapshot),
     });

@@ -189,7 +189,6 @@ describe("/api/installments", () => {
   });
 
   it.each([
-    ["partial payment", "1,000", TODAY],
     ["overpayment", "2,000", TODAY],
     ["future payment", "1,500", "2027-01-11"],
   ])("rejects %s on preview and confirmation", async (_, amount, date) => {
@@ -197,5 +196,33 @@ describe("/api/installments", () => {
     expect((await handlePreviewPayment(post({ amount, date }), String(plan.id), userId, deps())).status).toBe(400);
     expect((await handlePayInstallment(post({ amount, date, batchId: "invalid" }), String(plan.id), userId, deps())).status).toBe(400);
     expect(await db.listInstallmentPayments(userId!)).toEqual([]);
+  });
+
+  it("takes a partial payment on preview and confirmation", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const preview = await handlePreviewPayment(post({ amount: "1,000", date: TODAY }), String(plan.id), userId, deps());
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({
+      rowId: plan.rows[0].id,
+      amount: 100_000,
+      unpaidBefore: 150_000,
+      unpaidAfter: 50_000,
+      rowStatusAfter: "partially_paid",
+      remainingAmountAfter: 350_000,
+    });
+
+    const paid = await handlePayInstallment(
+      post({ amount: "1,000", date: TODAY, batchId: "partly", spendingChannelId: cash, categoryId }),
+      String(plan.id),
+      userId,
+      deps(),
+    );
+    expect(paid.status).toBe(200);
+    expect((await paid.json()).payment).toMatchObject({ amount: 100_000, replayed: false });
+
+    const daftar = await (await handleGetDaftar(new Request(`http://localhost/api/installments?today=${TODAY}`), userId, deps())).json();
+    expect(daftar.plans[0].rows[0]).toMatchObject({ status: "partially_paid", paidAmount: 100_000 });
+    expect(daftar.plans[0].remainingAmount).toBe(350_000);
+    expect(daftar.reservedThisCycle).toBe(50_000);
   });
 });

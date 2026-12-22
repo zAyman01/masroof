@@ -5,6 +5,7 @@ import { ensureSalary, getUser, ledgerTotals, listTxnsPage } from "../../db/repo
 import { cycleFor } from "@masroof/domain/cycle";
 import { resolveToday } from "../../lib/today";
 import { ledgerRows } from "../../services/ledger";
+import { installmentAttributions } from "../../services/installments";
 import type { TxnCursor } from "../../db/types";
 
 export const ledgerRoute = new Hono<AppEnv>();
@@ -97,8 +98,9 @@ ledgerRoute.get("/", async (c) => {
     if (categoryId === null) return c.json({ error: "unknown category" }, 400);
     const page = await listTxnsPage(db, userId, parsed.window.from, parsed.window.to, { limit, cursor, categoryId });
     const catMap = Object.fromEntries(categories.map((cat) => [cat.id, cat]));
+    const attributions = await installmentAttributions(db, userId);
     return c.json({
-      rows: ledgerRows(page.rows, catMap),
+      rows: ledgerRows(page.rows, catMap, attributions),
       nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
     });
   } catch (e) {

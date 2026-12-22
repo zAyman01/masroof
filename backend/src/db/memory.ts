@@ -918,6 +918,11 @@ export class MemoryDb implements Db {
     return payment ? clone(this.paymentRow(userId, payment)) : null;
   }
 
+  async getInstallmentPaymentByTransaction(userId: number, transactionId: number): Promise<InstallmentPaymentRow | null> {
+    const payment = this.data.installmentPayments.find((row) => row.transactionId === transactionId);
+    return payment ? clone(this.paymentRow(userId, payment)) : null;
+  }
+
   async insertInstallmentPayment(userId: number, payment: NewInstallmentPayment): Promise<number> {
     const schedule = this.data.scheduledInstallments.find((row) => row.id === payment.scheduleId);
     if (!schedule || !this.ownedPlanIds(userId).has(schedule.planId)) throw new Error(`Scheduled installment not found: ${payment.scheduleId}`);
@@ -938,6 +943,15 @@ export class MemoryDb implements Db {
     const schedule = payment && this.data.scheduledInstallments.find((row) => row.id === payment.scheduleId);
     if (!payment || !schedule || !owned.has(schedule.planId)) return false;
     this.data.installmentPayments = this.data.installmentPayments.filter((row) => row.id !== id);
+    return true;
+  }
+
+  async updateInstallmentPaymentAmount(userId: number, id: number, amount: number): Promise<boolean> {
+    const owned = this.ownedPlanIds(userId);
+    const payment = this.data.installmentPayments.find((row) => row.id === id);
+    const schedule = payment && this.data.scheduledInstallments.find((row) => row.id === payment.scheduleId);
+    if (!payment || !schedule || !owned.has(schedule.planId)) return false;
+    payment.amount = amount;
     return true;
   }
 

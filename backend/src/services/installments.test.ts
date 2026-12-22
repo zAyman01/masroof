@@ -1,9 +1,21 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { cycleFor } from "@masroof/domain/cycle";
 import { safeToSpend } from "@masroof/domain/formulas";
+import { installmentImpact } from "@masroof/domain/installments";
 import { getCategories } from "../db/categories";
 import { getDb, migrate, type Db } from "../db/client";
-import { createUser, listInstallmentPayments, listTxns, updateUser, upsertFixedItem } from "../db/repo";
+import {
+  createUser,
+  ensureSalary,
+  getUser,
+  listInstallmentPayments,
+  listScheduledInstallments,
+  listTxns,
+  updateUser,
+  upsertFixedItem,
+} from "../db/repo";
 import { ChannelLedgerConflict, channelOverview } from "./channel-ledger";
+import { toInstallmentsState } from "./installment-state";
 import {
   createInstallmentPlan,
   InstallmentNotFoundError,
@@ -64,6 +76,11 @@ function pay(planId: number, over: Partial<{ amount: number; date: string; batch
 async function cashRemaining(): Promise<number> {
   const overview = await channelOverview(db, userId, TODAY, TODAY);
   return overview.channels.find((channel) => channel.channelId === cash)!.remaining;
+}
+
+/** The user's whole schedule, as the budget reads it. */
+async function installmentsState() {
+  return toInstallmentsState(await listScheduledInstallments(db, userId), await listInstallmentPayments(db, userId));
 }
 
 /** The dated rows of a plan, as the schedule the user reviewed. */
@@ -265,6 +282,151 @@ describe("payment", () => {
     expect(await listInstallmentPayments(db, userId, created.id)).toHaveLength(0);
     expect((await db.getTxnChannelState(userId, result.transactionId))?.deletedAt).not.toBeNull();
     expect((await listDaftar(db, userId, TODAY)).plans[0]!.remainingAmount).toBe(450_000);
+  });
+
+  it("undoes a partial payment: the row goes back to unpaid and its reserve comes back", async () => {
+    const created = await plan();
+    const channel = await cashRemaining();
+    const result = await pay(created.id, { amount: 60_000 });
+    expect((await listDaftar(db, userId, TODAY)).plans[0]!.rows[0]).toMatchObject({ status: "partially_paid", paidAmount: 60_000 });
+
+    expect(await undoInstallmentPayment(db, userId, result.paymentId, TODAY)).toBe(true);
+    expect(await cashRemaining()).toBe(channel);
+    const daftar = await listDaftar(db, userId, TODAY);
+    expect(daftar.plans[0]!.rows[0]).toMatchObject({ status: "unpaid", paidAmount: 0 });
+    expect(daftar.reservedThisCycle).toBe(150_000);
+    expect(daftar.paidThisCycle).toBe(0);
+  });
+});
+
+describe("partial and early payments", () => {
+  it("takes a part of the row and keeps the rest reserved", async () => {
+    const created = await plan();
+    const before = safeToSpend(await buildSnapshot(db, userId, TODAY));
+    const preview = await previewInstallmentPayment(db, userId, created.id, { amount: 60_000, date: TODAY }, TODAY);
+    expect(preview).toMatchObject({
+      rowId: created.rows[0]!.id,
+      amount: 60_000,
+      unpaidBefore: 150_000,
+      unpaidAfter: 90_000,
+      rowStatusAfter: "partially_paid",
+      remainingAmountBefore: 450_000,
+      remainingAmountAfter: 390_000,
+      reserveBefore: 150_000,
+      reserveAfter: 90_000,
+    });
+    // The actual spending replaces the reserve it settles: Safe-to-Spend does not move.
+    expect(preview.safeToSpendAfter.available).toBe(before.available);
+
+    const result = await pay(created.id, { amount: 60_000 });
+    expect(result.amount).toBe(60_000);
+    const expense = (await listTxns(db, userId, "2026-12-25", "2027-01-24")).find((txn) => txn.id === result.transactionId);
+    expect(expense).toMatchObject({ amount: 60_000, type: "expense" });
+
+    const daftar = await listDaftar(db, userId, TODAY);
+    expect(daftar.plans[0]).toMatchObject({ remainingAmount: 390_000, remainingCount: 3, paidCount: 0, completed: false });
+    expect(daftar.plans[0]!.rows[0]).toMatchObject({ status: "partially_paid", paidAmount: 60_000 });
+    expect(daftar.reservedThisCycle).toBe(90_000);
+    expect(daftar.paidThisCycle).toBe(60_000);
+    expect(safeToSpend(await buildSnapshot(db, userId, TODAY)).available).toBe(before.available);
+  });
+
+  it("refuses more than the row's unpaid amount and changes nothing", async () => {
+    const created = await plan();
+    const channel = await cashRemaining();
+    await expect(pay(created.id, { amount: 150_001 })).rejects.toBeInstanceOf(InstallmentValidationError);
+    expect(await cashRemaining()).toBe(channel);
+    expect(await listInstallmentPayments(db, userId, created.id)).toHaveLength(0);
+    expect((await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense")).toEqual([]);
+    expect((await listDaftar(db, userId, TODAY)).plans[0]!.remainingAmount).toBe(450_000);
+  });
+
+  it("keeps the batch free after a refusal, so the user can fix the amount and retry", async () => {
+    const created = await plan();
+    await expect(pay(created.id, { amount: 150_001, batchId: "retry" })).rejects.toBeInstanceOf(InstallmentValidationError);
+
+    const first = await pay(created.id, { amount: 60_000, batchId: "retry" });
+    expect(first.replayed).toBe(false);
+    // The same Confirm twice returns the first payment instead of charging the channel twice.
+    const again = await pay(created.id, { amount: 60_000, batchId: "retry" });
+    expect(again).toMatchObject({ paymentId: first.paymentId, transactionId: first.transactionId, replayed: true });
+    expect(await listInstallmentPayments(db, userId, created.id)).toHaveLength(1);
+  });
+
+  it("pays a future row early and leaves the other rows alone", async () => {
+    const created = await plan();
+    const today = "2027-01-25";
+    const rowId = created.rows[2]!.id;
+    await payInstallment(db, userId, created.id, { rowId, amount: 150_000, date: today, batchId: "early" }, today);
+
+    const daftar = await listDaftar(db, userId, today);
+    expect(daftar.plans[0]!.rows.map((row) => row.status)).toEqual(["unpaid", "unpaid", "settled"]);
+    expect(daftar.plans[0]!.remainingAmount).toBe(300_000);
+    expect(daftar.plans[0]!.nextDue).toEqual({ rowId: created.rows[0]!.id, dueDate: "2027-01-24", amount: 150_000 });
+    // The early payment spends this cycle's money now: the row it paid reserves nothing in this
+    // cycle, and the two open rows still reserve theirs.
+    expect(daftar.paidThisCycle).toBe(150_000);
+    expect(daftar.reservedThisCycle).toBe(300_000);
+
+    const state = await installmentsState();
+    // The paid row reserves nothing in the cycle it was due in: only the two open rows do.
+    expect(installmentImpact(state, cycleFor("2027-03-01", 25), today)).toMatchObject({ actual: 0, reserve: 300_000 });
+  });
+
+  it("keeps the closed cycle's reserve when the payment lands after payday", async () => {
+    const today = "2027-01-26";
+    const created = await plan({ nextDueDate: "2027-01-24", paymentsRemaining: 1 });
+    await payInstallment(db, userId, created.id, { amount: 150_000, date: today, batchId: "late" }, today);
+
+    const state = await installmentsState();
+    // The closed cycle keeps what it reserved through its end.
+    expect(installmentImpact(state, cycleFor("2026-12-25", 25), today)).toMatchObject({ actual: 0, reserve: 150_000 });
+    // The payment replaces the overdue reserve in the cycle it was dated in.
+    expect(installmentImpact(state, cycleFor(today, 25), today)).toMatchObject({ actual: 150_000, reserve: 0 });
+  });
+
+  it("backdates the payment across payday and recomputes both cycles", async () => {
+    const today = "2027-01-26";
+    const created = await plan({ nextDueDate: "2027-01-24", paymentsRemaining: 1 });
+    // The closed cycle has its own salary, so a payment dated inside it can be paid from it.
+    await ensureSalary(db, userId, cycleFor("2026-12-25", 25), { user: await getUser(db, userId) });
+    await payInstallment(db, userId, created.id, { amount: 150_000, date: "2027-01-23", batchId: "backdated" }, today);
+
+    const state = await installmentsState();
+    // The row settles before payday: the closed cycle spends what it reserved, and the new cycle
+    // carries no overdue reserve.
+    expect(installmentImpact(state, cycleFor("2026-12-25", 25), today)).toMatchObject({ actual: 150_000, reserve: 0 });
+    expect(installmentImpact(state, cycleFor(today, 25), today)).toMatchObject({ actual: 0, reserve: 0 });
+  });
+
+  it("carries a partial payment across payday: 600 of 1,500 before it, the 900 after it", async () => {
+    const today = "2027-01-26";
+    const created = await plan({ nextDueDate: "2027-01-24", paymentsRemaining: 1 });
+    // The closed cycle has its own salary, so a payment dated inside it can be paid from it.
+    await ensureSalary(db, userId, cycleFor("2026-12-25", 25), { user: await getUser(db, userId) });
+    const closed = cycleFor("2026-12-25", 25);
+    const current = cycleFor(today, 25);
+
+    // 600 of the 1,500 before payday: the row keeps 900 unpaid, and the closed cycle holds the
+    // rest of what it reserved.
+    await payInstallment(db, userId, created.id, { amount: 60_000, date: "2026-12-30", batchId: "part-before" }, today);
+    let state = await installmentsState();
+    expect(installmentImpact(state, closed, today)).toMatchObject({ actual: 60_000, reserve: 90_000 });
+    // The overdue 900 carries into the new cycle's reserve.
+    expect(installmentImpact(state, current, today)).toMatchObject({ actual: 0, reserve: 90_000 });
+    const open = await listDaftar(db, userId, today);
+    expect(open.plans[0]!.rows[0]).toMatchObject({ status: "partially_paid", paidAmount: 60_000 });
+    expect(open.plans[0]!.remainingAmount).toBe(90_000);
+
+    // The rest after payday replaces the overdue reserve in the new cycle, and the closed cycle
+    // keeps what it reserved through its end.
+    await payInstallment(db, userId, created.id, { amount: 90_000, date: "2027-01-26", batchId: "rest-after" }, today);
+    state = await installmentsState();
+    expect(installmentImpact(state, closed, today)).toMatchObject({ actual: 60_000, reserve: 90_000 });
+    expect(installmentImpact(state, current, today)).toMatchObject({ actual: 90_000, reserve: 0 });
+    const settled = await listDaftar(db, userId, today);
+    expect(settled.plans[0]!.rows[0]).toMatchObject({ status: "settled", paidAmount: 150_000 });
+    expect(settled.plans[0]!.remainingAmount).toBe(0);
   });
 });
 

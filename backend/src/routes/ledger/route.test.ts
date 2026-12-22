@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
-import { createUser, insertTxns } from "@/db/repo";
+import { createUser, insertTxns, updateUser } from "@/db/repo";
+import { createInstallmentPlan, payInstallment } from "@/services/installments";
 import type { AppEnv } from "@/auth/middleware";
 import { Hono } from "hono";
 import { ledgerRoute } from "./route";
@@ -130,5 +131,36 @@ describe("GET /api/ledger", () => {
   ])("rejects malformed %s with 400", async (url) => {
     const app = makeApp();
     expect((await app.request(url)).status).toBe(400);
+  });
+
+  it("marks the expenses that pay an installment, and leaves the others plain", async () => {
+    const cash = (await db.createSpendingChannel(userId, "Cash", "cash")).id;
+    await updateUser(db, userId, { incomeReceivingChannelId: cash, lastSpendingChannelId: cash });
+    const shoppingId = (await getCategories(db)).find((c) => c.key === "shopping")!.id;
+    const plan = await createInstallmentPlan(db, userId, "2026-12-02", {
+      name: "Phone",
+      categoryId: shoppingId,
+      monthlyAmount: 150_000,
+      nextDueDate: "2026-12-24",
+      paymentsRemaining: 2,
+    });
+    const payment = await payInstallment(
+      db,
+      userId,
+      plan.id,
+      { amount: 150_000, date: "2026-12-02", batchId: "linked", categoryId: shoppingId, spendingChannelId: cash },
+      "2026-12-02",
+    );
+
+    const app = makeApp();
+    const res = await app.request("/api/ledger?today=2026-12-02");
+    const body = (await res.json()) as {
+      rows: { id: number; installment: { planId: number; planName: string; rowId: number; sequence: number } | null }[];
+    };
+    const linked = body.rows.find((row) => row.id === payment.transactionId);
+    expect(linked?.installment).toMatchObject({ planId: plan.id, planName: "Phone", sequence: 1 });
+    // An ordinary expense carries no attribution.
+    const ordinary = body.rows.find((row) => row.id !== payment.transactionId && row.installment === null);
+    expect(ordinary).toBeTruthy();
   });
 });

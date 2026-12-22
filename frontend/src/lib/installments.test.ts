@@ -8,6 +8,7 @@ import {
   equalDrafts,
   namedDate,
   planBase,
+  paymentAmount,
   progressWindow,
   rowStatusKey,
   storedOverrides,
@@ -50,6 +51,24 @@ describe("rowStatusKey", () => {
     ["settled", "daftarSettled"],
   ] as const)("labels %s", (status, key) => {
     expect(rowStatusKey(status)).toBe(key);
+  });
+});
+
+describe("paymentAmount", () => {
+  it("reads the amount the user typed", () => {
+    expect(paymentAmount("600", 150_000)).toEqual({ piasters: 60_000, over: false });
+    expect(paymentAmount("1,250.50", 150_000)).toEqual({ piasters: 125_050, over: false });
+  });
+
+  it("flags an amount above what the row still owes", () => {
+    expect(paymentAmount("1,500", 150_000)).toEqual({ piasters: 150_000, over: false });
+    expect(paymentAmount("1,500.01", 150_000)).toEqual({ piasters: 150_001, over: true });
+  });
+
+  it("has no amount for text that is not a positive number", () => {
+    expect(paymentAmount("", 150_000)).toEqual({ piasters: null, over: false });
+    expect(paymentAmount("abc", 150_000)).toEqual({ piasters: null, over: false });
+    expect(paymentAmount("0", 150_000)).toEqual({ piasters: null, over: false });
   });
 });
 

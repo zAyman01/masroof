@@ -3,6 +3,14 @@ import type { SafeToSpend } from "@masroof/domain/formulas";
 import type { CyclePoint, DailySeries } from "@masroof/domain/series";
 import type { Category, Cycle, Nature, Piasters, Txn } from "@masroof/domain/types";
 
+/** Which installment a linked expense pays: the plan it settles and the row inside it. */
+export type InstallmentAttribution = {
+  planId: number;
+  planName: string;
+  rowId: number;
+  sequence: number;
+};
+
 export type LedgerRow = {
   id: number;
   date: string;
@@ -15,6 +23,8 @@ export type LedgerRow = {
   nameEn: string;
   note: string;
   merchantNorm: string;
+  /** The installment this expense pays, when it is linked to one. */
+  installment?: InstallmentAttribution | null;
 };
 
 /** Ledger rows, newest first: date descending, then id descending. */
@@ -35,6 +45,7 @@ export function ledgerRows(txns: Txn[], categories: Record<number, Category>): L
         nameEn: c?.nameEn ?? "",
         note: t.note,
         merchantNorm: t.merchantNorm,
+        installment: null,
       };
     });
 }

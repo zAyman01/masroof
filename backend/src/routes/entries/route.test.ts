@@ -1,7 +1,24 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { cycleFor } from "@masroof/domain/cycle";
+import { installmentImpact } from "@masroof/domain/installments";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
-import { createUser, getMerchantMemory, insertEvidence, listEvidenceForTxns, listTxns } from "@/db/repo";
+import {
+  createUser,
+  ensureSalary,
+  getMerchantMemory,
+  getUser,
+  insertEvidence,
+  listEvidenceForTxns,
+  listInstallmentPayments,
+  listScheduledInstallments,
+  listTxns,
+  updateUser,
+} from "@/db/repo";
+import { buildSnapshot } from "@/services/ledger";
+import { channelOverview } from "@/services/channel-ledger";
+import { createInstallmentPlan, listDaftar, payInstallment } from "@/services/installments";
+import { toInstallmentsState } from "@/services/installment-state";
 import { handleDeleteEntry, handlePatchEntry } from "./[id]/handler";
 import { handleEntries, type EntriesDeps } from "./handler";
 
@@ -261,5 +278,176 @@ describe("DELETE / PATCH /api/entries/[id]", () => {
 
   it("409 when there is no profile", async () => {
     expect((await handleDeleteEntry("1", null, deps())).status).toBe(409);
+  });
+});
+
+describe("installment payments in the Ledger", () => {
+  const TODAY = "2027-01-10";
+  let cash: number;
+
+  beforeEach(async () => {
+    cash = (await db.createSpendingChannel(userId, "Cash", "cash")).id;
+    await updateUser(db, userId, { incomeReceivingChannelId: cash, lastSpendingChannelId: cash });
+    // The salary lands on Cash, so the channel has money to spend.
+    await buildSnapshot(db, userId, TODAY);
+  });
+
+  /** A one-payment plan, paid from the plan page. */
+  async function paidPlan(today: string, date: string, batchId: string) {
+    const created = await createInstallmentPlan(db, userId, today, {
+      name: "Phone",
+      categoryId: cat.shopping!,
+      monthlyAmount: 150_000,
+      nextDueDate: "2027-01-24",
+      paymentsRemaining: 1,
+    });
+    const payment = await payInstallment(
+      db,
+      userId,
+      created.id,
+      { amount: 150_000, date, batchId, categoryId: cat.shopping!, spendingChannelId: cash },
+      today,
+    );
+    return { plan: created, payment };
+  }
+
+  /** The user's whole schedule, as the budget reads it. */
+  async function installmentsState() {
+    return toInstallmentsState(await listScheduledInstallments(db, userId), await listInstallmentPayments(db, userId));
+  }
+
+  /** What the Cash channel still holds this cycle. */
+  async function cashRemaining(): Promise<number> {
+    const overview = await channelOverview(db, userId, TODAY, TODAY);
+    return overview.channels.find((channel) => channel.channelId === cash)!.remaining;
+  }
+
+  it("reopens the row and the completed plan when the payment is deleted, and puts them back on restore", async () => {
+    const { payment } = await paidPlan(TODAY, TODAY, "installment");
+    const paid = await listDaftar(db, userId, TODAY);
+    expect(paid.plans[0]).toMatchObject({ completed: true, remainingAmount: 0 });
+    expect(paid.plans[0]!.rows[0]).toMatchObject({ status: "settled", paidAmount: 150_000 });
+    expect(paid.reservedThisCycle).toBe(0);
+
+    const del = await handleDeleteEntry(String(payment.transactionId), userId, deps());
+    expect(del.status).toBe(200);
+    const deleted = await listDaftar(db, userId, TODAY);
+    expect(deleted.plans[0]).toMatchObject({ completed: false, remainingAmount: 150_000 });
+    expect(deleted.plans[0]!.rows[0]).toMatchObject({ status: "unpaid", paidAmount: 0 });
+    expect(deleted.reservedThisCycle).toBe(150_000);
+
+    const restore = await handlePatchEntry(patch({ restore: true }), String(payment.transactionId), userId, deps());
+    expect(restore.status).toBe(200);
+    const restored = await listDaftar(db, userId, TODAY);
+    expect(restored.plans[0]).toMatchObject({ completed: true, remainingAmount: 0 });
+    expect(restored.plans[0]!.rows[0]).toMatchObject({ status: "settled", paidAmount: 150_000 });
+    expect(restored.reservedThisCycle).toBe(0);
+  });
+
+  it("refuses an edit that would exceed the row it pays, and changes nothing", async () => {
+    const { payment } = await paidPlan(TODAY, TODAY, "installment");
+    const res = await handlePatchEntry(patch({ amount: 2000 }), String(payment.transactionId), userId, deps());
+    expect(res.status).toBe(400);
+
+    const expense = (await listTxns(db, userId, "2026-12-25", "2027-01-24")).find((txn) => txn.id === payment.transactionId);
+    expect(expense?.amount).toBe(150_000);
+    const daftar = await listDaftar(db, userId, TODAY);
+    expect(daftar.plans[0]).toMatchObject({ completed: true, remainingAmount: 0 });
+    expect(daftar.plans[0]!.rows[0]).toMatchObject({ status: "settled", paidAmount: 150_000 });
+  });
+
+  it("follows an edit that lowers the payment and reopens the row", async () => {
+    const { payment } = await paidPlan(TODAY, TODAY, "installment");
+    const res = await handlePatchEntry(patch({ amount: 600 }), String(payment.transactionId), userId, deps());
+    expect(res.status).toBe(200);
+
+    const expense = (await listTxns(db, userId, "2026-12-25", "2027-01-24")).find((txn) => txn.id === payment.transactionId);
+    expect(expense?.amount).toBe(60_000);
+    const daftar = await listDaftar(db, userId, TODAY);
+    expect(daftar.plans[0]).toMatchObject({ completed: false, remainingAmount: 90_000 });
+    expect(daftar.plans[0]!.rows[0]).toMatchObject({ status: "partially_paid", paidAmount: 60_000 });
+    expect(daftar.reservedThisCycle).toBe(90_000);
+  });
+
+  it("moves the payment's cycle when its date is edited, and recomputes both cycles", async () => {
+    const today = "2027-01-26";
+    // The closed cycle has its own salary, so a payment dated inside it can be paid from it.
+    await ensureSalary(db, userId, cycleFor("2026-12-25", 25), { user: await getUser(db, userId) });
+    await buildSnapshot(db, userId, today);
+    const { payment } = await paidPlan(today, "2027-01-26", "late");
+    const closed = cycleFor("2026-12-25", 25);
+    const current = cycleFor(today, 25);
+
+    let state = await installmentsState();
+    expect(installmentImpact(state, closed, today)).toMatchObject({ actual: 0, reserve: 150_000 });
+    expect(installmentImpact(state, current, today)).toMatchObject({ actual: 150_000, reserve: 0 });
+
+    // Back-dating the payment across payday recomputes both cycles.
+    const res = await handlePatchEntry(patch({ date: "2027-01-23" }), String(payment.transactionId), userId, deps());
+    expect(res.status).toBe(200);
+    state = await installmentsState();
+    expect(installmentImpact(state, closed, today)).toMatchObject({ actual: 150_000, reserve: 0 });
+    expect(installmentImpact(state, current, today)).toMatchObject({ actual: 0, reserve: 0 });
+  });
+
+  it("refuses to restore a payment the row was paid again, and debits the channel once", async () => {
+    const { plan, payment } = await paidPlan(TODAY, TODAY, "installment");
+    // Undo the payment: the row opens again.
+    expect((await handleDeleteEntry(String(payment.transactionId), userId, deps())).status).toBe(200);
+    // The user pays the reopened row again.
+    await payInstallment(
+      db,
+      userId,
+      plan.id,
+      { amount: 150_000, date: TODAY, batchId: "again", categoryId: cat.shopping!, spendingChannelId: cash },
+      TODAY,
+    );
+    const channel = await cashRemaining();
+
+    // Restoring the first payment would collect the row twice: it fails and changes nothing.
+    const res = await handlePatchEntry(patch({ restore: true }), String(payment.transactionId), userId, deps());
+    expect(res.status).toBe(400);
+    expect(await cashRemaining()).toBe(channel);
+    expect((await db.getTxnChannelState(userId, payment.transactionId))?.deletedAt).not.toBeNull();
+
+    const daftar = await listDaftar(db, userId, TODAY);
+    expect(daftar.plans[0]!.rows[0]).toMatchObject({ status: "settled", paidAmount: 150_000 });
+    expect(daftar.plans[0]!.remainingAmount).toBe(0);
+    expect(await listInstallmentPayments(db, userId)).toHaveLength(2);
+  });
+
+  it("refuses to turn a linked installment payment into income", async () => {
+    const { payment } = await paidPlan(TODAY, TODAY, "installment");
+    const res = await handlePatchEntry(
+      patch({ type: "income", categoryKey: "salary" }),
+      String(payment.transactionId),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(400);
+
+    const expense = (await listTxns(db, userId, "2026-12-25", "2027-01-24")).find((txn) => txn.id === payment.transactionId);
+    expect(expense).toMatchObject({ type: "expense", amount: 150_000, categoryId: cat.shopping });
+    const daftar = await listDaftar(db, userId, TODAY);
+    expect(daftar.plans[0]!.rows[0]).toMatchObject({ status: "settled", paidAmount: 150_000 });
+  });
+
+  it("rolls back an edit that would leave the channel negative, the allocation included", async () => {
+    const { payment } = await paidPlan(TODAY, TODAY, "installment");
+    const empty = (await db.createSpendingChannel(userId, "Empty", "empty")).id;
+    const res = await handlePatchEntry(
+      patch({ amount: 1000, spendingChannelId: empty }),
+      String(payment.transactionId),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(409);
+
+    // Nothing moved: the expense keeps its amount and its channel, and so does the row's allocation.
+    const expense = (await listTxns(db, userId, "2026-12-25", "2027-01-24")).find((txn) => txn.id === payment.transactionId);
+    expect(expense).toMatchObject({ amount: 150_000, spendingChannelId: cash });
+    expect((await listInstallmentPayments(db, userId)).map((link) => link.amount)).toEqual([150_000]);
+    const daftar = await listDaftar(db, userId, TODAY);
+    expect(daftar.plans[0]!.rows[0]).toMatchObject({ status: "settled", paidAmount: 150_000 });
   });
 });

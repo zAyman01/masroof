@@ -1,5 +1,7 @@
 import type { DictKey, Lang } from "./i18n";
 import { addMonthsClamped, applyScheduleChange, equalSchedule, scheduleTotal } from "@masroof/domain/installments";
+import { egpTextToPiasters } from "./drafts";
+import type { Piasters } from "@masroof/domain/types";
 
 /**
  * One payment of the schedule being entered or edited: its date, its amount, and the stored row
@@ -154,4 +156,15 @@ export function namedDate(date: string, lang: Lang): string {
 export function rowStatusKey(status: "unpaid" | "partially_paid" | "settled"): DictKey {
   if (status === "settled") return "daftarSettled";
   return status === "partially_paid" ? "daftarPartial" : "daftarUnpaid";
+}
+
+/**
+ * The payment amount the user typed: the piasters it means, and whether it is more than the row
+ * still owes. A payment never spills into another installment, so an amount above the remainder
+ * is refused instead of being trimmed.
+ */
+export function paymentAmount(text: string, unpaid: Piasters): { piasters: Piasters | null; over: boolean } {
+  const piasters = egpTextToPiasters(text);
+  if (piasters === null) return { piasters: null, over: false };
+  return { piasters, over: piasters > unpaid };
 }
