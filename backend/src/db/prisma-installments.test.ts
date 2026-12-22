@@ -31,6 +31,10 @@ function stubClient(present: boolean) {
       findFirst: record("installmentSettlement.findFirst", null),
     },
     installmentSettlementAllocation: { findMany: record("installmentSettlementAllocation.findMany", []) },
+    fixedItemRetirement: {
+      findMany: record("fixedItemRetirement.findMany", []),
+      findFirst: record("fixedItemRetirement.findFirst", null),
+    },
     scheduledInstallment: {
       findMany: record("scheduledInstallment.findMany", []),
       deleteMany: record("scheduledInstallment.deleteMany", { count: 0 }),
@@ -164,5 +168,18 @@ describe("the installment tables that are added by hand", () => {
 
     expect(await db.deleteInstallmentPlan(1, 2)).toBe(false);
     expect(callsTo(calls, "installmentPlan.deleteMany")).toHaveLength(0);
+  });
+
+  it("asks the catalog before it queries the retirement table, and finds nothing while it is missing", async () => {
+    const { client, calls } = stubClient(false);
+    const db = dbOf(client);
+
+    expect(await db.listFixedItemRetirements(1)).toEqual([]);
+    expect(await db.findFixedItemRetirementByRequest(1, "move-1")).toBeNull();
+
+    // The catalog was asked, and nothing was queried against a table that is not there.
+    expect(callsTo(calls, "$queryRaw").length).toBeGreaterThan(0);
+    expect(callsTo(calls, "fixedItemRetirement.findMany")).toHaveLength(0);
+    expect(callsTo(calls, "fixedItemRetirement.findFirst")).toHaveLength(0);
   });
 });

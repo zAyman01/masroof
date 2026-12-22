@@ -14,7 +14,20 @@ export type LedgerSnapshot = {
   /** Completed cycles, most recent first, at most 6. */
   past: CycleData[];
   categories: Record<number, Category>;
-  fixedItems: { categoryId: number; expected: Piasters }[];
+  /**
+   * The monthly commitments, active ones and retired ones together.
+   *
+   * A cost that was moved into an installment plan keeps its row: it stops reserving from the
+   * cycle the move happened in, so the cycles that closed before it keep the reserve they had.
+   */
+  fixedItems: {
+    /** The cost's own id: it is what a move retires. */
+    id?: number;
+    categoryId: number;
+    expected: Piasters;
+    /** The Pay Cycle the cost stopped reserving from; unset while the cost is still active. */
+    retiredFrom?: string | null;
+  }[];
   /** Scheduled installments and the payments linked to them; absent means none. */
   installments?: InstallmentsState;
   goals: {

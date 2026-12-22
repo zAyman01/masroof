@@ -7,8 +7,10 @@ import {
   handleGetDaftar,
   handleGetLinkable,
   handleLinkExpense,
+  handleMoveFixedItem,
   handlePayInstallment,
   handlePostPlan,
+  handlePreviewFixedItemMove,
   handlePreviewCancellation,
   handlePreviewPayment,
   handlePreviewRestore,
@@ -73,4 +75,10 @@ installmentsRoute.post("/:id/restore/preview", (c) =>
 );
 installmentsRoute.post("/:id/restore", (c) =>
   handleRestorePlan(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/fixed-items/:id/move/preview", (c) =>
+  handlePreviewFixedItemMove(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/fixed-items/:id/move", (c) =>
+  handleMoveFixedItem(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
 );

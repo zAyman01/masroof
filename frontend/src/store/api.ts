@@ -14,6 +14,10 @@ import type {
   InstallmentPlanDto,
   LinkableCursor,
   LinkableExpensesDto,
+  MoveFixedItemBody,
+  MovePreviewBody,
+  MovePreviewDto,
+  MoveResultDto,
   PaymentPreviewDto,
   PaymentResultDto,
   RestorePreviewDto,
@@ -461,6 +465,26 @@ export const apiSlice = createApi({
       query: (id) => ({ url: `installments/${id}`, method: "DELETE" }),
       invalidatesTags: ["Installments", "Dashboard"],
     }),
+    /** What moving a Fixed Cost into an installment plan would do. Nothing is written. */
+    previewFixedItemMove: builder.mutation<MovePreviewDto, { fixedItemId: number } & MovePreviewBody>({
+      query: ({ fixedItemId, ...body }) => ({
+        url: `installments/fixed-items/${fixedItemId}/move/preview`,
+        method: "POST",
+        body,
+      }),
+    }),
+    /**
+     * Moves a Fixed Cost into an installment plan: the cost is retired from the current cycle
+     * onward and exactly one plan is activated. A replayed request returns the first move.
+     */
+    moveFixedItemToInstallments: builder.mutation<MoveResultDto, { fixedItemId: number } & MoveFixedItemBody>({
+      query: ({ fixedItemId, ...body }) => ({
+        url: `installments/fixed-items/${fixedItemId}/move`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Installments", "Settings", "Dashboard", "Ledger", "Channels"],
+    }),
     createChannelTransfer: builder.mutation<unknown, { date: string; amount: number; fromChannelId: number; toChannelId: number; note: string; batchId: string }>({
       query: (body) => ({ url: "channel-transfers", method: "POST", body }),
       invalidatesTags: ["Channels", "Dashboard", "Ledger"],
@@ -564,6 +588,8 @@ export const {
   usePreviewInstallmentRestoreMutation,
   useRestoreInstallmentPlanMutation,
   useDeleteInstallmentPlanMutation,
+  usePreviewFixedItemMoveMutation,
+  useMoveFixedItemToInstallmentsMutation,
   useCreateChannelTransferMutation,
   useAssignEntryChannelMutation,
   useUpdateEntryMutation,

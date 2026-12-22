@@ -2,7 +2,7 @@ import { daysRemaining, monthsBetween } from "./cycle";
 import { installmentImpact, linkedInstallmentTxnIds } from "./installments";
 import { divRoundHalfUp } from "./money";
 import type { CycleData, LedgerSnapshot } from "./snapshot";
-import type { Piasters, Txn } from "./types";
+import type { Cycle, Piasters, Txn } from "./types";
 
 /** Completed cycles used for the goal-plan surplus and spend means. */
 const SURPLUS_CYCLES = 3;
@@ -73,10 +73,12 @@ function perDay(available: Piasters, days: number): Piasters {
  * `safeToSpend` leaves the payments in reserved categories out of its variable sum, so
  * money is never counted twice.
  * `txns` defaults to the current cycle; pass a completed cycle's txns to get that cycle's fixed total.
+ * `cycle` defaults to the current cycle too: it says which costs still reserve there.
  */
-export function fixedTotal(s: LedgerSnapshot, txns: Txn[] = s.current.txns): Piasters {
+export function fixedTotal(s: LedgerSnapshot, txns: Txn[] = s.current.txns, cycle: Cycle = s.current.cycle): Piasters {
   const expected = new Map<number, Piasters>();
   for (const f of s.fixedItems) {
+    if (!costReservesInCycle(f, cycle)) continue;
     expected.set(f.categoryId, (expected.get(f.categoryId) ?? 0) + f.expected);
   }
   // A linked installment payment is budgeted by the schedule, not by its category: counting it
@@ -97,6 +99,17 @@ export function fixedTotal(s: LedgerSnapshot, txns: Txn[] = s.current.txns): Pia
   return total;
 }
 
+/**
+ * Whether a fixed cost still reserves money in a Pay Cycle.
+ *
+ * A cost that was moved into an installment plan stops reserving from the cycle the move
+ * happened in: the cycles that closed before it keep the reserve they had, and the current cycle
+ * and the ones after it do not reserve it any more.
+ */
+export function costReservesInCycle(cost: LedgerSnapshot["fixedItems"][number], cycle: Cycle): boolean {
+  return cost.retiredFrom == null || cycle.start < cost.retiredFrom;
+}
+
 /** SPEC §8 safe to spend for the current cycle. */
 export function safeToSpend(s: LedgerSnapshot): SafeToSpend {
   const txns = s.current.txns;
@@ -105,7 +118,9 @@ export function safeToSpend(s: LedgerSnapshot): SafeToSpend {
   const goal = sum(s.goals.map((g) => g.monthlyContribution));
   // A fixed item's reserve already covers its category's payments (fixedTotal takes the
   // larger of expected and paid), so those expenses must not be subtracted again here.
-  const reserved = new Set(s.fixedItems.map((f) => f.categoryId));
+  const reserved = new Set(
+    s.fixedItems.filter((f) => costReservesInCycle(f, s.current.cycle)).map((f) => f.categoryId),
+  );
   const linked = linkedInstallmentTxnIds(s.installments);
   const variable = sum(
     txns

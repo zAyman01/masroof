@@ -33,6 +33,7 @@ import type {
   FindingStateRow,
   FixedItem,
   FixedItemInput,
+  FixedItemRetirement,
   InstallmentFrequency,
   InstallmentCancellation,
   InstallmentPlan,
@@ -45,6 +46,7 @@ import type {
   NewInstallmentCancellation,
   NewInstallmentSettlement,
   NewInstallmentSettlementAllocation,
+  NewFixedItemRetirement,
   NewScheduledInstallment,
   ScheduledInstallment,
   ScheduledInstallmentRow,
@@ -85,6 +87,8 @@ const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownR
 const CANCELLATION_TABLE = "installment_cancellations";
 const SETTLEMENT_TABLE = "installment_settlements";
 const ALLOCATION_TABLE = "installment_settlement_allocations";
+/** The table the Fixed Costs moved into installment plans are recorded in. */
+const RETIREMENT_TABLE = "fixed_item_retirements";
 
 /** PostgreSQL implementation of the repository seam, backed by generated Prisma Client. */
 type TxnRow = {
@@ -943,6 +947,67 @@ export class PrismaDb implements Db {
   async deleteFixedItem(userId: number, id: number): Promise<boolean> {
     const result = await this.client.fixedItem.deleteMany({ where: { id, userId } });
     return result.count > 0;
+  }
+
+  /**
+   * The costs that were moved into an installment plan.
+   *
+   * The table is added by hand, so the read asks the catalog instead of querying a table that is
+   * not there: before the migration no cost was ever moved, so the list is empty.
+   */
+  async listFixedItemRetirements(userId: number): Promise<FixedItemRetirement[]> {
+    if (!(await this.optionalRelationExists(RETIREMENT_TABLE, "retired_at"))) return [];
+    const rows = await this.client.fixedItemRetirement.findMany({ where: { userId }, orderBy: { id: "asc" } });
+    return rows.map((row) => ({
+      id: row.id,
+      fixedItemId: row.fixedItemId,
+      name: row.name,
+      categoryId: row.categoryId,
+      expectedAmount: row.expectedAmount,
+      retiredAt: row.retiredAt,
+      retiredFrom: row.retiredFrom,
+      planId: row.planId,
+      requestId: row.requestId,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  /** The retirement of one request: it is what makes a retried move safe. */
+  async findFixedItemRetirementByRequest(userId: number, requestId: string): Promise<FixedItemRetirement | null> {
+    if (!(await this.optionalRelationExists(RETIREMENT_TABLE, "retired_at"))) return null;
+    const row = await this.client.fixedItemRetirement.findFirst({ where: { userId, requestId } });
+    if (!row) return null;
+    return {
+      id: row.id,
+      fixedItemId: row.fixedItemId,
+      name: row.name,
+      categoryId: row.categoryId,
+      expectedAmount: row.expectedAmount,
+      retiredAt: row.retiredAt,
+      retiredFrom: row.retiredFrom,
+      planId: row.planId,
+      requestId: row.requestId,
+      createdAt: row.createdAt,
+    };
+  }
+
+  async insertFixedItemRetirement(userId: number, row: NewFixedItemRetirement): Promise<number> {
+    const created = await this.client.fixedItemRetirement.create({
+      data: {
+        userId,
+        fixedItemId: row.fixedItemId,
+        name: row.name,
+        categoryId: row.categoryId,
+        expectedAmount: row.expectedAmount,
+        retiredAt: row.retiredAt,
+        retiredFrom: row.retiredFrom,
+        planId: row.planId,
+        requestId: row.requestId,
+        createdAt: nowSec(),
+      },
+      select: { id: true },
+    });
+    return created.id;
   }
 
   async listInstallmentPlans(userId: number): Promise<InstallmentPlan[]> {

@@ -2,6 +2,7 @@ import { getCategories } from "../db/categories";
 import type { Db } from "../db/client";
 import {
   ensureSalary,
+  listFixedItemRetirements,
   getUser,
   listFixedItems,
   listGoals,
@@ -33,7 +34,7 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
   const cycles = completedCycles(today, user.payDay, CONFIG.lookbackCycles);
   const rangeStart = cycles.length > 0 ? cycles[cycles.length - 1]!.start : cycle.start;
 
-  const [allTxns, fixedItems, goals, scheduled, installmentPayments, installmentAllocations, installmentCancellations] = await Promise.all([
+  const [allTxns, fixedItems, goals, scheduled, installmentPayments, installmentAllocations, installmentCancellations, retirements] = await Promise.all([
     listTxns(db, userId, rangeStart, cycle.end),
     listFixedItems(db, userId),
     listGoals(db, userId),
@@ -41,6 +42,7 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
     listInstallmentPayments(db, userId),
     listInstallmentSettlementAllocations(db, userId),
     listInstallmentCancellations(db, userId),
+    listFixedItemRetirements(db, userId),
   ]);
 
   const currentTxns: Txn[] = [];
@@ -71,7 +73,17 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
     current: { cycle, txns: currentTxns },
     past: past.slice(0, oldest + 1),
     categories: Object.fromEntries(categoryList.map((c) => [c.id, c])),
-    fixedItems: fixedItems.map((f) => ({ categoryId: f.categoryId, expected: f.expectedAmount })),
+    // The costs that were moved into an installment plan keep their row: they stop reserving from
+    // the cycle the move happened in, so the cycles that closed before it keep their reserve.
+    fixedItems: [
+      ...fixedItems.map((f) => ({ id: f.id, categoryId: f.categoryId, expected: f.expectedAmount, retiredFrom: null })),
+      ...retirements.map((r) => ({
+        id: r.fixedItemId,
+        categoryId: r.categoryId,
+        expected: r.expectedAmount,
+        retiredFrom: r.retiredFrom,
+      })),
+    ],
     installments: toInstallmentsState(scheduled, installmentPayments, {
       allocations: installmentAllocations,
       cancellations: installmentCancellations,

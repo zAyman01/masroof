@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cycleFor } from "./cycle";
-import { affordCheck, goalPlan, safeToSpend } from "./formulas";
+import { affordCheck, fixedTotal, goalPlan, safeToSpend } from "./formulas";
 import type { CycleData, LedgerSnapshot } from "./snapshot";
 import type { Category, Nature, Txn } from "./types";
 
@@ -150,6 +150,27 @@ describe("safeToSpend", () => {
     const r = safeToSpend(s);
     expect(r.fixed).toBe(700_000);
     expect(r.variable).toBe(0);
+  });
+
+  it("a cost moved into a plan stops reserving from the cycle it was moved in", () => {
+    const current = cycleFor("2026-11-21", 1);
+    const past = cycleFor("2026-10-21", 1);
+    const s = snap({
+      current: [txn(SALARY, 2_000_000, "2026-11-01"), txn(GROC, 300_000, "2026-11-05")],
+      past: [{ cycle: past, txns: [txn(GROC, 300_000, "2026-10-05")] }],
+      fixedItems: [
+        { id: 1, categoryId: GROC, expected: 500_000, retiredFrom: current.start },
+        { id: 2, categoryId: RENT, expected: 750_000, retiredFrom: null },
+      ],
+    });
+    // The moved cost reserves nothing in the current cycle...
+    expect(fixedTotal(s, s.current.txns, s.current.cycle)).toBe(750_000);
+    // ...but the cycle that closed before the move still reports the reserve it had.
+    expect(fixedTotal(s, s.past[0]!.txns, s.past[0]!.cycle)).toBe(1_250_000);
+    // The spending of the moved cost's category shows on its own now.
+    const r = safeToSpend(s);
+    expect(r.fixed).toBe(750_000);
+    expect(r.variable).toBe(300_000);
   });
 
   it("overspent", () => {

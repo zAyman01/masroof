@@ -1196,8 +1196,8 @@ export type LinkInstallmentExpenseResult = {
  * check runs inside the caller's transaction, so a migration landing in between cannot make one
  * path write a link another path cannot read.
  */
-const ORIGIN_TABLE = "installment_payments";
-const ORIGIN_COLUMN = "origin";
+export const ORIGIN_TABLE = "installment_payments";
+export const ORIGIN_COLUMN = "origin";
 
 /**
  * Links a Ledger expense the user already recorded to one schedule row, in full.

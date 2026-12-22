@@ -325,3 +325,99 @@ export type RestorePreviewDto = {
   /** The rows that come back, and what each one still owes. */
   rows: PlanRowPreviewDto[];
 };
+
+/** One expense the user can link to the current-cycle due of a moved Fixed Cost. */
+export type MoveLinkableExpenseDto = {
+  id: number;
+  date: string;
+  amount: number;
+  categoryId: number;
+  categoryNameAr: string;
+  categoryNameEn: string;
+  spendingChannelId: number | null;
+  /** The channel's name; null when the expense has no channel (Unassigned). */
+  channelName: string | null;
+  merchantNorm: string;
+  note: string;
+  /** The expense fits what the due still owes. */
+  fits: boolean;
+};
+
+/** `POST /api/installments/fixed-items/:id/move/preview`: what the move would do. */
+export type MovePreviewDto = {
+  fixedItemId: number;
+  name: string;
+  categoryId: number;
+  categoryNameAr: string;
+  categoryNameEn: string;
+  /** The cost's own expected amount: what it reserves every month. */
+  expectedAmount: number;
+  today: string;
+  cycle: Cycle;
+  /** The plan the move would create. */
+  plan: {
+    name: string;
+    categoryId: number;
+    monthlyAmount: number;
+    nextDueDate: string;
+    paymentsRemaining: number;
+    rows: { dueDate: string; plannedAmount: number }[];
+  };
+  /** The whole fixed reserve of this Pay Cycle, before and after the move. */
+  fixedTotalBefore: number;
+  fixedTotalAfter: number;
+  /** The whole installment reserve of this Pay Cycle, before and after the move. */
+  installmentTotalBefore: number;
+  installmentTotalAfter: number;
+  /** The new plan's own reserve in this Pay Cycle. */
+  planReserve: number;
+  /** What the cost's own category spent in this cycle: the shared-category difference. */
+  categorySpent: number;
+  /** The due that falls in this cycle, and what it still owes. */
+  currentDue: { dueDate: string; amount: number; unpaid: number } | null;
+  /** The expenses the user can link to the current-cycle due. */
+  linkable: MoveLinkableExpenseDto[];
+  safeToSpendBefore: Pick<SafeToSpend, "available" | "safePerDay" | "installment" | "fixed" | "variable">;
+  safeToSpendAfter: Pick<SafeToSpend, "available" | "safePerDay" | "installment" | "fixed" | "variable">;
+  defaultChannelId: number | null;
+};
+
+/** How the current-cycle due of a moved Fixed Cost is settled. */
+export type MovePaymentBody =
+  | { mode: "link"; transactionId: number }
+  | { mode: "record"; amount: string; date: string; spendingChannelId?: number | null };
+
+/** `POST /api/installments/fixed-items/:id/move`: the terms of the move. */
+export type MoveFixedItemBody = {
+  name?: string;
+  categoryId?: number;
+  /** The regular amount in EGP. */
+  monthlyAmount?: string;
+  nextDueDate: string;
+  paymentsRemaining: number;
+  /** The payments made before tracking began: a baseline, never a row and never an expense. */
+  priorCount?: number | null;
+  priorAmount?: string | null;
+  priorLastPaidDate?: string | null;
+  notes?: string | null;
+  /** How the current-cycle due is settled; absent leaves it unpaid on its scheduled date. */
+  payment?: MovePaymentBody | null;
+  /** The key that makes a retried move safe: one move per request. */
+  requestId?: string;
+  /** The cost's facts as the user saw them: a cost that changed is a stale request. */
+  expected?: { name?: string; categoryId?: number; expectedAmount?: string } | null;
+};
+
+/** The preview does not need the request key: only the move does. */
+export type MovePreviewBody = Omit<MoveFixedItemBody, "requestId">;
+
+/** `POST /api/installments/fixed-items/:id/move`: what the move did. */
+export type MoveResultDto = {
+  planId: number;
+  fixedItemId: number;
+  requestId: string;
+  /** The move ran before with this request: nothing was written this time. */
+  replayed: boolean;
+  paymentId: number | null;
+  transactionId: number | null;
+};

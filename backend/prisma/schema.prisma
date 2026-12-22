@@ -130,6 +130,7 @@ model User {
   legacyGoalsConvertedAt Int? @map("legacy_goals_converted_at")
   channelLinks    ChannelLink[]
   fixedItems      FixedItem[]
+  fixedItemRetirements FixedItemRetirement[]
   installmentPlans InstallmentPlan[]
   installmentCancellations InstallmentCancellation[]
   installmentSettlements InstallmentSettlement[]
@@ -302,6 +303,7 @@ model Category {
   nature         Nature
   essential      Boolean
   fixedItems     FixedItem[]
+  fixedItemRetirements FixedItemRetirement[]
   installmentPlans InstallmentPlan[]
   transactions   Transaction[]
   merchantMemory MerchantMemory[]
@@ -445,6 +447,38 @@ model FixedItem {
   @@map("fixed_items")
 }
 
+/// One Fixed Cost that was moved into an installment plan.
+///
+/// The record is immutable: it keeps the cost's own facts and the Pay Cycle it stopped reserving
+/// from, so a cycle that closed before the move still reports the reserve it had, and a later
+/// cancellation of the plan never brings the cost back.
+model FixedItemRetirement {
+  id             Int      @id @default(autoincrement())
+  userId         Int      @map("user_id")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The cost's own id: the cost row itself is gone.
+  fixedItemId    Int      @map("fixed_item_id")
+  name           String
+  categoryId     Int      @map("category_id")
+  category       Category @relation(fields: [categoryId], references: [id])
+  expectedAmount Int      @map("expected_amount")
+  /// The day the cost was moved.
+  retiredAt      String   @map("retired_at")
+  /// The Pay Cycle the cost stopped reserving from.
+  retiredFrom    String   @map("retired_from")
+  /// The plan the move activated: one plan comes from one move.
+  ///
+  /// It is a plain number and not a relation: the record is the cost's history, and it outlives the
+  /// plan it came from. A plan that is deleted later leaves the retirement behind.
+  planId         Int      @unique @map("plan_id")
+  /// The key that makes a retried move safe: one move per request.
+  requestId      String   @map("request_id")
+  createdAt      Int      @default(0) @map("created_at")
+
+  @@unique([userId, requestId], name: "fixed_item_retirements_request_uq")
+  @@index([userId], name: "fixed_item_retirements_user_idx")
+  @@map("fixed_item_retirements")
+}
 model Transaction {
   id            Int        @id @default(autoincrement())
   userId        Int        @map("user_id")

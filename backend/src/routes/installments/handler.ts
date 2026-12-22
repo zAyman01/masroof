@@ -28,6 +28,7 @@ import {
 } from "@/services/installments";
 import { isChannelLedgerConflict } from "@/services/channel-ledger";
 import { channelConflictResponse } from "@/routes/channel-conflict";
+import { moveFixedItemToInstallments, previewFixedItemMove } from "@/services/fixed-item-move";
 
 export type InstallmentsDeps = { getDb: () => Db | Promise<Db>; today: () => string };
 
@@ -126,6 +127,48 @@ const settleSchema = z.strictObject({
 /** Cancelling a plan: an optional reason. */
 const cancelSchema = z.strictObject({
   reason: z.string().trim().max(300).nullable().optional(),
+});
+
+/**
+ * Moving one Fixed Cost into an installment plan: the plan's terms and how the current-cycle due
+ * is settled.
+ *
+ * The payment is the user's explicit choice: the expense they already recorded, or the payment
+ * they made and never recorded. Without it the due stays unpaid and keeps its scheduled date.
+ */
+const moveSchema = z.strictObject({
+  name: z.string().trim().min(1).max(60).optional(),
+  categoryId: z.number().int().positive().optional(),
+  monthlyAmount: positiveEgp.optional(),
+  nextDueDate: date,
+  paymentsRemaining: z.number().int().min(1).max(600),
+  priorCount: z.number().int().min(0).nullable().optional(),
+  priorAmount: egp.nullable().optional(),
+  priorLastPaidDate: date.nullable().optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+  payment: z
+    .union([
+      z.strictObject({ mode: z.literal("link"), transactionId: z.number().int().positive() }),
+      z.strictObject({
+        mode: z.literal("record"),
+        amount: positiveEgp,
+        date,
+        spendingChannelId: z.number().int().positive().nullable().optional(),
+      }),
+    ])
+    .nullable()
+    .optional(),
+  /** The key that makes a retried move safe. */
+  requestId: z.string().min(1).max(100).optional(),
+  /** The cost's facts as the user saw them: a cost that changed is a stale request. */
+  expected: z
+    .strictObject({
+      name: z.string().min(1).max(60).optional(),
+      categoryId: z.number().int().positive().optional(),
+      expectedAmount: positiveEgp.optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 function error(status: number, message: string): Response {
@@ -559,5 +602,56 @@ export async function handleDeletePlan(
     return Response.json({ id });
   } catch (e) {
     return failure(e, "delete");
+  }
+}
+
+/**
+ * POST /api/installments/fixed-items/:id/move/preview `{ nextDueDate, paymentsRemaining, ... }`
+ * -> what the move would do: the plan, the reserve it takes over and Safe-to-Spend before and
+ * after. Nothing is written.
+ */
+export async function handlePreviewFixedItemMove(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = moveSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid move body");
+  try {
+    return Response.json(await previewFixedItemMove(await deps.getDb(), userId, id, parsed.data, deps.today()));
+  } catch (e) {
+    return failure(e, "preview");
+  }
+}
+
+/**
+ * POST /api/installments/fixed-items/:id/move `{ nextDueDate, paymentsRemaining, requestId, ... }`
+ * -> `{ planId, replayed }`. The cost is retired from the current cycle onward and exactly one
+ * plan is activated, in one operation. A replayed request returns the first move's result.
+ */
+export async function handleMoveFixedItem(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = moveSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid move body");
+  if (!parsed.data.requestId) return error(400, "the request key is missing");
+  try {
+    return Response.json(await moveFixedItemToInstallments(await deps.getDb(), userId, id, parsed.data, deps.today()));
+  } catch (e) {
+    return failure(e, "save");
   }
 }

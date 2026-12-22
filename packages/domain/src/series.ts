@@ -59,7 +59,7 @@ const isVariableExpense = (t: Txn): boolean => t.type === "expense" && t.nature 
 
 function pointOf(s: LedgerSnapshot, d: CycleData, current: boolean): CyclePoint {
   const income = sum(d.txns.filter((t) => t.type === "income").map((t) => t.amount));
-  const fixed = fixedTotal(s, d.txns);
+  const fixed = fixedTotal(s, d.txns, d.cycle);
   const linked = linkedInstallmentTxnIds(s.installments);
   const variable = sum(d.txns.filter((t) => isVariableExpense(t) && !linked.has(t.id)).map((t) => t.amount));
   const installment = installmentImpact(s.installments, d.cycle, s.today).total;

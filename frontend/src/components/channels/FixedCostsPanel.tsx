@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { CheckIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { ArrowLeftRightIcon, CheckIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { LoadCard, LoadErrorCard } from "@/components/LoadCard";
+import { MoveToInstallmentsSheet, type MovableFixedItem } from "@/components/channels/MoveToInstallmentsSheet";
 import { NumInput } from "@/components/NumInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { activeCategories, type CategoryOption } from "@/lib/category-options";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import type { Dict, Lang } from "@/lib/i18n";
+import { todayCairo } from "@/lib/today";
 import { formatMoney } from "@masroof/domain/money";
 import {
   apiErrorMessage,
@@ -32,6 +34,7 @@ type FixedItem = SettingsDto["fixedItems"][number];
 export function FixedCostsPanel({ t, lang }: { t: Dict; lang: Lang }) {
   const { data: settingsData, isError, isFetching, refetch } = useSettingsQuery();
   const { data: categoriesData, isError: categoriesError, isFetching: categoriesFetching, refetch: refetchCategories } = useCategoriesQuery();
+  const [moving, setMoving] = useState<MovableFixedItem | null>(null);
 
   if (!settingsData || !categoriesData) {
     if (!settingsData && isError && !isFetching) {
@@ -60,7 +63,14 @@ export function FixedCostsPanel({ t, lang }: { t: Dict; lang: Lang }) {
         <>
           <ul className="space-y-3">
             {items.map((item) => (
-              <FixedItemRow key={item.id} t={t} lang={lang} item={item} categories={categoriesData.categories} />
+              <FixedItemRow
+                key={item.id}
+                t={t}
+                lang={lang}
+                item={item}
+                categories={categoriesData.categories}
+                onMove={() => setMoving(item)}
+              />
             ))}
           </ul>
           <p className="num text-sm text-ink-2">
@@ -70,6 +80,17 @@ export function FixedCostsPanel({ t, lang }: { t: Dict; lang: Lang }) {
       )}
 
       <NewFixedItem t={t} lang={lang} categories={categoriesData.categories} />
+
+      {moving && (
+        <MoveToInstallmentsSheet
+          t={t}
+          lang={lang}
+          today={todayCairo()}
+          cost={moving}
+          categories={categoriesData.categories}
+          onClose={() => setMoving(null)}
+        />
+      )}
     </section>
   );
 }
@@ -79,11 +100,14 @@ function FixedItemRow({
   lang,
   item,
   categories,
+  onMove,
 }: {
   t: Dict;
   lang: Lang;
   item: FixedItem;
   categories: CategoryOption[];
+  /** Opens the move of this one cost into an installment plan. */
+  onMove: () => void;
 }) {
   const [name, setName] = useState(item.name);
   const [categoryKey, setCategoryKey] = useState(item.categoryKey || activeCategories(categories, "expense")[0]?.key || "other");
@@ -155,6 +179,10 @@ function FixedItemRow({
         />
       </div>
       <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" className="h-11" onClick={onMove}>
+          <ArrowLeftRightIcon className="size-4" aria-hidden />
+          {t.moveAction}
+        </Button>
         <Button type="button" variant="outline" className="h-11" disabled={busy || !dirty} onClick={() => void save()}>
           <CheckIcon className="size-4" aria-hidden />
           {t.save}

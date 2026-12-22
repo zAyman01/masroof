@@ -8,6 +8,7 @@ export type {
   FindingStatus,
   FixedItem,
   FixedItemInput,
+  FixedItemRetirement,
   InstallmentCancellation,
   InstallmentFrequency,
   InstallmentPlan,
@@ -16,6 +17,7 @@ export type {
   InstallmentPlanPatch,
   InstallmentSettlement,
   InstallmentSettlementAllocation,
+  NewFixedItemRetirement,
   NewInstallmentCancellation,
   NewInstallmentPayment,
   NewInstallmentPlan,
@@ -48,12 +50,14 @@ import type {
   FindingStateRow,
   FixedItem,
   FixedItemInput,
+  FixedItemRetirement,
   InstallmentCancellation,
   InstallmentPlan,
   InstallmentPaymentRow,
   InstallmentPlanPatch,
   InstallmentSettlement,
   InstallmentSettlementAllocation,
+  NewFixedItemRetirement,
   NewInstallmentCancellation,
   NewInstallmentPayment,
   NewInstallmentPlan,
@@ -290,6 +294,30 @@ export function upsertFixedItem(db: Db, userId: number, item: FixedItemInput): P
 
 export function deleteFixedItem(db: Db, userId: number, id: number): Promise<boolean> {
   return db.deleteFixedItem(userId, id);
+}
+
+// ------------------------------------------------- fixed costs moved into installments
+
+/** The costs that were moved into an installment plan, oldest first. */
+export function listFixedItemRetirements(db: Db, userId: number): Promise<FixedItemRetirement[]> {
+  return db.listFixedItemRetirements(userId);
+}
+
+/** The retirement of one request: it is what makes a retried move safe. */
+export function findFixedItemRetirementByRequest(
+  db: Db,
+  userId: number,
+  requestId: string,
+): Promise<FixedItemRetirement | null> {
+  return db.findFixedItemRetirementByRequest(userId, requestId);
+}
+
+export function insertFixedItemRetirement(
+  db: Db,
+  userId: number,
+  row: NewFixedItemRetirement,
+): Promise<number> {
+  return db.insertFixedItemRetirement(userId, row);
 }
 
 // ------------------------------------------------------------ installments

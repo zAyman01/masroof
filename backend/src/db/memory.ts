@@ -14,6 +14,7 @@ import type {
   FindingStateRow,
   FixedItem,
   FixedItemInput,
+  FixedItemRetirement,
   InstallmentCancellation,
   InstallmentPlan,
   InstallmentPaymentOrigin,
@@ -26,6 +27,7 @@ import type {
   NewInstallmentPlan,
   NewInstallmentSettlement,
   NewInstallmentSettlementAllocation,
+  NewFixedItemRetirement,
   NewScheduledInstallment,
   ScheduledInstallment,
   ScheduledInstallmentRow,
@@ -77,6 +79,7 @@ type Data = {
   users: UserRow[];
   categories: CategoryRow[];
   fixedItems: (FixedItem & { userId: number })[];
+  fixedItemRetirements: (NewFixedItemRetirement & { id: number; userId: number; createdAt: number })[];
   installmentPlans: (InstallmentPlan & { userId: number })[];
   scheduledInstallments: ScheduledInstallment[];
   installmentPayments: (NewInstallmentPayment & { id: number; createdAt: number })[];
@@ -112,6 +115,7 @@ export class MemoryDb implements Db {
     users: [],
     categories: [],
     fixedItems: [],
+    fixedItemRetirements: [],
     installmentPlans: [],
     scheduledInstallments: [],
     installmentPayments: [],
@@ -820,6 +824,30 @@ export class MemoryDb implements Db {
     return this.data.fixedItems.length < before;
   }
 
+  async listFixedItemRetirements(userId: number): Promise<FixedItemRetirement[]> {
+    const rows = this.data.fixedItemRetirements
+      .filter((row) => row.userId === userId)
+      .sort((a, b) => a.id - b.id)
+      .map(({ userId: _userId, ...row }) => row);
+    return clone(rows);
+  }
+
+  async findFixedItemRetirementByRequest(userId: number, requestId: string): Promise<FixedItemRetirement | null> {
+    const row = this.data.fixedItemRetirements.find((candidate) => candidate.userId === userId && candidate.requestId === requestId);
+    if (!row) return null;
+    const { userId: _userId, ...rest } = row;
+    return clone(rest);
+  }
+
+  async insertFixedItemRetirement(userId: number, row: NewFixedItemRetirement): Promise<number> {
+    if (this.data.fixedItemRetirements.some((candidate) => candidate.userId === userId && candidate.requestId === row.requestId)) {
+      throw Object.assign(new Error("request already used"), { code: "P2002" });
+    }
+    const id = nextId(this.data.fixedItemRetirements);
+    this.data.fixedItemRetirements.push({ ...clone(row), id, userId, createdAt: nowSec() });
+    return id;
+  }
+
   async listInstallmentPlans(userId: number): Promise<InstallmentPlan[]> {
     return clone(this.data.installmentPlans.filter((plan) => plan.userId === userId).sort((a, b) => a.id - b.id)).map(
       ({ userId: _userId, ...plan }) => plan,
@@ -961,6 +989,7 @@ export class MemoryDb implements Db {
       installment_cancellations: ["id", "user_id", "plan_id", "started_at", "ended_at", "unpaid_amount", "reason", "created_at"],
       installment_settlements: ["id", "user_id", "plan_id", "transaction_id", "amount", "created_at"],
       installment_settlement_allocations: ["id", "settlement_id", "schedule_id", "amount"],
+      fixed_item_retirements: ["id", "user_id", "fixed_item_id", "name", "category_id", "expected_amount", "retired_at", "retired_from", "plan_id", "request_id", "created_at"],
     };
     return (columns[table] ?? []).includes(column);
   }

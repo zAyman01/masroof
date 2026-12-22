@@ -133,6 +133,32 @@ export type NewChannelOpeningEntry = Omit<ChannelOpeningEntry, "id" | "createdAt
 export type FixedItem = { id: number; name: string; categoryId: number; expectedAmount: Piasters };
 export type FixedItemInput = Omit<FixedItem, "id"> & { id?: number };
 
+/**
+ * One Fixed Cost that was moved into an installment plan.
+ *
+ * The record is immutable: it keeps the cost's own facts and the Pay Cycle it stopped reserving
+ * from, so a cycle that closed before the move still reports the reserve it had, and a later
+ * cancellation of the plan never brings the cost back.
+ */
+export type FixedItemRetirement = {
+  id: number;
+  /** The cost's own id: the cost row itself is gone. */
+  fixedItemId: number;
+  name: string;
+  categoryId: number;
+  expectedAmount: Piasters;
+  /** The day the cost was moved. */
+  retiredAt: string;
+  /** The Pay Cycle the cost stopped reserving from. */
+  retiredFrom: string;
+  /** The plan the move activated. */
+  planId: number;
+  /** The key that makes a retried move safe: one move per request. */
+  requestId: string;
+  createdAt: number;
+};
+export type NewFixedItemRetirement = Omit<FixedItemRetirement, "id" | "createdAt">;
+
 // ------------------------------------------------------------ installments
 
 export type InstallmentFrequency = "monthly";
@@ -548,6 +574,15 @@ export interface Db {
   listFixedItems(userId: number): Promise<FixedItem[]>;
   upsertFixedItem(userId: number, item: FixedItemInput): Promise<number>;
   deleteFixedItem(userId: number, id: number): Promise<boolean>;
+
+  /**
+   * The costs that were moved into an installment plan, oldest first. The table is added by hand,
+   * so the read asks the catalog first and finds nothing while the table is missing.
+   */
+  listFixedItemRetirements(userId: number): Promise<FixedItemRetirement[]>;
+  /** The retirement of one request: it is what makes a retried move safe. */
+  findFixedItemRetirementByRequest(userId: number, requestId: string): Promise<FixedItemRetirement | null>;
+  insertFixedItemRetirement(userId: number, row: NewFixedItemRetirement): Promise<number>;
 
   listInstallmentPlans(userId: number): Promise<InstallmentPlan[]>;
   getInstallmentPlan(userId: number, id: number): Promise<InstallmentPlan | null>;

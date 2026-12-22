@@ -19,7 +19,7 @@ export const commitmentRatio: Detector = (s: LedgerSnapshot, cfg: Config): Findi
   if (confidence === "suppressed" || s.salary <= 0) return [];
 
   const latest = s.past[0];
-  const fixed = fixedTotal(s, latest.txns);
+  const fixed = fixedTotal(s, latest.txns, latest.cycle);
   const ratio = fixed / s.salary;
   if (ratio <= cfg.commitmentRatio.maxRatio + EPS) return [];
 
