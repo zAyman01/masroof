@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, PencilLine, ReceiptText, X } from "lucide-react";
+import { Check, Link2, PencilLine, ReceiptText, X } from "lucide-react";
 import { toast } from "sonner";
+import { LinkExpenseSheet } from "@/components/daftar/LinkExpenseSheet";
 import { PlanForm } from "@/components/daftar/PlanForm";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { Money } from "@/components/Money";
@@ -27,6 +28,7 @@ import {
   usePreviewInstallmentPaymentMutation,
   useSpendingChannelsQuery,
   useUndoInstallmentPaymentMutation,
+  useUnlinkInstallmentPaymentMutation,
 } from "@/store/api";
 
 const NO_CATEGORIES: CategoryOption[] = [];
@@ -86,6 +88,8 @@ export function PlanCard({
   t,
   lang,
   onPay,
+  onLink,
+  onUnlink,
   onEdit,
 }: {
   plan: InstallmentPlanDto;
@@ -93,8 +97,12 @@ export function PlanCard({
   t: Dict;
   lang: Lang;
   onPay: (rowId: number) => void;
+  onLink: (rowId: number) => void;
+  onUnlink: (paymentId: number) => void;
   onEdit: (planId: number) => void;
 }) {
+  // An older API leaves the linked payments out: the plan then simply has none.
+  const linkedPayments = plan.payments ?? [];
   return (
     <article className="border-b border-rule py-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -127,6 +135,31 @@ export function PlanCard({
 
       <ProgressMarks plan={plan} t={t} lang={lang} onSelect={onPay} />
 
+      {linkedPayments.length > 0 && (
+        <section className="mt-3">
+          <h3 className="text-sm text-ink-2">{t.daftarLinkPayments}</h3>
+          <ul className="mt-1 space-y-1">
+            {linkedPayments.map((payment) => (
+              <li
+                key={payment.id}
+                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-rule/70 pb-1 text-sm"
+              >
+                <span className="num">
+                  <Money value={payment.amount} lang={lang} /> · <bdi>{namedDate(payment.date, lang)}</bdi>
+                </span>
+                <span className="text-ink-2">
+                  {lang === "ar" ? payment.categoryNameAr : payment.categoryNameEn} ·{" "}
+                  {payment.channelName ?? t.unassigned}
+                </span>
+                <Button variant="ghost" className="h-11" onClick={() => onUnlink(payment.id)}>
+                  {t.daftarUnlink}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <p className="mt-2 text-sm text-ink-2">
         {fill(t.daftarLeftOfTotal, { left: String(plan.remainingCount), total: String(plan.totalCount) })}
         {plan.lastDueDate && (
@@ -151,6 +184,12 @@ export function PlanCard({
           <Button variant="outline" className="h-11" onClick={() => onPay(plan.nextDue!.rowId)}>
             <PencilLine aria-hidden />
             {t.daftarRecord}
+          </Button>
+        )}
+        {plan.nextDue && (
+          <Button variant="outline" className="h-11" onClick={() => onLink(plan.nextDue!.rowId)}>
+            <Link2 aria-hidden />
+            {t.daftarLink}
           </Button>
         )}
         {!plan.completed && (
@@ -220,6 +259,7 @@ function PaymentSheet({
   t,
   lang,
   categories,
+  onLink,
   onClose,
 }: {
   plan: InstallmentPlanDto;
@@ -228,6 +268,8 @@ function PaymentSheet({
   t: Dict;
   lang: Lang;
   categories: CategoryOption[];
+  /** The row's other way to settle: link an expense the user already recorded. */
+  onLink: (rowId: number) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -411,7 +453,19 @@ function PaymentSheet({
           </p>
         )}
 
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11"
+            onClick={() => {
+              dialog.current?.close();
+              onLink(rowId);
+            }}
+          >
+            <Link2 aria-hidden />
+            {t.daftarLink}
+          </Button>
           <Button type="button" variant="ghost" className="h-11" onClick={() => dialog.current?.close()}>
             {t.cancel}
           </Button>
@@ -434,13 +488,26 @@ export function DaftarView({ today }: { today: string }) {
   const daftar = daftarQuery.currentData;
   const categoryData = categoryQuery.data;
   const [paying, setPaying] = useState<{ planId: number; rowId: number } | null>(null);
+  const [linking, setLinking] = useState<{ planId: number; rowId: number } | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
+  const [unlink] = useUnlinkInstallmentPaymentMutation();
   const categories = categoryData?.categories ?? NO_CATEGORIES;
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const plans = daftar?.plans ?? [];
   const payingPlan = paying ? plans.find((plan) => plan.id === paying.planId) : undefined;
+  const linkingPlan = linking ? plans.find((plan) => plan.id === linking.planId) : undefined;
   const editingPlan = editing === null ? undefined : plans.find((plan) => plan.id === editing);
+
+  /** Removes a link and keeps the expense: it goes back to being ordinary spending. */
+  async function unlinkPayment(paymentId: number) {
+    try {
+      await unlink(paymentId).unwrap();
+      toast.success(t.daftarUnlinked);
+    } catch {
+      toast.error(t.daftarUnlinkFailed);
+    }
+  }
 
   if (!daftar || !categoryData) {
     if (daftarQuery.isError || categoryQuery.isError) {
@@ -525,6 +592,8 @@ export function DaftarView({ today }: { today: string }) {
             t={t}
             lang={lang}
             onPay={(rowId) => setPaying({ planId: plan.id, rowId })}
+            onLink={(rowId) => setLinking({ planId: plan.id, rowId })}
+            onUnlink={(paymentId) => void unlinkPayment(paymentId)}
             onEdit={(planId) => {
               setShowForm(false);
               setEditing(planId);
@@ -541,7 +610,22 @@ export function DaftarView({ today }: { today: string }) {
           t={t}
           lang={lang}
           categories={categories}
+          onLink={(rowId) => {
+            setPaying(null);
+            setLinking({ planId: payingPlan.id, rowId });
+          }}
           onClose={() => setPaying(null)}
+        />
+      )}
+
+      {linking && linkingPlan && (
+        <LinkExpenseSheet
+          plan={linkingPlan}
+          rowId={linking.rowId}
+          t={t}
+          lang={lang}
+          categories={categories}
+          onClose={() => setLinking(null)}
         />
       )}
     </div>

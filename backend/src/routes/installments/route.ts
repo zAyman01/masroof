@@ -3,10 +3,13 @@ import type { AppEnv } from "../../auth/middleware";
 import {
   defaultDeps,
   handleGetDaftar,
+  handleGetLinkable,
+  handleLinkExpense,
   handlePayInstallment,
   handlePostPlan,
   handlePreviewPayment,
   handleUndoPayment,
+  handleUnlinkPayment,
   handleUpdatePlan,
 } from "./handler";
 
@@ -25,4 +28,13 @@ installmentsRoute.post("/:id/payments", (c) =>
 );
 installmentsRoute.post("/payments/:id/undo", (c) =>
   handleUndoPayment(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.get("/:id/linkable", (c) =>
+  handleGetLinkable(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/:id/link", (c) =>
+  handleLinkExpense(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+installmentsRoute.post("/payments/:id/unlink", (c) =>
+  handleUnlinkPayment(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
 );

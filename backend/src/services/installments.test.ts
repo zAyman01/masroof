@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cycleFor } from "@masroof/domain/cycle";
 import { safeToSpend } from "@masroof/domain/formulas";
 import { installmentImpact } from "@masroof/domain/installments";
@@ -7,6 +7,7 @@ import { getDb, migrate, type Db } from "../db/client";
 import {
   createUser,
   ensureSalary,
+  getInstallmentPaymentWithOrigin,
   getUser,
   listInstallmentPayments,
   listScheduledInstallments,
@@ -18,12 +19,16 @@ import { ChannelLedgerConflict, channelOverview } from "./channel-ledger";
 import { toInstallmentsState } from "./installment-state";
 import {
   createInstallmentPlan,
+  InstallmentConflictError,
   InstallmentNotFoundError,
   InstallmentValidationError,
+  linkInstallmentExpense,
   listDaftar,
+  listLinkableExpenses,
   payInstallment,
   previewInstallmentPayment,
   undoInstallmentPayment,
+  unlinkInstallmentPayment,
   updateInstallmentPlan,
   type NewInstallmentPlanInput,
 } from "./installments";
@@ -798,5 +803,328 @@ describe("forward edits", () => {
       InstallmentNotFoundError,
     );
     expect((await listDaftar(db, userId, TODAY)).plans[0]!.name).toBe("Phone");
+  });
+});
+
+describe("linking an existing expense", () => {
+  /** An ordinary Ledger expense the user recorded before the link. */
+  async function expense(over: {
+    amount?: number;
+    date?: string;
+    batchId?: string;
+    channelId?: number | null;
+    categoryId?: number;
+    merchant?: string;
+    note?: string;
+  } = {}): Promise<number> {
+    batch += 1;
+    const [id] = await db.insertTxns(userId, over.batchId ?? `expense-${batch}`, [
+      {
+        date: over.date ?? TODAY,
+        amount: over.amount ?? 90_000,
+        type: "expense",
+        categoryId: over.categoryId ?? shoppingId,
+        spendingChannelId: over.channelId === undefined ? cash : over.channelId,
+        merchantNorm: over.merchant ?? "phone shop",
+        note: over.note ?? "",
+        source: "form",
+      },
+    ]);
+    return id;
+  }
+
+  it("settles the row with the whole expense and keeps the channel and the other plan's reserve", async () => {
+    await upsertFixedItem(db, userId, { name: "Rent", categoryId: rentId, expectedAmount: 200_000 });
+    const phone = await plan({ name: "Phone", paymentsRemaining: 1 });
+    const fridge = await plan({ name: "Fridge", monthlyAmount: 100_000, paymentsRemaining: 1 });
+    const today = "2027-01-15";
+
+    // Income 10,000, rent 2,000, the phone's 1,500 and the fridge's 1,000.
+    const before = safeToSpend(await buildSnapshot(db, userId, today));
+    expect(before.fixed).toBe(200_000);
+    expect(before.installment).toBe(250_000);
+    expect(before.available).toBe(550_000);
+
+    // 600 of the phone's 1,500, recorded from the plan.
+    await pay(phone.id, { amount: 60_000 });
+    expect(safeToSpend(await buildSnapshot(db, userId, today)).available).toBe(550_000);
+
+    // A separate 900 expense, recorded as ordinary spending: it counts twice for a moment.
+    const ordinary = await expense({ amount: 90_000, date: "2027-01-15" });
+    expect(safeToSpend(await buildSnapshot(db, userId, today)).available).toBe(460_000);
+
+    const channelBefore = await cashRemaining();
+    const linked = await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+    expect(linked).toMatchObject({ amount: 90_000, replayed: false, rowId: phone.rows[0]!.id });
+
+    const after = safeToSpend(await buildSnapshot(db, userId, today));
+    // The double count is gone: the phone's impact is 1,500 and the fridge still reserves 1,000.
+    expect(after.available).toBe(550_000);
+    expect(after.installment).toBe(250_000);
+    // The channel is not charged again: the money was already spent.
+    expect(await cashRemaining()).toBe(channelBefore);
+
+    const daftar = await listDaftar(db, userId, today);
+    const phoneRow = daftar.plans.find((item) => item.id === phone.id)!.rows[0]!;
+    expect(phoneRow).toMatchObject({ status: "settled", paidAmount: 150_000 });
+    expect(daftar.plans.find((item) => item.id === fridge.id)!.rows[0]).toMatchObject({ status: "unpaid", paidAmount: 0 });
+    expect(daftar.reservedThisCycle).toBe(100_000);
+  });
+
+  it("keeps the expense's own fields and its channel", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const ordinary = await expense({ amount: 90_000, date: "2027-01-12", merchant: "souq", note: "the blue one" });
+    await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+
+    const expenseRow = (await listTxns(db, userId, "0000-01-01", "9999-12-31")).find((txn) => txn.id === ordinary)!;
+    expect(expenseRow).toMatchObject({
+      date: "2027-01-12",
+      amount: 90_000,
+      categoryId: shoppingId,
+      spendingChannelId: cash,
+      merchantNorm: "souq",
+      note: "the blue one",
+    });
+    // The link is what the Ledger shows as the expense's plan.
+    const payments = await listInstallmentPayments(db, userId, phone.id);
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({ transactionId: ordinary, amount: 90_000 });
+    // The origin-aware read tells the link from a payment the plan created.
+    expect((await getInstallmentPaymentWithOrigin(db, userId, payments[0]!.id))?.origin).toBe("link");
+  });
+
+  it("lists the user's own unlinked expenses with their date, amount, category and channel", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const ordinary = await expense({ amount: 90_000, date: "2027-01-15" });
+    const unassigned = await expense({ amount: 20_000, date: "2027-01-12", channelId: null, merchant: "cash only" });
+    await db.insertTxns(userId, "an-income", [
+      {
+        date: TODAY,
+        amount: 50_000,
+        type: "income",
+        categoryId: shoppingId,
+        spendingChannelId: cash,
+        merchantNorm: "",
+        note: "",
+        source: "form",
+      },
+    ]);
+
+    const view = await listLinkableExpenses(db, userId, phone.id, {});
+    expect(view.unpaid).toBe(150_000);
+    expect(view.expenses.map((candidate) => candidate.id)).toEqual([ordinary, unassigned]);
+    expect(view.expenses[0]).toMatchObject({
+      date: "2027-01-15",
+      amount: 90_000,
+      categoryId: shoppingId,
+      spendingChannelId: cash,
+      channelName: "Cash",
+      fits: true,
+    });
+    // An expense with no channel stays in the list.
+    expect(view.expenses[1]).toMatchObject({ spendingChannelId: null, channelName: null });
+
+    // The search and the filters narrow the list down.
+    expect((await listLinkableExpenses(db, userId, phone.id, { search: "cash only" })).expenses.map((c) => c.id)).toEqual([unassigned]);
+    expect((await listLinkableExpenses(db, userId, phone.id, { channelId: "unassigned" })).expenses.map((c) => c.id)).toEqual([unassigned]);
+    expect((await listLinkableExpenses(db, userId, phone.id, { categoryId: rentId })).expenses).toEqual([]);
+
+    // A linked expense leaves the list.
+    await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+    expect((await listLinkableExpenses(db, userId, phone.id, {})).expenses.map((c) => c.id)).toEqual([unassigned]);
+  });
+
+  it("refuses an expense bigger than the row's unpaid amount and changes nothing", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const big = await expense({ amount: 200_000 });
+    await expect(linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: big })).rejects.toBeInstanceOf(
+      InstallmentValidationError,
+    );
+    expect(await listInstallmentPayments(db, userId, phone.id)).toHaveLength(0);
+    expect((await listDaftar(db, userId, TODAY)).plans[0]!.remainingAmount).toBe(150_000);
+  });
+
+  it("refuses a settled row and a second link to another row", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const fridge = await plan({ name: "Fridge", monthlyAmount: 100_000, paymentsRemaining: 1 });
+    const ordinary = await expense({ amount: 90_000 });
+    const link = await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+
+    // The same link again is the same link, not a second one.
+    const again = await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+    expect(again).toMatchObject({ paymentId: link.paymentId, replayed: true });
+    // Another row refuses the same expense.
+    await expect(
+      linkInstallmentExpense(db, userId, fridge.id, { rowId: fridge.rows[0]!.id, transactionId: ordinary }),
+    ).rejects.toBeInstanceOf(InstallmentConflictError);
+    expect(await listInstallmentPayments(db, userId)).toHaveLength(1);
+
+    // A settled row takes nothing more.
+    await pay(phone.id, { amount: 60_000 });
+    expect((await listDaftar(db, userId, TODAY)).plans.find((item) => item.id === phone.id)!.rows[0]).toMatchObject({ status: "settled" });
+    const other = await expense({ amount: 10_000 });
+    await expect(
+      linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: other }),
+    ).rejects.toBeInstanceOf(InstallmentValidationError);
+  });
+
+  it("returns the same link when the retry comes after the row settled", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const ordinary = await expense({ amount: 150_000 });
+    const link = await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+    expect((await listDaftar(db, userId, TODAY)).plans[0]!.rows[0]).toMatchObject({ status: "settled" });
+
+    // The row is settled now, but the retry still returns the link it made.
+    const again = await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+    expect(again).toMatchObject({ paymentId: link.paymentId, replayed: true });
+    expect(await listInstallmentPayments(db, userId, phone.id)).toHaveLength(1);
+  });
+
+  it("lets one of two competing links win and refuses the other", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const first = await expense({ amount: 90_000, batchId: "compete-1" });
+    const second = await expense({ amount: 90_000, batchId: "compete-2" });
+    const results = await Promise.allSettled([
+      linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: first }),
+      linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: second }),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
+    // The row collects what it plans to collect, and no more.
+    const row = (await listDaftar(db, userId, TODAY)).plans[0]!.rows[0]!;
+    expect(row.paidAmount).toBeLessThanOrEqual(row.plannedAmount);
+    expect(await listInstallmentPayments(db, userId, phone.id)).toHaveLength(1);
+  });
+
+  it("does not touch another profile's plan or expense", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const other = await createUser(db, { name: "Ali", language: "en", salary: 500_000, payDay: 1 });
+    const [foreign] = await db.insertTxns(other, "ali-expense", [
+      {
+        date: TODAY,
+        amount: 90_000,
+        type: "expense",
+        categoryId: shoppingId,
+        spendingChannelId: null,
+        merchantNorm: "phone shop",
+        note: "",
+        source: "form",
+      },
+    ]);
+
+    await expect(
+      linkInstallmentExpense(db, other, phone.id, { rowId: phone.rows[0]!.id, transactionId: foreign }),
+    ).rejects.toBeInstanceOf(InstallmentNotFoundError);
+    await expect(
+      linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: foreign }),
+    ).rejects.toBeInstanceOf(InstallmentNotFoundError);
+    await expect(listLinkableExpenses(db, other, phone.id, {})).rejects.toBeInstanceOf(InstallmentNotFoundError);
+    expect(await listInstallmentPayments(db, userId, phone.id)).toHaveLength(0);
+  });
+
+  it("undoes a link without touching the expense, and a payment with its own expense", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const ordinary = await expense({ amount: 150_000 });
+    const link = await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+    const channel = await cashRemaining();
+
+    expect(await undoInstallmentPayment(db, userId, link.paymentId, TODAY)).toBe(true);
+    // The expense was the user's own record: it stays, and it is ordinary spending again.
+    expect((await db.getTxnChannelState(userId, ordinary))?.deletedAt).toBeNull();
+    expect(await cashRemaining()).toBe(channel);
+    expect((await listDaftar(db, userId, TODAY)).plans[0]!.rows[0]).toMatchObject({ status: "unpaid", paidAmount: 0 });
+
+    // A payment the plan created still reverses its own expense.
+    const payment = await pay(phone.id);
+    expect(await undoInstallmentPayment(db, userId, payment.paymentId, TODAY)).toBe(true);
+    expect((await db.getTxnChannelState(userId, payment.transactionId))?.deletedAt).not.toBeNull();
+  });
+
+  it("unlinks a payment and keeps the expense as ordinary spending", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const ordinary = await expense({ amount: 150_000, date: "2027-01-15" });
+    const today = "2027-01-15";
+    const link = await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+    const channel = await cashRemaining();
+    const linked = safeToSpend(await buildSnapshot(db, userId, today));
+    expect(linked.installment).toBe(150_000);
+
+    expect(await unlinkInstallmentPayment(db, userId, link.paymentId)).toBe(true);
+    expect(await unlinkInstallmentPayment(db, userId, link.paymentId)).toBe(false);
+
+    const after = safeToSpend(await buildSnapshot(db, userId, today));
+    // The row reserves what it owes again, and the expense is ordinary spending again.
+    expect(after.installment).toBe(150_000);
+    expect(after.available).toBe(linked.available - 150_000);
+    // The channel is not touched: the money was spent either way.
+    expect(await cashRemaining()).toBe(channel);
+    expect((await db.getTxnChannelState(userId, ordinary))?.deletedAt).toBeNull();
+    expect((await listDaftar(db, userId, today)).plans[0]!.rows[0]).toMatchObject({ status: "unpaid", paidAmount: 0 });
+  });
+
+  it("pages through the candidates so none of them is out of reach", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    // 120 expenses that look alike: the first page holds 100 of them.
+    for (let index = 0; index < 120; index += 1) {
+      await db.insertTxns(userId, `many-${index}`, [
+        {
+          date: "2027-01-15",
+          amount: 1_000,
+          type: "expense",
+          categoryId: shoppingId,
+          spendingChannelId: cash,
+          merchantNorm: "same shop",
+          note: "same note",
+          source: "form",
+        },
+      ]);
+    }
+
+    const first = await listLinkableExpenses(db, userId, phone.id, {});
+    expect(first.expenses).toHaveLength(100);
+    expect(first.nextCursor).not.toBeNull();
+
+    const second = await listLinkableExpenses(db, userId, phone.id, { cursor: first.nextCursor! });
+    expect(second.expenses).toHaveLength(20);
+    expect(second.nextCursor).toBeNull();
+
+    // Every candidate is reachable: the two pages cover them all, and none is repeated.
+    const ids = [...first.expenses, ...second.expenses].map((candidate) => candidate.id);
+    expect(new Set(ids).size).toBe(120);
+  });
+
+  it("refuses a link before the origin column is there, and keeps the payment path working", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const ordinary = await expense({ amount: 90_000 });
+    // The origin column is added by hand: without it a link cannot say where its expense came
+    // from, so the link is refused rather than guessed.
+    const column = vi.spyOn(db, "columnExists").mockResolvedValue(false);
+    await expect(
+      linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary }),
+    ).rejects.toBeInstanceOf(InstallmentValidationError);
+    expect(await listInstallmentPayments(db, userId, phone.id)).toHaveLength(0);
+
+    // A payment the plan created still works, and its Undo still reverses its expense: without the
+    // column no link can exist, so every payment is one the plan created.
+    const payment = await pay(phone.id);
+    expect(await undoInstallmentPayment(db, userId, payment.paymentId, TODAY)).toBe(true);
+    expect((await db.getTxnChannelState(userId, payment.transactionId))?.deletedAt).not.toBeNull();
+    column.mockRestore();
+  });
+
+  it("tells a link from a payment the plan created", async () => {
+    const phone = await plan({ paymentsRemaining: 1 });
+    const ordinary = await expense({ amount: 90_000 });
+    const link = await linkInstallmentExpense(db, userId, phone.id, { rowId: phone.rows[0]!.id, transactionId: ordinary });
+    const payment = await pay(phone.id, { amount: 10_000 });
+
+    // The ordinary read leaves the origin out, so it works before the column is there.
+    const legacy = await listInstallmentPayments(db, userId, phone.id);
+    expect(legacy).toHaveLength(2);
+    expect(legacy.every((row) => row.origin === undefined)).toBe(true);
+
+    // The origin-aware read tells the two apart.
+    expect((await getInstallmentPaymentWithOrigin(db, userId, link.paymentId))?.origin).toBe("link");
+    expect((await getInstallmentPaymentWithOrigin(db, userId, payment.paymentId))?.origin).toBe("payment");
   });
 });

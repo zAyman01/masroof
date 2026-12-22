@@ -204,8 +204,18 @@ export type ScheduledInstallmentRow = {
 };
 
 /**
+ * Where the linked expense came from: the plan created it, or the user linked an expense that was
+ * already recorded. The origin decides what an Undo does: a plan payment reverses its expense, a
+ * link only lets the expense go back to being ordinary spending.
+ */
+export type InstallmentPaymentOrigin = "payment" | "link";
+
+/**
  * The link between one Ledger expense and one schedule row, with the expense facts needed to
  * derive progress and reserves. A soft-deleted expense keeps its link but stops counting.
+ *
+ * `origin` is only filled in by the origin-aware read: the ordinary reads leave it out so they
+ * keep working before the column is there.
  */
 export type InstallmentPaymentRow = {
   id: number;
@@ -215,8 +225,18 @@ export type InstallmentPaymentRow = {
   date: string;
   txnDeletedAt: number | null;
   createdAt: number;
+  origin?: InstallmentPaymentOrigin;
 };
-export type NewInstallmentPayment = { scheduleId: number; transactionId: number; amount: Piasters };
+export type NewInstallmentPayment = {
+  scheduleId: number;
+  transactionId: number;
+  amount: Piasters;
+  /**
+   * "payment" for an expense the plan created; "link" for an expense the user linked. Left out
+   * when the column is not there yet: the column's default says the same thing.
+   */
+  origin?: InstallmentPaymentOrigin;
+};
 
 export type Goal = {
   id: number;
@@ -388,6 +408,8 @@ export interface Db {
   /** True when this user already saved this batch (a replayed Confirm). */
   batchExists(userId: number, batchId: string): Promise<boolean>;
   listTxns(userId: number, from: string, to: string): Promise<Txn[]>;
+  /** The user's own transactions by id: one read for many rows, scoped to the owner. */
+  listTxnsByIds(userId: number, ids: number[]): Promise<Txn[]>;
   /** One page of the ledger, newest first, resuming after `cursor` when one is given. */
   listTxnsPage(
     userId: number,
@@ -495,10 +517,21 @@ export interface Db {
   getInstallmentPayment(userId: number, id: number): Promise<InstallmentPaymentRow | null>;
   /** The link of one expense, or null when the expense is not an installment payment. */
   getInstallmentPaymentByTransaction(userId: number, transactionId: number): Promise<InstallmentPaymentRow | null>;
+  /**
+   * One link with the origin it was written with. Only for the paths that decide what an Undo
+   * does: the read needs the column, so it runs after the column has been checked.
+   */
+  getInstallmentPaymentWithOrigin(userId: number, id: number): Promise<InstallmentPaymentRow | null>;
   insertInstallmentPayment(userId: number, payment: NewInstallmentPayment): Promise<number>;
   /** Changes a link's allocation, so it follows its expense after an edit. */
   updateInstallmentPaymentAmount(userId: number, id: number, amount: Piasters): Promise<boolean>;
   deleteInstallmentPayment(userId: number, id: number): Promise<boolean>;
+
+  /**
+   * True when the column is there. The origin column is added by hand, so the paths that write or
+   * read it check first and refuse rather than guess.
+   */
+  columnExists(table: string, column: string): Promise<boolean>;
 
   listGoals(userId: number): Promise<Goal[]>;
   upsertGoal(userId: number, goal: GoalInput): Promise<number>;

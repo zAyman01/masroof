@@ -15,6 +15,7 @@ import type {
   FixedItem,
   FixedItemInput,
   InstallmentPlan,
+  InstallmentPaymentOrigin,
   InstallmentPaymentRow,
   InstallmentPlanPatch,
   NewInstallmentPayment,
@@ -277,6 +278,13 @@ export class MemoryDb implements Db {
           source: t.source,
         };
       });
+  }
+
+  async listTxnsByIds(userId: number, ids: number[]): Promise<Txn[]> {
+    if (ids.length === 0) return [];
+    return this.data.transactions
+      .filter((t) => t.userId === userId && t.deletedAt === null && ids.includes(t.id))
+      .map((t) => this.toTxn(t));
   }
 
   async listTxnsPage(
@@ -884,7 +892,7 @@ export class MemoryDb implements Db {
     return removed;
   }
 
-  private paymentRow(userId: number, payment: { id: number; scheduleId: number; transactionId: number; amount: number; createdAt: number }): InstallmentPaymentRow | null {
+  private paymentRow(userId: number, payment: { id: number; scheduleId: number; transactionId: number; amount: number; createdAt: number; origin?: InstallmentPaymentOrigin }, withOrigin = false): InstallmentPaymentRow | null {
     const schedule = this.data.scheduledInstallments.find((row) => row.id === payment.scheduleId);
     if (!schedule || !this.ownedPlanIds(userId).has(schedule.planId)) return null;
     const txn = this.data.transactions.find((row) => row.id === payment.transactionId && row.userId === userId);
@@ -897,6 +905,8 @@ export class MemoryDb implements Db {
       date: txn.date,
       txnDeletedAt: txn.deletedAt,
       createdAt: payment.createdAt,
+      // The ordinary reads leave the origin out: they must work before the column is there.
+      ...(withOrigin ? { origin: payment.origin ?? "payment" } : {}),
     };
   }
 
@@ -918,9 +928,25 @@ export class MemoryDb implements Db {
     return payment ? clone(this.paymentRow(userId, payment)) : null;
   }
 
+  async getInstallmentPaymentWithOrigin(userId: number, id: number): Promise<InstallmentPaymentRow | null> {
+    const payment = this.data.installmentPayments.find((row) => row.id === id);
+    return payment ? clone(this.paymentRow(userId, payment, true)) : null;
+  }
+
   async getInstallmentPaymentByTransaction(userId: number, transactionId: number): Promise<InstallmentPaymentRow | null> {
     const payment = this.data.installmentPayments.find((row) => row.transactionId === transactionId);
     return payment ? clone(this.paymentRow(userId, payment)) : null;
+  }
+
+  /**
+   * The memory database mirrors the schema, so the columns it models are there. A column it does
+   * not model is reported as missing, the way a database without the migration would.
+   */
+  async columnExists(table: string, column: string): Promise<boolean> {
+    const columns: Record<string, string[]> = {
+      installment_payments: ["id", "schedule_id", "transaction_id", "amount", "origin", "created_at"],
+    };
+    return (columns[table] ?? []).includes(column);
   }
 
   async insertInstallmentPayment(userId: number, payment: NewInstallmentPayment): Promise<number> {
@@ -933,7 +959,7 @@ export class MemoryDb implements Db {
       throw Object.assign(new Error("transaction already linked"), { code: "P2002" });
     }
     const id = nextId(this.data.installmentPayments);
-    this.data.installmentPayments.push({ ...clone(payment), id, createdAt: nowSec() });
+    this.data.installmentPayments.push({ ...clone(payment), origin: payment.origin ?? "payment", id, createdAt: nowSec() });
     return id;
   }
 

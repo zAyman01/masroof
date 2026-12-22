@@ -5,6 +5,8 @@ import {
   deleteScheduledInstallments,
   ensureSalary,
   getInstallmentPlan,
+  getInstallmentPaymentWithOrigin,
+  getTxn,
   getUser,
   insertInstallmentPayment,
   insertInstallmentPlan,
@@ -12,6 +14,8 @@ import {
   listInstallmentPayments,
   listInstallmentPlans,
   listScheduledInstallments,
+  listTxns,
+  listTxnsByIds,
   rewriteScheduledInstallments,
   updateInstallmentPlan as updateInstallmentPlanRow,
   type InstallmentPlan,
@@ -77,6 +81,30 @@ export type InstallmentRowView = {
   voided: boolean;
 };
 
+/**
+ * One linked payment, as the plan's list shows it: the expense and the row it pays.
+ *
+ * The origin is not here: the ordinary read of the links leaves it out, so the Daftar keeps
+ * working before the column that carries it is added.
+ */
+export type InstallmentPaymentView = {
+  /** The link's own id: what an Undo or an Unlink takes. */
+  id: number;
+  transactionId: number;
+  rowId: number;
+  sequence: number;
+  amount: Piasters;
+  date: string;
+  categoryId: number;
+  categoryNameAr: string;
+  categoryNameEn: string;
+  spendingChannelId: number | null;
+  /** The channel's name; null when the expense has no channel (Unassigned). */
+  channelName: string | null;
+  merchantNorm: string;
+  note: string;
+};
+
 export type InstallmentPlanView = InstallmentPlan & {
   remainingAmount: Piasters;
   remainingCount: number;
@@ -90,6 +118,8 @@ export type InstallmentPlanView = InstallmentPlan & {
   overdue: boolean;
   completed: boolean;
   rows: InstallmentRowView[];
+  /** The payments linked to the plan's rows, newest first. */
+  payments: InstallmentPaymentView[];
 };
 
 export type DaftarView = {
@@ -212,7 +242,13 @@ function rowViews(rows: ScheduledInstallment[], paid: Map<number, Piasters>): In
   }));
 }
 
-function planView(plan: InstallmentPlan, rows: ScheduledInstallment[], payments: InstallmentPaymentRow[], today: string): InstallmentPlanView {
+function planView(
+  plan: InstallmentPlan,
+  rows: ScheduledInstallment[],
+  payments: InstallmentPaymentRow[],
+  today: string,
+  linked: InstallmentPaymentView[] = [],
+): InstallmentPlanView {
   const state = toInstallmentsState(rows, payments);
   const paid = paidByRow(state.payments);
   const remaining = installmentRemaining(state.rows, state.payments);
@@ -232,7 +268,70 @@ function planView(plan: InstallmentPlan, rows: ScheduledInstallment[], payments:
     overdue: target !== null && target.dueDate < today,
     completed: live.length > 0 && remaining.count === 0,
     rows: rowViews(rows, paid),
+    payments: linked,
   };
+}
+
+/** The categories and the channels a linked expense is shown with. */
+type LedgerLookups = {
+  categoryById: Map<number, Category>;
+  channelNameById: Map<number, string>;
+};
+
+/** The user's categories and channels, so an expense can be named in the picker and the plan list. */
+async function ledgerLookups(db: Db, userId: number): Promise<LedgerLookups> {
+  const [categories, channels] = await Promise.all([
+    getCategories(db, userId),
+    db.listSpendingChannels(userId, true),
+  ]);
+  return {
+    categoryById: new Map(categories.map((category) => [category.id, category])),
+    channelNameById: new Map(channels.map((channel) => [channel.id, channel.kindName])),
+  };
+}
+
+/**
+ * The payments linked to a plan's rows, with the expense each one pays.
+ *
+ * A soft-deleted expense is left out: the link stops counting then, and the Ledger shows the
+ * expense as deleted.
+ */
+async function linkedPaymentViews(
+  db: Db,
+  userId: number,
+  rows: ScheduledInstallment[],
+  payments: InstallmentPaymentRow[],
+  lookups?: LedgerLookups,
+): Promise<InstallmentPaymentView[]> {
+  const names = lookups ?? (await ledgerLookups(db, userId));
+  const sequenceByRow = new Map(rows.map((row) => [row.id, row.sequence]));
+  // One read for the plan's expenses, not one read per payment.
+  const expenses = await listTxnsByIds(db, userId, payments.map((payment) => payment.transactionId));
+  const expenseById = new Map(expenses.map((expense) => [expense.id, expense]));
+  const views: InstallmentPaymentView[] = [];
+  for (const payment of payments) {
+    if (payment.txnDeletedAt !== null) continue;
+    const expense = expenseById.get(payment.transactionId);
+    if (!expense) continue;
+    const category = names.categoryById.get(expense.categoryId);
+    const channelId = expense.spendingChannelId ?? null;
+    views.push({
+      id: payment.id,
+      transactionId: payment.transactionId,
+      rowId: payment.scheduleId,
+      sequence: sequenceByRow.get(payment.scheduleId) ?? 0,
+      amount: payment.amount,
+      date: payment.date,
+      categoryId: expense.categoryId,
+      categoryNameAr: category?.nameAr ?? "",
+      categoryNameEn: category?.nameEn ?? "",
+      spendingChannelId: channelId,
+      channelName: channelId === null ? null : names.channelNameById.get(channelId) ?? null,
+      merchantNorm: expense.merchantNorm,
+      note: expense.note,
+    });
+  }
+  return views;
 }
 
 /** Active plans by next due date, then completed ones, for the Daftar. */
@@ -247,11 +346,12 @@ function sortPlans(plans: InstallmentPlanView[]): InstallmentPlanView[] {
 
 /** Everything the Daftar and Home summary need at `today`. */
 export async function listDaftar(db: Db, userId: number, today: string): Promise<DaftarView> {
-  const [user, plans, rows, payments] = await Promise.all([
+  const [user, plans, rows, payments, lookups] = await Promise.all([
     getUser(db, userId),
     listInstallmentPlans(db, userId),
     listScheduledInstallments(db, userId),
     listInstallmentPayments(db, userId),
+    ledgerLookups(db, userId),
   ]);
   const cycle = cycleFor(today, user.payDay);
   const impact = installmentImpact(toInstallmentsState(rows, payments), cycle, today);
@@ -271,7 +371,14 @@ export async function listDaftar(db: Db, userId: number, today: string): Promise
     paymentsByPlan.set(planId, list);
   }
   const views = sortPlans(
-    plans.map((plan) => planView(plan, rowsByPlan.get(plan.id) ?? [], paymentsByPlan.get(plan.id) ?? [], today)),
+    await Promise.all(
+      plans.map(async (plan) => {
+        const planRows = rowsByPlan.get(plan.id) ?? [];
+        const planPayments = paymentsByPlan.get(plan.id) ?? [];
+        const linked = await linkedPaymentViews(db, userId, planRows, planPayments, lookups);
+        return planView(plan, planRows, planPayments, today, linked);
+      }),
+    ),
   );
   const next = views.find((plan) => plan.nextDue !== null);
   return {
@@ -532,12 +639,10 @@ export async function updateInstallmentPlan(
 
     const updated = await getInstallmentPlan(tx, userId, planId);
     if (!updated) throw new InstallmentNotFoundError();
-    return planView(
-      updated,
-      await listScheduledInstallments(tx, userId, planId),
-      await listInstallmentPayments(tx, userId, planId),
-      today,
-    );
+    const finalRows = await listScheduledInstallments(tx, userId, planId);
+    const finalPayments = await listInstallmentPayments(tx, userId, planId);
+    const linked = await linkedPaymentViews(tx, userId, finalRows, finalPayments);
+    return planView(updated, finalRows, finalPayments, today, linked);
   });
 }
 
@@ -756,6 +861,243 @@ export async function payInstallment(
   });
 }
 
+/** The most candidates one page offers. */
+const MAX_LINKABLE_EXPENSES = 100;
+
+/** The whole ledger: the picker looks for an expense anywhere in the user's history. */
+const ALL_DATES = { from: "0000-01-01", to: "9999-12-31" } as const;
+
+/** The page cursor: the rows older than this one. */
+export type LinkableCursor = { date: string; id: number };
+
+/**
+ * A Ledger expense the user can link to a row, with the context the picker shows: its date,
+ * amount, category, channel and what it was for.
+ */
+export type LinkableExpenseView = {
+  id: number;
+  date: string;
+  amount: Piasters;
+  categoryId: number;
+  categoryNameAr: string;
+  categoryNameEn: string;
+  spendingChannelId: number | null;
+  /** The channel's name; null when the expense has no channel (Unassigned). */
+  channelName: string | null;
+  merchantNorm: string;
+  note: string;
+  /** The expense fits the row's unpaid remainder. */
+  fits: boolean;
+};
+
+export type LinkableExpensesInput = {
+  /** The row the expense would settle: its unpaid remainder is what the expense has to fit. */
+  rowId?: number;
+  /** Text to look for in the merchant or the note. */
+  search?: string;
+  categoryId?: number;
+  /** The channel to keep; "unassigned" for the expenses that have no channel. */
+  channelId?: number | "unassigned";
+  /** The page: the rows older than this one. */
+  cursor?: LinkableCursor;
+};
+
+export type LinkableExpensesView = {
+  expenses: LinkableExpenseView[];
+  /** The next page: the rows older than the last one on this page. */
+  nextCursor: LinkableCursor | null;
+  /** What the selected row still owes: what a candidate has to fit. */
+  unpaid: Piasters;
+  /** The row the candidates are measured against. */
+  rowId: number | null;
+};
+
+/**
+ * The expenses the user can link to a row: their own live expenses that no installment pays yet,
+ * with the date, amount, category, channel and context the picker shows.
+ *
+ * Nothing is matched automatically. The list only says what fits the row's unpaid remainder; the
+ * user picks the expense. An expense with no channel stays in the list as Unassigned, and an
+ * expense that is already linked to an installment is left out.
+ */
+export async function listLinkableExpenses(
+  db: Db,
+  userId: number,
+  planId: number,
+  input: LinkableExpensesInput = {},
+): Promise<LinkableExpensesView> {
+  const plan = await getInstallmentPlan(db, userId, planId);
+  if (!plan) throw new InstallmentNotFoundError();
+  const rows = await listScheduledInstallments(db, userId, planId);
+  const payments = await listInstallmentPayments(db, userId, planId);
+  const state = toInstallmentsState(rows, payments);
+  const paid = paidByRow(state.payments);
+  const target = input.rowId === undefined
+    ? nextUnpaidRow(state.rows, state.payments)
+    : state.rows.find((row) => row.id === input.rowId && !row.voided) ?? null;
+  const unpaid = target ? unpaidPortion(target.plannedAmount, paid.get(target.id) ?? 0) : 0;
+
+  const linked = new Set(state.payments.map((payment) => payment.transactionId));
+  const [txns, lookups] = await Promise.all([
+    listTxns(db, userId, ALL_DATES.from, ALL_DATES.to),
+    ledgerLookups(db, userId),
+  ]);
+  const needle = input.search?.trim().toLowerCase() ?? "";
+  const matched = txns
+    .filter((txn) => txn.type === "expense" && !linked.has(txn.id))
+    .filter((txn) => input.categoryId === undefined || txn.categoryId === input.categoryId)
+    .filter((txn) => {
+      if (input.channelId === undefined) return true;
+      if (input.channelId === "unassigned") return (txn.spendingChannelId ?? null) === null;
+      return (txn.spendingChannelId ?? null) === input.channelId;
+    })
+    .filter((txn) => needle === "" || txn.merchantNorm.toLowerCase().includes(needle) || txn.note.toLowerCase().includes(needle))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  // The page: the rows the cursor left behind are on the page before, so the next one starts
+  // where this page ends. Nothing is out of reach: the picker asks for the next page.
+  const cursor = input.cursor;
+  const after = cursor
+    ? matched.filter((txn) => txn.date < cursor.date || (txn.date === cursor.date && txn.id < cursor.id))
+    : matched;
+  const page = after.slice(0, MAX_LINKABLE_EXPENSES);
+  const last = page[page.length - 1];
+  const expenses = page.map((txn) => {
+    const category = lookups.categoryById.get(txn.categoryId);
+    const channelId = txn.spendingChannelId ?? null;
+    return {
+      id: txn.id,
+      date: txn.date,
+      amount: txn.amount,
+      categoryId: txn.categoryId,
+      categoryNameAr: category?.nameAr ?? "",
+      categoryNameEn: category?.nameEn ?? "",
+      spendingChannelId: channelId,
+      channelName: channelId === null ? null : lookups.channelNameById.get(channelId) ?? null,
+      merchantNorm: txn.merchantNorm,
+      note: txn.note,
+      fits: txn.amount <= unpaid,
+    };
+  });
+  return {
+    expenses,
+    nextCursor: after.length > page.length && last ? { date: last.date, id: last.id } : null,
+    unpaid,
+    rowId: target?.id ?? null,
+  };
+}
+
+export type LinkInstallmentExpenseInput = { rowId: number; transactionId: number };
+
+export type LinkInstallmentExpenseResult = {
+  paymentId: number;
+  transactionId: number;
+  planId: number;
+  rowId: number;
+  amount: Piasters;
+  date: string;
+  replayed: boolean;
+};
+
+/**
+ * The column that says where a linked expense came from.
+ *
+ * It is added by hand (ADR 0015), so the paths that write or read it ask the catalog first. The
+ * check runs inside the caller's transaction, so a migration landing in between cannot make one
+ * path write a link another path cannot read.
+ */
+const ORIGIN_TABLE = "installment_payments";
+const ORIGIN_COLUMN = "origin";
+
+/**
+ * Links a Ledger expense the user already recorded to one schedule row, in full.
+ *
+ * The expense keeps its date, amount, category and channel, and the channel is not charged again:
+ * the link only changes what the expense means for the budget, so the row's reserve is replaced by
+ * the spending that was already recorded. The whole expense has to fit the row's unpaid remainder,
+ * and the same expense cannot pay two installments.
+ *
+ * The write takes the same per-user lock the payment path takes, so two links competing for the
+ * same expense or the same row are serialized: the first one wins and the second is refused.
+ */
+export async function linkInstallmentExpense(
+  db: Db,
+  userId: number,
+  planId: number,
+  input: LinkInstallmentExpenseInput,
+): Promise<LinkInstallmentExpenseResult> {
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    // A link records where its expense came from, so it needs the column that says it. Without
+    // the column the link is refused: guessing would risk deleting the user's own expense later.
+    if (!(await tx.columnExists(ORIGIN_TABLE, ORIGIN_COLUMN))) {
+      throw new InstallmentValidationError("linking an expense is not available yet");
+    }
+    const plan = await getInstallmentPlan(tx, userId, planId);
+    if (!plan) throw new InstallmentNotFoundError();
+    const rows = await listScheduledInstallments(tx, userId, planId);
+    const row = rows.find((candidate) => candidate.id === input.rowId && candidate.voidedAt === null);
+    if (!row) throw new InstallmentNotFoundError("the installment is not the plan's");
+    // The expense: this user's own, an expense, and still there.
+    const expense = await getTxn(tx, userId, input.transactionId);
+    if (!expense || expense.type !== "expense") throw new InstallmentNotFoundError("the expense is not the user's");
+    // The room the row has left.
+    const payments = await listInstallmentPayments(tx, userId, planId);
+    const paid = paidByRow(toInstallmentsState(rows, payments).payments).get(row.id) ?? 0;
+    const unpaid = unpaidPortion(row.plannedAmount, paid);
+    // The same expense twice: a retry of the same link returns the link it made, even when the
+    // link itself settled the row, and an expense that already pays another installment is refused.
+    const existing = await tx.getInstallmentPaymentByTransaction(userId, input.transactionId);
+    if (existing) {
+      if (existing.scheduleId === row.id && existing.amount === expense.amount) {
+        return {
+          paymentId: existing.id,
+          transactionId: existing.transactionId,
+          planId,
+          rowId: row.id,
+          amount: existing.amount,
+          date: existing.date,
+          replayed: true,
+        };
+      }
+      throw new InstallmentConflictError("this expense is already linked to another installment");
+    }
+    if (unpaid <= 0) throw new InstallmentValidationError("installment is already settled");
+    if (expense.amount > unpaid) {
+      throw new InstallmentValidationError("this expense is more than the installment's unpaid amount");
+    }
+    // The link only: the expense keeps its fields, and its channel is not charged again.
+    const paymentId = await insertInstallmentPayment(tx, userId, {
+      scheduleId: row.id,
+      transactionId: expense.id,
+      amount: expense.amount,
+      origin: "link",
+    });
+    return {
+      paymentId,
+      transactionId: expense.id,
+      planId,
+      rowId: row.id,
+      amount: expense.amount,
+      date: expense.date,
+      replayed: false,
+    };
+  });
+}
+
+/**
+ * Removes the link between an expense and a row and keeps the expense: it goes back to being
+ * ordinary spending, and the row's reserve comes back with it.
+ *
+ * The channel is not touched: the money was spent either way.
+ */
+export async function unlinkInstallmentPayment(db: Db, userId: number, paymentId: number): Promise<boolean> {
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    const payment = await tx.getInstallmentPayment(userId, paymentId);
+    if (!payment) return false;
+    await tx.deleteInstallmentPayment(userId, paymentId);
+    return true;
+  });
+}
+
 /**
  * Which installment each linked expense pays: the expense id -> the plan and the row it settles.
  *
@@ -809,11 +1151,26 @@ export async function syncInstallmentPaymentAmount(
 /**
  * Immediate Undo of a payment made from the plan: soft-deletes the expense, removes the link and
  * replays the channel cycles. The Ledger's own Undo later restores the expense as ordinary spending.
+ *
+ * A link is undone the other way round: the expense was the user's own record, so the Undo only
+ * removes the link and lets the expense go back to being ordinary spending.
+ *
+ * The two are told apart by the origin the link was written with. That column is added by hand, so
+ * the check runs inside this transaction: with the column there the origin is read, and without it
+ * no link can exist (a link is refused before the column is added), so every payment is one the
+ * plan created and the Undo reverses its expense as it always did.
  */
 export async function undoInstallmentPayment(db: Db, userId: number, paymentId: number, today: string): Promise<boolean> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
-    const payment = await tx.getInstallmentPayment(userId, paymentId);
+    const withOrigin = await tx.columnExists(ORIGIN_TABLE, ORIGIN_COLUMN);
+    const payment = withOrigin
+      ? await getInstallmentPaymentWithOrigin(tx, userId, paymentId)
+      : await tx.getInstallmentPayment(userId, paymentId);
     if (!payment) return false;
+    if (payment.origin === "link") {
+      await tx.deleteInstallmentPayment(userId, paymentId);
+      return true;
+    }
     await tx.softDeleteTxn(userId, payment.transactionId);
     await tx.deleteInstallmentPayment(userId, paymentId);
     await assertNonNegativeCycles(tx, userId, [payment.date], today);

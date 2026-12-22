@@ -4,12 +4,15 @@ import { isPublicPath } from "@/lib/public-paths";
 import type { CategoryOption } from "@/lib/category-options";
 import type { DashboardDto, LedgerRow } from "@/lib/dashboard";
 import type { ChannelOverview } from "@/lib/channels";
+import { encodeCursor } from "@/lib/link-expense";
 import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import type { GoalView } from "@/services/goals";
 import type {
   CreateInstallmentPlanBody,
   DaftarDto,
   InstallmentPlanDto,
+  LinkableCursor,
+  LinkableExpensesDto,
   PaymentPreviewDto,
   PaymentResultDto,
   UpdateInstallmentPlanBody,
@@ -226,6 +229,23 @@ export const apiSlice = createApi({
       query: ({ today }) => ({ url: "installments", params: { today } }),
       providesTags: ["Installments"],
     }),
+    /** The expenses the user can link to a row: unlinked, live, and their own. */
+    linkableExpenses: builder.query<
+      LinkableExpensesDto,
+      { planId: number; rowId?: number; search?: string; categoryId?: number; channelId?: number | "unassigned"; cursor?: LinkableCursor }
+    >({
+      query: ({ planId, rowId, search, categoryId, channelId, cursor }) => ({
+        url: `installments/${planId}/linkable`,
+        params: {
+          rowId: rowId === undefined ? undefined : String(rowId),
+          search: search === undefined || search === "" ? undefined : search,
+          categoryId: categoryId === undefined ? undefined : String(categoryId),
+          channelId: channelId === undefined ? undefined : channelId === "unassigned" ? "unassigned" : String(channelId),
+          cursor: cursor === undefined ? undefined : encodeCursor(cursor),
+        },
+      }),
+      providesTags: ["Installments"],
+    }),
     channelOverview: builder.query<ChannelOverview, { date?: string }>({
       query: ({ date }) => ({ url: "spending-channels/overview", params: date ? { date } : {} }),
       providesTags: ["Channels"],
@@ -375,6 +395,19 @@ export const apiSlice = createApi({
       query: (id) => ({ url: `installments/payments/${id}/undo`, method: "POST" }),
       invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
     }),
+    /** Links a Ledger expense the user already recorded to one row, in full. */
+    linkInstallmentExpense: builder.mutation<
+      { payment: PaymentResultDto },
+      { planId: number; rowId: number; transactionId: number }
+    >({
+      query: ({ planId, ...body }) => ({ url: `installments/${planId}/link`, method: "POST", body }),
+      invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
+    }),
+    /** Removes the link and keeps the expense: it goes back to being ordinary spending. */
+    unlinkInstallmentPayment: builder.mutation<{ id: number }, number>({
+      query: (id) => ({ url: `installments/payments/${id}/unlink`, method: "POST" }),
+      invalidatesTags: ["Installments", "Dashboard", "Ledger", "Channels"],
+    }),
     createChannelTransfer: builder.mutation<unknown, { date: string; amount: number; fromChannelId: number; toChannelId: number; note: string; batchId: string }>({
       query: (body) => ({ url: "channel-transfers", method: "POST", body }),
       invalidatesTags: ["Channels", "Dashboard", "Ledger"],
@@ -432,6 +465,8 @@ export const {
   useLedgerSummaryQuery,
   useGoalsQuery,
   useInstallmentsQuery,
+  useLinkableExpensesQuery,
+  useLazyLinkableExpensesQuery,
   useChannelOverviewQuery,
   useChannelCycleQuery,
   useSpendingChannelsQuery,
@@ -465,6 +500,8 @@ export const {
   usePreviewInstallmentPaymentMutation,
   usePayInstallmentMutation,
   useUndoInstallmentPaymentMutation,
+  useLinkInstallmentExpenseMutation,
+  useUnlinkInstallmentPaymentMutation,
   useCreateChannelTransferMutation,
   useAssignEntryChannelMutation,
   useUpdateEntryMutation,

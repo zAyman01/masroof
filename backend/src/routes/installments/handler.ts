@@ -8,10 +8,14 @@ import {
   InstallmentNotFoundError,
   InstallmentValidationError,
   listDaftar,
+  listLinkableExpenses,
+  linkInstallmentExpense,
   payInstallment,
   previewInstallmentPayment,
   undoInstallmentPayment,
+  unlinkInstallmentPayment,
   updateInstallmentPlan,
+  type LinkableCursor,
 } from "@/services/installments";
 import { isChannelLedgerConflict } from "@/services/channel-ledger";
 import { channelConflictResponse } from "@/routes/channel-conflict";
@@ -89,6 +93,12 @@ const paySchema = previewSchema.extend({
   batchId: z.string().min(1).max(100),
 });
 
+/** Linking an expense the user already recorded: the row it settles and the expense itself. */
+const linkSchema = z.strictObject({
+  rowId: z.number().int().positive(),
+  transactionId: z.number().int().positive(),
+});
+
 function error(status: number, message: string): Response {
   return Response.json({ error: message }, { status });
 }
@@ -104,6 +114,24 @@ function failure(e: unknown, what: string): Response {
 
 function parseId(raw: string): number | null {
   return /^\d{1,15}$/.test(raw) ? Number(raw) : null;
+}
+
+/** An optional id in a query string: absent is fine, a broken one is not. */
+function optionalId(raw: string | null): number | null | undefined {
+  if (raw === null || raw === "") return undefined;
+  return parseId(raw);
+}
+
+/** The page cursor: `<date>|<id>`, the rows older than that one. */
+function parseCursor(raw: string | null): LinkableCursor | null {
+  if (!raw) return null;
+  const separator = raw.indexOf("|");
+  if (separator <= 0) return null;
+  const date = raw.slice(0, separator);
+  const id = Number(raw.slice(separator + 1));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return { date, id };
 }
 
 async function jsonBody(req: Request): Promise<unknown | null> {
@@ -232,5 +260,87 @@ export async function handleUndoPayment(
     return Response.json({ id });
   } catch (e) {
     return failure(e, "undo");
+  }
+}
+
+/**
+ * GET /api/installments/:id/linkable?rowId&search&categoryId&channelId
+ * -> the expenses the user can link to the plan's rows, with what each one is.
+ */
+export async function handleGetLinkable(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const params = new URL(req.url).searchParams;
+  const rowId = optionalId(params.get("rowId"));
+  const categoryId = optionalId(params.get("categoryId"));
+  if (rowId === null || categoryId === null) return error(400, "invalid id");
+  const channelRaw = params.get("channelId");
+  let channelId: number | "unassigned" | undefined;
+  if (channelRaw === "unassigned") channelId = "unassigned";
+  else if (channelRaw !== null && channelRaw !== "") {
+    const parsed = parseId(channelRaw);
+    if (parsed === null) return error(400, "invalid id");
+    channelId = parsed;
+  }
+  const search = params.get("search") ?? undefined;
+  const cursor = parseCursor(params.get("cursor"));
+  try {
+    const view = await listLinkableExpenses(await deps.getDb(), userId, id, { rowId, categoryId, channelId, search, cursor: cursor ?? undefined });
+    return Response.json(view);
+  } catch (e) {
+    return failure(e, "read");
+  }
+}
+
+/**
+ * POST /api/installments/:id/link `{ rowId, transactionId }` -> `{ payment }`.
+ * Links a Ledger expense the user already recorded to one row, in full. The expense keeps its
+ * fields and its channel is not charged again.
+ */
+export async function handleLinkExpense(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = linkSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid link body");
+  try {
+    const payment = await linkInstallmentExpense(await deps.getDb(), userId, id, parsed.data);
+    return Response.json({ payment });
+  } catch (e) {
+    return failure(e, "link");
+  }
+}
+
+/**
+ * POST /api/installments/payments/:paymentId/unlink -> removes the link and keeps the expense:
+ * it goes back to being ordinary spending.
+ */
+export async function handleUnlinkPayment(
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    const ok = await unlinkInstallmentPayment(await deps.getDb(), userId, id);
+    if (!ok) return error(404, "not found");
+    return Response.json({ id });
+  } catch (e) {
+    return failure(e, "unlink");
   }
 }

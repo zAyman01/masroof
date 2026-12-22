@@ -12,6 +12,25 @@ export type InstallmentRowDto = {
   voided: boolean;
 };
 
+/** One linked payment of a plan, as `/api/installments` returns it. */
+export type PlanPaymentDto = {
+  /** The link's own id: what an Undo or an Unlink takes. */
+  id: number;
+  transactionId: number;
+  rowId: number;
+  sequence: number;
+  amount: number;
+  date: string;
+  categoryId: number;
+  categoryNameAr: string;
+  categoryNameEn: string;
+  spendingChannelId: number | null;
+  /** The channel's name; null when the expense has no channel (Unassigned). */
+  channelName: string | null;
+  merchantNorm: string;
+  note: string;
+};
+
 /** One plan with its derived progress. Money is in piasters. */
 export type InstallmentPlanDto = {
   id: number;
@@ -43,6 +62,11 @@ export type InstallmentPlanDto = {
   overdue: boolean;
   completed: boolean;
   rows: InstallmentRowDto[];
+  /**
+   * The payments linked to the plan's rows. An older API leaves them out, so the page reads them
+   * as an empty list when they are missing.
+   */
+  payments?: PlanPaymentDto[];
 };
 
 /** `GET /api/installments`: the Daftar and the Home summary. */
@@ -88,6 +112,37 @@ export type PaymentResultDto = {
   amount: number;
   date: string;
   replayed: boolean;
+};
+
+/** A Ledger expense the user can link to a row, with what the picker shows. */
+export type LinkableExpenseDto = {
+  id: number;
+  date: string;
+  amount: number;
+  categoryId: number;
+  categoryNameAr: string;
+  categoryNameEn: string;
+  spendingChannelId: number | null;
+  /** The channel's name; null when the expense has no channel (Unassigned). */
+  channelName: string | null;
+  merchantNorm: string;
+  note: string;
+  /** The expense fits the row's unpaid remainder. */
+  fits: boolean;
+};
+
+/** The page cursor: the rows older than this one. */
+export type LinkableCursor = { date: string; id: number };
+
+/** `GET /api/installments/:id/linkable`: the expenses to pick from, and the row they must fit. */
+export type LinkableExpensesDto = {
+  expenses: LinkableExpenseDto[];
+  /** The next page: the rows older than the last one on this page. */
+  nextCursor: LinkableCursor | null;
+  /** What the selected row still owes: what a candidate has to fit. */
+  unpaid: number;
+  /** The row the candidates are measured against. */
+  rowId: number | null;
 };
 
 /** The optional facts of a plan. Blank means unknown, never zero. */

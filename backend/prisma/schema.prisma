@@ -364,6 +364,8 @@ model InstallmentPayment {
   transactionId Int      @unique @map("transaction_id")
   transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
   amount        Int
+  /// "payment": the plan created the expense. "link": the user linked an expense already recorded.
+  origin        String   @default("payment") @map("origin")
   createdAt     Int      @default(0) @map("created_at")
 
   @@index([scheduleId], name: "installment_payments_schedule_idx")

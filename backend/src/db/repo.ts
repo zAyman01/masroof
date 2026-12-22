@@ -10,6 +10,7 @@ export type {
   FixedItemInput,
   InstallmentFrequency,
   InstallmentPlan,
+  InstallmentPaymentOrigin,
   InstallmentPaymentRow,
   InstallmentPlanPatch,
   NewInstallmentPayment,
@@ -113,6 +114,11 @@ export function batchExists(db: Db, userId: number, batchId: string): Promise<bo
  */
 export function listTxns(db: Db, userId: number, from: string, to: string): Promise<Txn[]> {
   return db.listTxns(userId, from, to);
+}
+
+/** The user's own transactions by id: one read for many rows. */
+export function listTxnsByIds(db: Db, userId: number, ids: number[]): Promise<Txn[]> {
+  return db.listTxnsByIds(userId, ids);
 }
 
 /**
@@ -324,6 +330,11 @@ export function listInstallmentPayments(db: Db, userId: number, planId?: number)
 
 export function getInstallmentPayment(db: Db, userId: number, id: number): Promise<InstallmentPaymentRow | null> {
   return db.getInstallmentPayment(userId, id);
+}
+
+/** One link with the origin it was written with: only for the paths that decide what an Undo does. */
+export function getInstallmentPaymentWithOrigin(db: Db, userId: number, id: number): Promise<InstallmentPaymentRow | null> {
+  return db.getInstallmentPaymentWithOrigin(userId, id);
 }
 
 export function insertInstallmentPayment(db: Db, userId: number, payment: NewInstallmentPayment): Promise<number> {

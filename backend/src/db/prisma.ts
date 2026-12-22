@@ -99,6 +99,27 @@ const TXN_SELECT = {
   category: { select: { nature: true, essential: true } },
 } as const;
 
+/**
+ * The columns of a link, without the origin.
+ *
+ * The origin column is added by hand (ADR 0015), so the ordinary reads name the columns they
+ * need: a query that leaves the origin out still runs on a database where the column is not there
+ * yet. The origin-aware read names it too, and only runs after the column has been checked.
+ */
+const INSTALLMENT_PAYMENT_SELECT = {
+  id: true,
+  scheduleId: true,
+  transactionId: true,
+  amount: true,
+  createdAt: true,
+  transaction: { select: { date: true, deletedAt: true } },
+} as const;
+
+const INSTALLMENT_PAYMENT_SELECT_WITH_ORIGIN = {
+  ...INSTALLMENT_PAYMENT_SELECT,
+  origin: true,
+} as const;
+
 function toTxn(t: TxnRow): Txn {
   return {
     id: t.id,
@@ -337,6 +358,19 @@ export class PrismaDb implements Db {
       essential: t.category.essential,
       source: t.source,
     })) as Txn[];
+  }
+
+  /**
+   * The user's own transactions by id, in one read: the plan's linked payments need their
+   * expenses, and a read per payment would be a read per row.
+   */
+  async listTxnsByIds(userId: number, ids: number[]): Promise<Txn[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.client.transaction.findMany({
+      where: { userId, id: { in: ids } },
+      select: TXN_SELECT,
+    });
+    return rows.map((t) => toTxn(t as unknown as TxnRow));
   }
 
   /**
@@ -999,7 +1033,7 @@ export class PrismaDb implements Db {
     const rows = await this.client.installmentPayment.findMany({
       where: { schedule: { plan: { userId, ...(planId === undefined ? {} : { id: planId }) } } },
       orderBy: { id: "asc" },
-      include: { transaction: { select: { date: true, deletedAt: true } } },
+      select: INSTALLMENT_PAYMENT_SELECT,
     });
     return rows.map(toInstallmentPaymentRow);
   }
@@ -1007,7 +1041,15 @@ export class PrismaDb implements Db {
   async getInstallmentPayment(userId: number, id: number): Promise<InstallmentPaymentRow | null> {
     const row = await this.client.installmentPayment.findFirst({
       where: { id, schedule: { plan: { userId } } },
-      include: { transaction: { select: { date: true, deletedAt: true } } },
+      select: INSTALLMENT_PAYMENT_SELECT,
+    });
+    return row ? toInstallmentPaymentRow(row) : null;
+  }
+
+  async getInstallmentPaymentWithOrigin(userId: number, id: number): Promise<InstallmentPaymentRow | null> {
+    const row = await this.client.installmentPayment.findFirst({
+      where: { id, schedule: { plan: { userId } } },
+      select: INSTALLMENT_PAYMENT_SELECT_WITH_ORIGIN,
     });
     return row ? toInstallmentPaymentRow(row) : null;
   }
@@ -1015,9 +1057,25 @@ export class PrismaDb implements Db {
   async getInstallmentPaymentByTransaction(userId: number, transactionId: number): Promise<InstallmentPaymentRow | null> {
     const row = await this.client.installmentPayment.findFirst({
       where: { transactionId, transaction: { userId } },
-      include: { transaction: { select: { date: true, deletedAt: true } } },
+      select: INSTALLMENT_PAYMENT_SELECT,
     });
     return row ? toInstallmentPaymentRow(row) : null;
+  }
+
+  /**
+   * True when the column is there.
+   *
+   * The origin column is added by hand, so the paths that write or read it ask the catalog first.
+   * The table and the column are parameters, never string-built.
+   */
+  async columnExists(table: string, column: string): Promise<boolean> {
+    const rows = await this.client.$queryRaw<{ exists: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = ${table} AND column_name = ${column}
+      ) AS "exists"
+    `;
+    return rows[0]?.exists ?? false;
   }
 
   async insertInstallmentPayment(userId: number, payment: NewInstallmentPayment): Promise<number> {
@@ -1027,8 +1085,31 @@ export class PrismaDb implements Db {
     ]);
     if (!schedule) throw new Error(`Scheduled installment not found: ${payment.scheduleId}`);
     if (!transaction) throw new Error(`Transaction not found: ${payment.transactionId}`);
+    if (payment.origin === undefined) {
+      // The origin column may not be there yet: the ordinary payment path writes the link without
+      // it, and the column's default says the same thing once the column is added.
+      try {
+        const rows = await this.client.$queryRaw<{ id: number }[]>`
+          INSERT INTO installment_payments (schedule_id, transaction_id, amount, created_at)
+          VALUES (${payment.scheduleId}, ${payment.transactionId}, ${payment.amount}, ${nowSec()})
+          RETURNING id
+        `;
+        const inserted = rows[0];
+        if (!inserted) throw new Error("the link was not saved");
+        return inserted.id;
+      } catch (e) {
+        if (pgUniqueViolation(e)) throw Object.assign(new Error("transaction already linked"), { code: "P2002" });
+        throw e;
+      }
+    }
     const row = await this.client.installmentPayment.create({
-      data: { scheduleId: payment.scheduleId, transactionId: payment.transactionId, amount: payment.amount, createdAt: nowSec() },
+      data: {
+        scheduleId: payment.scheduleId,
+        transactionId: payment.transactionId,
+        amount: payment.amount,
+        origin: payment.origin,
+        createdAt: nowSec(),
+      },
       select: { id: true },
     });
     return row.id;
@@ -1450,6 +1531,7 @@ function toInstallmentPaymentRow(row: {
   transactionId: number;
   amount: number;
   createdAt: number;
+  origin?: string;
   transaction: { date: string; deletedAt: number | null };
 }): InstallmentPaymentRow {
   return {
@@ -1460,7 +1542,15 @@ function toInstallmentPaymentRow(row: {
     date: row.transaction.date,
     txnDeletedAt: row.transaction.deletedAt,
     createdAt: row.createdAt,
+    // Only the origin-aware read fills it in; the ordinary reads leave it out.
+    ...(row.origin === undefined ? {} : { origin: row.origin === "link" ? ("link" as const) : ("payment" as const) }),
   };
+}
+
+/** A unique violation from a raw statement: PostgreSQL says 23505. */
+function pgUniqueViolation(error: unknown): boolean {
+  const meta = (error as { meta?: { code?: string } } | null)?.meta;
+  return meta?.code === "23505";
 }
 
 /** Builds the process-wide PostgreSQL Db. The adapter uses the pooled DATABASE_URL. */

@@ -5,10 +5,13 @@ import { createUser, updateUser } from "@/db/repo";
 import { buildSnapshot } from "@/services/ledger";
 import {
   handleGetDaftar,
+  handleGetLinkable,
+  handleLinkExpense,
   handlePayInstallment,
   handlePostPlan,
   handlePreviewPayment,
   handleUndoPayment,
+  handleUnlinkPayment,
   handleUpdatePlan,
   type InstallmentsDeps,
 } from "./handler";
@@ -224,5 +227,106 @@ describe("/api/installments", () => {
     expect(daftar.plans[0].rows[0]).toMatchObject({ status: "partially_paid", paidAmount: 100_000 });
     expect(daftar.plans[0].remainingAmount).toBe(350_000);
     expect(daftar.reservedThisCycle).toBe(50_000);
+  });
+});
+
+describe("/api/installments/:id/linkable and /link", () => {
+  /** An ordinary expense the user recorded before the link. */
+  async function expense(amount: string, batchId: string, date = TODAY): Promise<number> {
+    const [id] = await db.insertTxns(userId!, batchId, [
+      {
+        date,
+        amount: Number(amount.replace(",", "")) * 100,
+        type: "expense",
+        categoryId,
+        spendingChannelId: cash,
+        merchantNorm: "phone shop",
+        note: "",
+        source: "form",
+      },
+    ]);
+    return id;
+  }
+
+  it("answers 409 without a profile and 400 for a broken id", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const rawId = String(plan.id);
+    expect((await handleGetLinkable(new Request(`http://localhost/api/installments/${rawId}/linkable`), rawId, null, deps())).status).toBe(409);
+    expect((await handleGetLinkable(new Request("http://localhost/api/installments/abc/linkable"), "abc", userId, deps())).status).toBe(404);
+    expect((await handleGetLinkable(new Request(`http://localhost/api/installments/${rawId}/linkable?rowId=abc`), rawId, userId, deps())).status).toBe(400);
+  });
+
+  it("lists the user's unlinked expenses and links one to the row", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const rawId = String(plan.id);
+    const ordinary = await expense("900", "linkable-expense");
+
+    const listed = await handleGetLinkable(new Request(`http://localhost/api/installments/${rawId}/linkable`), rawId, userId, deps());
+    expect(listed.status).toBe(200);
+    const view = await listed.json();
+    expect(view.unpaid).toBe(150_000);
+    expect(view.expenses.map((expense: { id: number }) => expense.id)).toEqual([ordinary]);
+    expect(view.expenses[0]).toMatchObject({ amount: 90_000, channelName: "Cash", fits: true });
+
+    const linked = await handleLinkExpense(post({ rowId: plan.rows[0].id, transactionId: ordinary }), rawId, userId, deps());
+    expect(linked.status).toBe(200);
+    const { payment } = await linked.json();
+    expect(payment).toMatchObject({ rowId: plan.rows[0].id, amount: 90_000, replayed: false });
+
+    // The linked expense leaves the list.
+    const after = await (await handleGetLinkable(new Request(`http://localhost/api/installments/${rawId}/linkable`), rawId, userId, deps())).json();
+    expect(after.expenses).toEqual([]);
+  });
+
+  it("refuses a second link, an over-allocation and another profile's plan", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const other = await createUser(db, { name: "Ali", language: "en", salary: 100_000, payDay: 1 });
+    const ordinary = await expense("900", "double-link");
+    const big = await expense("2,000", "too-big");
+
+    expect((await handleLinkExpense(post({ rowId: plan.rows[0].id, transactionId: ordinary }), String(plan.id), userId, deps())).status).toBe(200);
+    // The same link again is the same link.
+    expect((await handleLinkExpense(post({ rowId: plan.rows[0].id, transactionId: ordinary }), String(plan.id), userId, deps())).status).toBe(200);
+    // Another row of the same plan refuses it.
+    const second = await (await handlePostPlan(post({ ...planBody(), name: "Fridge" }), userId, deps())).json();
+    expect((await handleLinkExpense(post({ rowId: second.plan.rows[0].id, transactionId: ordinary }), String(second.plan.id), userId, deps())).status).toBe(409);
+    // An expense bigger than the row's remainder is refused.
+    expect((await handleLinkExpense(post({ rowId: plan.rows[0].id, transactionId: big }), String(plan.id), userId, deps())).status).toBe(400);
+    // Another profile's plan is not found.
+    expect((await handleLinkExpense(post({ rowId: plan.rows[0].id, transactionId: ordinary }), String(plan.id), other, deps())).status).toBe(404);
+  });
+
+  it("unlinks a payment and keeps the expense", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const ordinary = await expense("1,500", "unlink-me");
+    const { payment } = await (
+      await handleLinkExpense(post({ rowId: plan.rows[0].id, transactionId: ordinary }), String(plan.id), userId, deps())
+    ).json();
+
+    const unlinked = await handleUnlinkPayment(String(payment.paymentId), userId, deps());
+    expect(unlinked.status).toBe(200);
+    expect((await handleUnlinkPayment(String(payment.paymentId), userId, deps())).status).toBe(404);
+    // The expense is still there, as ordinary spending.
+    const expenseRow = (await db.listTxns(userId!, "0000-01-01", "9999-12-31")).find((txn) => txn.id === ordinary)!;
+    expect(expenseRow.amount).toBe(150_000);
+    const daftar = await (await handleGetDaftar(new Request("http://localhost/api/installments"), userId, deps())).json();
+    expect(daftar.plans[0].rows[0]).toMatchObject({ status: "unpaid", paidAmount: 0 });
+  });
+
+  it("reads the next page with the cursor", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const rawId = String(plan.id);
+    await expense("900", "cursor-expense");
+
+    const first = await (await handleGetLinkable(new Request(`http://localhost/api/installments/${rawId}/linkable`), rawId, userId, deps())).json();
+    expect(first.expenses).toHaveLength(1);
+    expect(first.nextCursor).toBeNull();
+
+    // A cursor older than everything leaves nothing: the page starts where the cursor ends.
+    const after = await (
+      await handleGetLinkable(new Request(`http://localhost/api/installments/${rawId}/linkable?cursor=2020-01-01%7C1`), rawId, userId, deps())
+    ).json();
+    expect(after.expenses).toEqual([]);
+    expect(after.nextCursor).toBeNull();
   });
 });

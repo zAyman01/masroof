@@ -78,6 +78,7 @@ const plan = {
     { id: 5, sequence: 5, dueDate: "2027-05-31", plannedAmount: 100_000, paidAmount: 0, status: "unpaid", voided: false },
     { id: 6, sequence: 6, dueDate: "2027-06-30", plannedAmount: 100_000, paidAmount: 0, status: "unpaid", voided: false },
   ],
+  payments: [],
 } satisfies InstallmentPlanDto;
 
 describe("the schedule in both directions", () => {
@@ -127,7 +128,7 @@ describe("the schedule in both directions", () => {
 describe("the plan card", () => {
   it("shows the payments made before tracking and what was paid in all", () => {
     const markup = renderToStaticMarkup(
-      createElement(PlanCard, { plan, category: undefined, t: dict("en"), lang: "en", onPay: () => {}, onEdit: () => {} }),
+      createElement(PlanCard, { plan, category: undefined, t: dict("en"), lang: "en", onPay: () => {}, onLink: () => {}, onUnlink: () => {}, onEdit: () => {} }),
     );
     expect(markup).toContain("5 paid before tracking");
     expect(markup).toContain("7,500 EGP");
@@ -138,9 +139,50 @@ describe("the plan card", () => {
   it("leaves the baseline out when it is unknown", () => {
     const without = { ...plan, priorCount: null, priorAmount: null };
     const markup = renderToStaticMarkup(
-      createElement(PlanCard, { plan: without, category: undefined, t: dict("en"), lang: "en", onPay: () => {}, onEdit: () => {} }),
+      createElement(PlanCard, { plan: without, category: undefined, t: dict("en"), lang: "en", onPay: () => {}, onLink: () => {}, onUnlink: () => {}, onEdit: () => {} }),
     );
     expect(markup).not.toContain("paid before tracking");
     expect(markup).toContain("2,000 EGP");
+  });
+
+  it("lists the linked payments and offers to unlink them", () => {
+    const linked = {
+      ...plan,
+      payments: [
+        {
+          id: 7,
+          transactionId: 42,
+          rowId: 3,
+          sequence: 3,
+          amount: 100_000,
+          date: "2027-03-10",
+          categoryId: 9,
+          categoryNameAr: "التسوق",
+          categoryNameEn: "Shopping",
+          spendingChannelId: 1,
+          channelName: "Cash",
+          merchantNorm: "phone shop",
+          note: "",
+        },
+      ],
+    };
+    const markup = renderToStaticMarkup(
+      createElement(PlanCard, { plan: linked, category: undefined, t: dict("en"), lang: "en", onPay: () => {}, onLink: () => {}, onUnlink: () => {}, onEdit: () => {} }),
+    );
+    expect(markup).toContain("Expenses linked to this plan");
+    expect(markup).toContain("1,000 EGP");
+    expect(markup).toContain("Shopping · Cash");
+    expect(markup).toContain("Unlink");
+  });
+
+  it("reads a plan from an older API that has no linked payments yet", () => {
+    // The #41 API answered without the linked payments: the card has to read them as none.
+    const legacy: InstallmentPlanDto = { ...plan };
+    delete legacy.payments;
+    const markup = renderToStaticMarkup(
+      createElement(PlanCard, { plan: legacy, category: undefined, t: dict("en"), lang: "en", onPay: () => {}, onLink: () => {}, onUnlink: () => {}, onEdit: () => {} }),
+    );
+    expect(markup).toContain("Phone");
+    expect(markup).not.toContain("Expenses linked to this plan");
   });
 });
