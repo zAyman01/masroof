@@ -1,4 +1,127 @@
 import type { DictKey, Lang } from "./i18n";
+import { addMonthsClamped, applyScheduleChange, equalSchedule, scheduleTotal } from "@masroof/domain/installments";
+
+/**
+ * One payment of the schedule being entered or edited: its date, its amount, and the stored row
+ * it keeps when the plan already exists.
+ */
+export type ScheduleDraft = {
+  id?: number;
+  dueDate: string;
+  /** The amount in piasters. */
+  amount: number;
+};
+
+/** The user's changes to the schedule, by payment index. */
+export type ScheduleOverrides = Record<number, { amount?: number }>;
+
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A real calendar date, so a cleared or half-typed date never reaches the schedule. */
+export function isScheduleDate(value: string): boolean {
+  return DATE.test(value);
+}
+
+/** The equal rows a plan starts from: one per remaining payment, each for the regular amount. */
+export function equalDrafts(nextDueDate: string, count: number, amount: number, anchorDay?: number): ScheduleDraft[] {
+  if (count < 1 || !isScheduleDate(nextDueDate)) return [];
+  return equalSchedule(nextDueDate, count, amount, anchorDay).map((row) => ({
+    dueDate: row.dueDate,
+    amount: row.plannedAmount,
+  }));
+}
+
+/**
+ * The rows the schedule starts from: the equal ones for a new plan, or the plan's own unpaid
+ * payments for an edit.
+ *
+ * The saved dates keep their gaps while the first payment stays where it was. Once it moves, every
+ * date follows the new anchor, monthly, and the saved rows keep their identity and their amounts.
+ */
+export function planBase(
+  nextDueDate: string,
+  count: number,
+  amount: number,
+  anchorDay: number,
+  stored: ScheduleDraft[] = [],
+): ScheduleDraft[] {
+  if (count < 1 || !isScheduleDate(nextDueDate)) return [];
+  if (stored.length === 0) return equalDrafts(nextDueDate, count, amount, anchorDay);
+  const kept = stored.slice(0, count);
+  const moved = kept[0]?.dueDate !== nextDueDate;
+  const rows: ScheduleDraft[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const saved = kept[index];
+    let dueDate: string;
+    if (moved) {
+      // The first payment moved: every date follows the new anchor, monthly.
+      dueDate = addMonthsClamped(nextDueDate, index, anchorDay);
+    } else if (saved) {
+      // The saved dates keep their gaps.
+      dueDate = saved.dueDate;
+    } else {
+      // A payment added after the last one.
+      const last = kept[kept.length - 1];
+      dueDate = last ? addMonthsClamped(last.dueDate, 1 + index - kept.length, anchorDay) : nextDueDate;
+    }
+    rows.push({ ...(saved ? { id: saved.id } : {}), dueDate, amount });
+  }
+  return rows;
+}
+
+/** The changes that keep a plan's own saved amounts. */
+export function storedOverrides(stored: ScheduleDraft[], monthlyAmount: number): ScheduleOverrides {
+  const overrides: ScheduleOverrides = {};
+  stored.forEach((row, index) => {
+    if (row.amount !== monthlyAmount) overrides[index] = { amount: row.amount };
+  });
+  return overrides;
+}
+
+/** The rows with one change applied: one payment, or from that payment to the end. */
+export function applyDraftChange(
+  drafts: ScheduleDraft[],
+  change: { index: number; scope: "one" | "from"; amount: number },
+): ScheduleDraft[] {
+  const entries = drafts.map((draft) => ({ dueDate: draft.dueDate, plannedAmount: draft.amount }));
+  return applyScheduleChange(entries, { index: change.index, scope: change.scope, plannedAmount: change.amount }).map(
+    (row, index) => ({
+      ...drafts[index]!,
+      dueDate: row.dueDate,
+      amount: row.plannedAmount,
+    }),
+  );
+}
+
+/** The payments of the schedule: the rows with the user's changes on top. */
+export function draftRows(base: ScheduleDraft[], overrides: ScheduleOverrides): ScheduleDraft[] {
+  return base.map((row, index) => {
+    const amount = overrides[index]?.amount;
+    return amount === undefined ? row : { ...row, amount };
+  });
+}
+
+/** The changes that turn `rows` into something else than `base`. */
+export function draftOverrides(base: ScheduleDraft[], rows: ScheduleDraft[]): ScheduleOverrides {
+  const overrides: ScheduleOverrides = {};
+  rows.forEach((row, index) => {
+    const original = base[index];
+    if (!original) return;
+    if (row.amount !== original.amount) overrides[index] = { amount: row.amount };
+  });
+  return overrides;
+}
+
+/** True when the payment is not the one the editor started with. */
+export function draftChanged(draft: ScheduleDraft, loaded: ScheduleDraft | undefined): boolean {
+  if (!loaded) return true;
+  return draft.dueDate !== loaded.dueDate || draft.amount !== loaded.amount;
+}
+
+/** The sum of a schedule. */
+export function draftTotal(drafts: ScheduleDraft[]): number {
+  return scheduleTotal(drafts.map((draft) => ({ dueDate: draft.dueDate, plannedAmount: draft.amount })));
+}
 
 /**
  * The slice of the progress strip to draw. Up to ten boxes fit one row; a longer
@@ -10,8 +133,6 @@ export function progressWindow(total: number, paid: number, options: { expanded?
   const start = Math.max(0, Math.min(paid - 4, total - count));
   return { start, count, long: total > 10 };
 }
-
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**
  * A date with a named month, in the language's script but with Latin digits:

@@ -36,10 +36,12 @@ import type {
   InstallmentFrequency,
   InstallmentPlan,
   InstallmentPaymentRow,
+  InstallmentPlanPatch,
   NewInstallmentPayment,
   NewInstallmentPlan,
   NewScheduledInstallment,
   ScheduledInstallment,
+  ScheduledInstallmentRow,
   Goal,
   GoalInput,
   LedgerTotals,
@@ -949,6 +951,48 @@ export class PrismaDb implements Db {
         voidedAt: row.voidedAt,
       })),
     });
+  }
+
+  async updateInstallmentPlan(userId: number, id: number, patch: InstallmentPlanPatch): Promise<boolean> {
+    const result = await this.client.installmentPlan.updateMany({ where: { id, userId }, data: patch });
+    return result.count > 0;
+  }
+
+  async rewriteScheduledInstallments(userId: number, planId: number, rows: ScheduledInstallmentRow[]): Promise<number> {
+    if (rows.length === 0) return 0;
+    const owned = await this.client.scheduledInstallment.findMany({
+      where: { planId, plan: { userId } },
+      select: { id: true },
+    });
+    const ownedIds = new Set(owned.map((row) => row.id));
+    const mine = rows.filter((row) => ownedIds.has(row.id));
+    if (mine.length === 0) return 0;
+    // Free the display order first: the unique (plan, sequence) index cannot take a swap directly.
+    await this.client.scheduledInstallment.updateMany({
+      where: { planId, plan: { userId } },
+      data: { sequence: { increment: 1_000_000 } },
+    });
+    let updated = 0;
+    for (const row of mine) {
+      const result = await this.client.scheduledInstallment.updateMany({
+        where: { id: row.id, planId, plan: { userId } },
+        data: { dueDate: row.dueDate, plannedAmount: row.plannedAmount, sequence: row.sequence },
+      });
+      updated += result.count;
+    }
+    return updated;
+  }
+
+  async deleteScheduledInstallments(userId: number, planId: number, ids: number[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    // A row with a payment keeps its link: only rows no payment touches can go.
+    const removable = await this.client.scheduledInstallment.findMany({
+      where: { id: { in: ids }, planId, plan: { userId }, payments: { none: {} } },
+      select: { id: true },
+    });
+    if (removable.length === 0) return 0;
+    const result = await this.client.scheduledInstallment.deleteMany({ where: { id: { in: removable.map((row) => row.id) } } });
+    return result.count;
   }
 
   async listInstallmentPayments(userId: number, planId?: number): Promise<InstallmentPaymentRow[]> {

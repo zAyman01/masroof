@@ -7,12 +7,16 @@ import {
   handlePostPlan,
   handlePreviewPayment,
   handleUndoPayment,
+  handleUpdatePlan,
 } from "./handler";
 
 export const installmentsRoute = new Hono<AppEnv>();
 
 installmentsRoute.get("/", (c) => handleGetDaftar(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
 installmentsRoute.post("/", (c) => handlePostPlan(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
+installmentsRoute.patch("/:id", (c) =>
+  handleUpdatePlan(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
 installmentsRoute.post("/:id/preview", (c) =>
   handlePreviewPayment(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
 );

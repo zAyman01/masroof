@@ -77,18 +77,21 @@ function ProgressMarks({ plan, t, lang, onSelect }: { plan: InstallmentPlanDto; 
   );
 }
 
-function PlanCard({
+/** One plan on the page: its name, what is left, the progress marks and the next payment. */
+export function PlanCard({
   plan,
   category,
   t,
   lang,
   onPay,
+  onEdit,
 }: {
   plan: InstallmentPlanDto;
   category: CategoryOption | undefined;
   t: Dict;
   lang: Lang;
   onPay: (rowId: number) => void;
+  onEdit: (planId: number) => void;
 }) {
   return (
     <article className="border-b border-rule py-5">
@@ -102,6 +105,23 @@ function PlanCard({
         </p>
       </div>
       {category && <span className="mt-0.5 inline-block text-xs text-ink-2">{catName(category, lang)}</span>}
+
+      {plan.priorCount !== null && (
+        <p className="mt-1 text-sm text-ink-2">
+          {fill(t.daftarPriorPaid, { n: String(plan.priorCount) })}
+          {plan.priorAmount !== null && (
+            <>
+              {" · "}
+              <Money value={plan.priorAmount} lang={lang} />
+            </>
+          )}
+        </p>
+      )}
+      {(plan.priorAmount !== null || plan.paidAmount > 0) && (
+        <p className="text-sm text-ink-2">
+          {t.daftarPaidSoFar} <Money value={(plan.priorAmount ?? 0) + plan.paidAmount} lang={lang} />
+        </p>
+      )}
 
       <ProgressMarks plan={plan} t={t} lang={lang} onSelect={onPay} />
 
@@ -129,6 +149,12 @@ function PlanCard({
           <Button variant="outline" className="h-11" onClick={() => onPay(plan.nextDue!.rowId)}>
             <PencilLine aria-hidden />
             {t.daftarRecord}
+          </Button>
+        )}
+        {!plan.completed && (
+          <Button variant="ghost" className="h-11" onClick={() => onEdit(plan.id)}>
+            <PencilLine aria-hidden />
+            {t.daftarEdit}
           </Button>
         )}
       </div>
@@ -355,10 +381,12 @@ export function DaftarView({ today }: { today: string }) {
   const categoryData = categoryQuery.data;
   const [paying, setPaying] = useState<{ planId: number; rowId: number } | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
   const categories = categoryData?.categories ?? NO_CATEGORIES;
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const plans = daftar?.plans ?? [];
   const payingPlan = paying ? plans.find((plan) => plan.id === paying.planId) : undefined;
+  const editingPlan = editing === null ? undefined : plans.find((plan) => plan.id === editing);
 
   if (!daftar || !categoryData) {
     if (daftarQuery.isError || categoryQuery.isError) {
@@ -413,7 +441,21 @@ export function DaftarView({ today }: { today: string }) {
         </button>
       </div>
 
-      {showForm && <PlanForm t={t} lang={lang} today={today} categories={categories} onDone={() => setShowForm(false)} />}
+      {showForm && !editingPlan && (
+        <PlanForm t={t} lang={lang} today={today} categories={categories} onDone={() => setShowForm(false)} />
+      )}
+
+      {editingPlan && (
+        <PlanForm
+          key={editingPlan.id}
+          t={t}
+          lang={lang}
+          today={today}
+          categories={categories}
+          plan={editingPlan}
+          onDone={() => setEditing(null)}
+        />
+      )}
 
       {plans.length === 0 ? (
         <section className="py-10">
@@ -429,6 +471,10 @@ export function DaftarView({ today }: { today: string }) {
             t={t}
             lang={lang}
             onPay={(rowId) => setPaying({ planId: plan.id, rowId })}
+            onEdit={(planId) => {
+              setShowForm(false);
+              setEditing(planId);
+            }}
           />
         ))
       )}

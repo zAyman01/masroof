@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { namedDate, progressWindow, rowStatusKey } from "./installments";
+import {
+  applyDraftChange,
+  draftChanged,
+  draftOverrides,
+  draftRows,
+  draftTotal,
+  equalDrafts,
+  namedDate,
+  planBase,
+  progressWindow,
+  rowStatusKey,
+  storedOverrides,
+} from "./installments";
 
 describe("progressWindow", () => {
   const cases: Array<[string, number, number, { expanded?: boolean }, ReturnType<typeof progressWindow>]> = [
@@ -38,5 +50,111 @@ describe("rowStatusKey", () => {
     ["settled", "daftarSettled"],
   ] as const)("labels %s", (status, key) => {
     expect(rowStatusKey(status)).toBe(key);
+  });
+});
+
+describe("schedule drafts", () => {
+  it("starts from equal rows and keeps the anchor day", () => {
+    expect(equalDrafts("2027-01-31", 6, 100_000)).toEqual([
+      { dueDate: "2027-01-31", amount: 100_000 },
+      { dueDate: "2027-02-28", amount: 100_000 },
+      { dueDate: "2027-03-31", amount: 100_000 },
+      { dueDate: "2027-04-30", amount: 100_000 },
+      { dueDate: "2027-05-31", amount: 100_000 },
+      { dueDate: "2027-06-30", amount: 100_000 },
+    ]);
+  });
+
+  it("changes one payment, or every payment from it to the end", () => {
+    const rows = equalDrafts("2027-01-31", 6, 100_000);
+    expect(applyDraftChange(rows, { index: 3, scope: "one", amount: 120_000 }).map((row) => row.amount)).toEqual([
+      100_000, 100_000, 100_000, 120_000, 100_000, 100_000,
+    ]);
+    expect(applyDraftChange(rows, { index: 3, scope: "from", amount: 120_000 }).map((row) => row.amount)).toEqual([
+      100_000, 100_000, 100_000, 120_000, 120_000, 120_000,
+    ]);
+  });
+
+  it("lets the later change win", () => {
+    const rows = equalDrafts("2027-01-31", 6, 100_000);
+    const first = applyDraftChange(rows, { index: 0, scope: "one", amount: 150_000 });
+    const second = applyDraftChange(first, { index: 3, scope: "one", amount: 120_000 });
+    const third = applyDraftChange(second, { index: 5, scope: "one", amount: 50_000 });
+    expect(draftTotal(third)).toBe(620_000);
+
+    const range = applyDraftChange(third, { index: 3, scope: "from", amount: 120_000 });
+    const last = applyDraftChange(range, { index: 5, scope: "one", amount: 50_000 });
+    expect(draftTotal(last)).toBe(640_000);
+    expect(last[last.length - 1]!.dueDate).toBe("2027-06-30");
+  });
+
+  it("keeps the changes on top of the equal rows", () => {
+    const base = equalDrafts("2027-01-31", 6, 100_000);
+    const rows = applyDraftChange(base, { index: 0, scope: "one", amount: 150_000 });
+    const overrides = draftOverrides(base, rows);
+    expect(overrides).toEqual({ 0: { amount: 150_000 } });
+    expect(draftRows(base, overrides)).toEqual(rows);
+  });
+
+  it("marks the payments that are not the ones the editor started with", () => {
+    const base = equalDrafts("2027-01-31", 3, 100_000);
+    const rows = applyDraftChange(base, { index: 1, scope: "one", amount: 120_000 });
+    expect(rows.map((row, index) => draftChanged(row, base[index]))).toEqual([false, true, false]);
+    expect(draftChanged(rows[2], undefined)).toBe(true);
+  });
+});
+
+describe("editing a saved plan", () => {
+  const stored = [
+    { id: 11, dueDate: "2027-01-31", amount: 150_000 },
+    { id: 12, dueDate: "2027-02-28", amount: 100_000 },
+  ];
+
+  it("starts from the plan's own payments, not the equal ones", () => {
+    const base = planBase("2027-01-31", 2, 100_000, 31, stored);
+    const rows = draftRows(base, storedOverrides(stored, 100_000));
+    expect(rows).toEqual(stored);
+    expect(rows.map((row, index) => draftChanged(row, stored[index]))).toEqual([false, false]);
+  });
+
+  it("adds monthly payments when the count grows, and drops the extra ones when it shrinks", () => {
+    expect(planBase("2027-01-31", 3, 100_000, 31, stored).map((row) => row.dueDate)).toEqual([
+      "2027-01-31",
+      "2027-02-28",
+      "2027-03-31",
+    ]);
+    expect(planBase("2027-01-31", 1, 100_000, 31, stored)).toHaveLength(1);
+  });
+
+  it("keeps a payment that was saved with another amount", () => {
+    const rows = draftRows(planBase("2027-01-31", 2, 100_000, 31, stored), storedOverrides(stored, 100_000));
+    expect(rows[0]!.amount).toBe(150_000);
+    expect(draftTotal(rows)).toBe(250_000);
+  });
+
+  it("moves every date with the first payment when the anchor moves", () => {
+    // The first payment moves to July: the dates follow the new anchor, not the old ones.
+    const base = planBase("2027-07-01", 3, 100_000, 1, stored);
+    expect(base.map((row) => row.dueDate)).toEqual(["2027-07-01", "2027-08-01", "2027-09-01"]);
+    expect(base.map((row) => row.id)).toEqual([11, 12, undefined]);
+  });
+
+  it("keeps the gaps of the saved dates while the first payment stays", () => {
+    const gapped = [
+      { id: 11, dueDate: "2027-01-31", amount: 100_000 },
+      { id: 12, dueDate: "2027-02-28", amount: 100_000 },
+      { id: 13, dueDate: "2027-04-30", amount: 100_000 },
+    ];
+    expect(planBase("2027-01-31", 4, 100_000, 31, gapped).map((row) => row.dueDate)).toEqual([
+      "2027-01-31",
+      "2027-02-28",
+      "2027-04-30",
+      "2027-05-31",
+    ]);
+  });
+
+  it("has no rows when the date is cleared", () => {
+    expect(planBase("", 3, 100_000, 31, stored)).toEqual([]);
+    expect(equalDrafts("", 3, 100_000)).toEqual([]);
   });
 });

@@ -6,7 +6,14 @@ import type { DashboardDto, LedgerRow } from "@/lib/dashboard";
 import type { ChannelOverview } from "@/lib/channels";
 import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import type { GoalView } from "@/services/goals";
-import type { DaftarDto, InstallmentPlanDto, PaymentPreviewDto, PaymentResultDto } from "@/services/installments";
+import type {
+  CreateInstallmentPlanBody,
+  DaftarDto,
+  InstallmentPlanDto,
+  PaymentPreviewDto,
+  PaymentResultDto,
+  UpdateInstallmentPlanBody,
+} from "@/services/installments";
 import type { Category } from "@masroof/domain/types";
 import type { Finding } from "@masroof/domain/finding";
 import type { Target, TargetProgress } from "@/services/coach";
@@ -343,11 +350,12 @@ export const apiSlice = createApi({
       query: ({ id, amount }) => ({ url: `goals/${id}/contribute`, method: "POST", body: { amount } }),
       invalidatesTags: ["Goals", "Dashboard", "Channels", "Ledger"],
     }),
-    createInstallmentPlan: builder.mutation<
-      { plan: InstallmentPlanDto },
-      { name: string; categoryId: number; monthlyAmount: string | number; nextDueDate: string; paymentsRemaining: number }
-    >({
+    createInstallmentPlan: builder.mutation<{ plan: InstallmentPlanDto }, CreateInstallmentPlanBody>({
       query: (body) => ({ url: "installments", method: "POST", body }),
+      invalidatesTags: ["Installments", "Dashboard"],
+    }),
+    updateInstallmentPlan: builder.mutation<{ plan: InstallmentPlanDto }, { id: number } & UpdateInstallmentPlanBody>({
+      query: ({ id, ...body }) => ({ url: `installments/${id}`, method: "PATCH", body }),
       invalidatesTags: ["Installments", "Dashboard"],
     }),
     previewInstallmentPayment: builder.mutation<
@@ -445,6 +453,7 @@ export const {
   useCreateGoalMutation,
   useContributeGoalMutation,
   useCreateInstallmentPlanMutation,
+  useUpdateInstallmentPlanMutation,
   usePreviewInstallmentPaymentMutation,
   usePayInstallmentMutation,
   useUndoInstallmentPaymentMutation,

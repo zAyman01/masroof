@@ -16,10 +16,12 @@ import type {
   FixedItemInput,
   InstallmentPlan,
   InstallmentPaymentRow,
+  InstallmentPlanPatch,
   NewInstallmentPayment,
   NewInstallmentPlan,
   NewScheduledInstallment,
   ScheduledInstallment,
+  ScheduledInstallmentRow,
   Goal,
   GoalInput,
   LedgerTotals,
@@ -817,6 +819,13 @@ export class MemoryDb implements Db {
     return id;
   }
 
+  async updateInstallmentPlan(userId: number, id: number, patch: InstallmentPlanPatch): Promise<boolean> {
+    const row = this.data.installmentPlans.find((plan) => plan.userId === userId && plan.id === id);
+    if (!row) return false;
+    Object.assign(row, clone(patch));
+    return true;
+  }
+
   private ownedPlanIds(userId: number): Set<number> {
     return new Set(this.data.installmentPlans.filter((plan) => plan.userId === userId).map((plan) => plan.id));
   }
@@ -835,6 +844,44 @@ export class MemoryDb implements Db {
     for (const row of rows) {
       this.data.scheduledInstallments.push({ ...clone(row), id: nextId(this.data.scheduledInstallments), planId });
     }
+  }
+
+  async rewriteScheduledInstallments(userId: number, planId: number, rows: ScheduledInstallmentRow[]): Promise<number> {
+    const owned = this.ownedPlanIds(userId);
+    if (!owned.has(planId) || rows.length === 0) return 0;
+    const mine = rows.filter((row) => {
+      const stored = this.data.scheduledInstallments.find((candidate) => candidate.id === row.id);
+      return stored !== undefined && stored.planId === planId;
+    });
+    if (mine.length === 0) return 0;
+    // Free the display order first: the (plan, sequence) pair must stay unique.
+    for (const stored of this.data.scheduledInstallments) {
+      if (stored.planId === planId) stored.sequence += 1_000_000;
+    }
+    let updated = 0;
+    for (const row of mine) {
+      const stored = this.data.scheduledInstallments.find((candidate) => candidate.id === row.id);
+      if (!stored) continue;
+      stored.dueDate = row.dueDate;
+      stored.plannedAmount = row.plannedAmount;
+      stored.sequence = row.sequence;
+      updated += 1;
+    }
+    return updated;
+  }
+
+  async deleteScheduledInstallments(userId: number, planId: number, ids: number[]): Promise<number> {
+    const owned = this.ownedPlanIds(userId);
+    if (!owned.has(planId) || ids.length === 0) return 0;
+    // A row with a payment keeps its link: only rows no payment touches can go.
+    const paid = new Set(this.data.installmentPayments.map((payment) => payment.scheduleId));
+    let removed = 0;
+    this.data.scheduledInstallments = this.data.scheduledInstallments.filter((row) => {
+      if (row.planId !== planId || !ids.includes(row.id) || paid.has(row.id)) return true;
+      removed += 1;
+      return false;
+    });
+    return removed;
   }
 
   private paymentRow(userId: number, payment: { id: number; scheduleId: number; transactionId: number; amount: number; createdAt: number }): InstallmentPaymentRow | null {

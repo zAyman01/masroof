@@ -36,6 +36,8 @@ export type InstallmentPlanDto = {
   remainingCount: number;
   totalCount: number;
   paidCount: number;
+  /** What the linked payments paid in all. */
+  paidAmount: number;
   nextDue: { rowId: number; dueDate: string; amount: number } | null;
   lastDueDate: string | null;
   overdue: boolean;
@@ -84,4 +86,44 @@ export type PaymentResultDto = {
   amount: number;
   date: string;
   replayed: boolean;
+};
+
+/** The optional facts of a plan. Blank means unknown, never zero. */
+export type InstallmentPlanFacts = {
+  provider?: string | null;
+  purchaseDate?: string | null;
+  cashPrice?: string | null;
+  financedAmount?: string | null;
+  downPaymentAmount?: string | null;
+  downPaymentDate?: string | null;
+  priorCount?: number | null;
+  priorAmount?: string | null;
+  priorLastPaidDate?: string | null;
+  notes?: string | null;
+};
+
+/** `POST /api/installments`: a new plan and the schedule the user reviewed. */
+export type CreateInstallmentPlanBody = InstallmentPlanFacts & {
+  name: string;
+  categoryId?: number;
+  /** The regular amount in EGP. */
+  monthlyAmount: string;
+  nextDueDate: string;
+  paymentsRemaining?: number;
+  /** The dated rows to save, in EGP. */
+  schedule?: { dueDate: string; plannedAmount: string }[];
+};
+
+/** `PATCH /api/installments/:id`: a forward edit of a plan. */
+export type UpdateInstallmentPlanBody = InstallmentPlanFacts & {
+  name?: string;
+  categoryId?: number;
+  /** The regular amount in EGP. */
+  monthlyAmount?: string;
+  /** The day of the month the schedule follows. */
+  anchorDay?: number;
+  /** The new terms of the unpaid payments. */
+  schedule?: { id?: number; dueDate: string; plannedAmount: string }[];
+  /** The rows the editor saw as paid: the edit is rejected when the plan changed under it. */
+  paidRowIds?: number[];
 };

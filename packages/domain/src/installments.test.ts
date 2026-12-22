@@ -3,12 +3,15 @@ import { cycleFor } from "./cycle";
 import { fixedTotal, safeToSpend } from "./formulas";
 import {
   addMonthsClamped,
+  applyScheduleChange,
+  equalSchedule,
   finishLine,
   generateInstallmentSchedule,
   installmentImpact,
   installmentRemaining,
   installmentRowStatus,
   nextUnpaidRow,
+  scheduleTotal,
   type InstallmentsState,
 } from "./installments";
 import type { LedgerSnapshot } from "./snapshot";
@@ -64,6 +67,41 @@ describe("monthly schedule", () => {
   it("rejects an invalid date or count", () => {
     expect(() => generateInstallmentSchedule("2027-02-30", 3)).toThrow();
     expect(() => generateInstallmentSchedule("2027-01-31", 0)).toThrow();
+  });
+});
+
+describe("schedule changes", () => {
+  it("starts from equal rows on the monthly dates", () => {
+    expect(equalSchedule("2027-01-31", 6, 100_000)).toEqual([
+      { dueDate: "2027-01-31", plannedAmount: 100_000 },
+      { dueDate: "2027-02-28", plannedAmount: 100_000 },
+      { dueDate: "2027-03-31", plannedAmount: 100_000 },
+      { dueDate: "2027-04-30", plannedAmount: 100_000 },
+      { dueDate: "2027-05-31", plannedAmount: 100_000 },
+      { dueDate: "2027-06-30", plannedAmount: 100_000 },
+    ]);
+  });
+
+  it("changes one payment, or every payment from it to the end", () => {
+    const rows = equalSchedule("2027-01-31", 6, 100_000);
+    expect(applyScheduleChange(rows, { index: 3, scope: "one", plannedAmount: 120_000 }).map((row) => row.plannedAmount)).toEqual([
+      100_000, 100_000, 100_000, 120_000, 100_000, 100_000,
+    ]);
+    expect(applyScheduleChange(rows, { index: 3, scope: "from", plannedAmount: 120_000 }).map((row) => row.plannedAmount)).toEqual([
+      100_000, 100_000, 100_000, 120_000, 120_000, 120_000,
+    ]);
+  });
+
+  it("keeps the dates and the other payments as they were", () => {
+    const rows = equalSchedule("2027-01-31", 3, 100_000);
+    const changed = applyScheduleChange(rows, { index: 1, scope: "from", plannedAmount: 150_000 });
+    expect(changed.map((row) => row.dueDate)).toEqual(["2027-01-31", "2027-02-28", "2027-03-31"]);
+    expect(scheduleTotal(changed)).toBe(400_000);
+  });
+
+  it("leaves the schedule alone when the payment is not there", () => {
+    const rows = equalSchedule("2027-01-31", 3, 100_000);
+    expect(applyScheduleChange(rows, { index: 9, scope: "from", plannedAmount: 120_000 })).toEqual(rows);
   });
 });
 

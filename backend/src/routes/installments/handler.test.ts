@@ -9,6 +9,7 @@ import {
   handlePostPlan,
   handlePreviewPayment,
   handleUndoPayment,
+  handleUpdatePlan,
   type InstallmentsDeps,
 } from "./handler";
 
@@ -22,6 +23,14 @@ const deps = (): InstallmentsDeps => ({ getDb: () => db, today: () => TODAY });
 function post(body: unknown): Request {
   return new Request("http://localhost/api/installments", {
     method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+function patch(body: unknown): Request {
+  return new Request("http://localhost/api/installments/1", {
+    method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -102,6 +111,68 @@ describe("/api/installments", () => {
     const other = await createUser(db, { name: "Ali", language: "en", salary: 100_000, payDay: 1 });
     expect((await handlePreviewPayment(post({ date: TODAY }), String(plan.id), other, deps())).status).toBe(404);
     expect((await handlePayInstallment(post({ amount: "1500", date: TODAY, batchId: "x" }), String(plan.id), other, deps())).status).toBe(404);
+    expect((await handleUpdatePlan(patch({ name: "Taken" }), String(plan.id), other, deps())).status).toBe(404);
+  });
+
+  it("saves the reviewed schedule and changes the unpaid payments later", async () => {
+    const created = await handlePostPlan(
+      post({
+        ...planBody(),
+        schedule: [
+          { dueDate: "2027-01-24", plannedAmount: "1,500" },
+          { dueDate: "2027-02-24", plannedAmount: "1,000" },
+          { dueDate: "2027-03-24", plannedAmount: "500" },
+        ],
+      }),
+      userId,
+      deps(),
+    );
+    expect(created.status).toBe(201);
+    const { plan } = await created.json();
+    expect(plan.rows.map((row: { plannedAmount: number }) => row.plannedAmount)).toEqual([150_000, 100_000, 50_000]);
+
+    const updated = await handleUpdatePlan(
+      patch({
+        schedule: [
+          { id: plan.rows[0].id, dueDate: "2027-01-24", plannedAmount: "1,500" },
+          { id: plan.rows[1].id, dueDate: "2027-02-28", plannedAmount: "1,200" },
+        ],
+      }),
+      String(plan.id),
+      userId,
+      deps(),
+    );
+    expect(updated.status).toBe(200);
+    const { plan: saved } = await updated.json();
+    expect(saved.rows.map((row: { dueDate: string }) => row.dueDate)).toEqual(["2027-01-24", "2027-02-28"]);
+    expect(saved.remainingAmount).toBe(270_000);
+    expect(saved.lastDueDate).toBe("2027-02-28");
+  });
+
+  it.each([
+    ["a zero amount", { schedule: [{ dueDate: "2027-01-24", plannedAmount: "0" }] }],
+    ["a bad date", { schedule: [{ dueDate: "2027-02-30", plannedAmount: "10" }] }],
+    ["an empty schedule", { schedule: [] }],
+    ["an unknown field", { extra: 1 }],
+  ])("rejects %s in an edit with 400", async (_label, body) => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const res = await handleUpdatePlan(patch(body), String(plan.id), userId, deps());
+    expect(res.status).toBe(400);
+    const daftar = await (await handleGetDaftar(new Request("http://localhost/api/installments"), userId, deps())).json();
+    expect(daftar.plans[0].rows).toHaveLength(3);
+  });
+
+  it("answers 409 when the plan changed under the editor", async () => {
+    const { plan } = await (await handlePostPlan(post(planBody()), userId, deps())).json();
+    const res = await handleUpdatePlan(
+      patch({ paidRowIds: [plan.rows[0].id], schedule: [{ id: plan.rows[1].id, dueDate: "2027-02-24", plannedAmount: "10" }] }),
+      String(plan.id),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(409);
+    const daftar = await (await handleGetDaftar(new Request("http://localhost/api/installments"), userId, deps())).json();
+    expect(daftar.plans[0].rows).toHaveLength(3);
   });
 
   it("rejects a payment from a channel without enough money with a typed 409", async () => {

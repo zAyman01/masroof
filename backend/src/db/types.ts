@@ -161,6 +161,29 @@ export type InstallmentPlan = {
 };
 export type NewInstallmentPlan = Omit<InstallmentPlan, "id" | "createdAt">;
 
+/** The plan's own facts. The schedule is edited through the scheduled rows, not here. */
+export type InstallmentPlanPatch = Partial<
+  Pick<
+    InstallmentPlan,
+    | "name"
+    | "categoryId"
+    | "monthlyAmount"
+    | "frequency"
+    | "anchorDay"
+    | "nextDueDate"
+    | "provider"
+    | "purchaseDate"
+    | "cashPrice"
+    | "financedAmount"
+    | "downPaymentAmount"
+    | "downPaymentDate"
+    | "priorCount"
+    | "priorAmount"
+    | "priorLastPaidDate"
+    | "notes"
+  >
+>;
+
 /** One dated row of a plan's forward schedule. */
 export type ScheduledInstallment = {
   id: number;
@@ -171,6 +194,14 @@ export type ScheduledInstallment = {
   voidedAt: number | null;
 };
 export type NewScheduledInstallment = Omit<ScheduledInstallment, "id">;
+
+/** One row of a rewritten schedule: its terms and its place in the dated schedule. */
+export type ScheduledInstallmentRow = {
+  id: number;
+  dueDate: string;
+  plannedAmount: Piasters;
+  sequence: number;
+};
 
 /**
  * The link between one Ledger expense and one schedule row, with the expense facts needed to
@@ -444,9 +475,18 @@ export interface Db {
   listInstallmentPlans(userId: number): Promise<InstallmentPlan[]>;
   getInstallmentPlan(userId: number, id: number): Promise<InstallmentPlan | null>;
   insertInstallmentPlan(userId: number, plan: NewInstallmentPlan): Promise<number>;
+  /** The plan's own facts. Only the owner's plan can be patched. */
+  updateInstallmentPlan(userId: number, id: number, patch: InstallmentPlanPatch): Promise<boolean>;
   /** The plan's rows, or every row of the user's plans. */
   listScheduledInstallments(userId: number, planId?: number): Promise<ScheduledInstallment[]>;
   insertScheduledInstallments(userId: number, planId: number, rows: NewScheduledInstallment[]): Promise<void>;
+  /**
+   * Writes the plan's schedule in one pass: every row's terms and its place in the dated
+   * schedule. The rows keep their ids, so linked payments stay on their row.
+   */
+  rewriteScheduledInstallments(userId: number, planId: number, rows: ScheduledInstallmentRow[]): Promise<number>;
+  /** Deletes the plan's rows that carry no payment. Rows with payments are kept. */
+  deleteScheduledInstallments(userId: number, planId: number, ids: number[]): Promise<number>;
   /**
    * Links of the user's plans (optionally one plan), oldest first. Includes links whose expense
    * was soft-deleted: `txnDeletedAt` tells the caller which still count.

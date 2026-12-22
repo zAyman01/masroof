@@ -84,6 +84,54 @@ export function generateInstallmentSchedule(nextDueDate: string, count: number, 
   return Array.from({ length: count }, (_, index) => addMonthsClamped(nextDueDate, index, anchor));
 }
 
+/** One dated row of a schedule the user is entering or editing. */
+export type ScheduleEntry = { dueDate: string; plannedAmount: Piasters };
+
+/**
+ * The equal rows a plan starts from: one per remaining payment, from the next due date, each for
+ * the regular amount. Short months clamp and later recover the anchor day.
+ */
+export function equalSchedule(
+  nextDueDate: string,
+  count: number,
+  monthlyAmount: Piasters,
+  anchorDay?: number,
+): ScheduleEntry[] {
+  return generateInstallmentSchedule(nextDueDate, count, anchorDay).map((dueDate) => ({
+    dueDate,
+    plannedAmount: monthlyAmount,
+  }));
+}
+
+/**
+ * A change to one payment, or to every payment from that one to the end.
+ */
+export type ScheduleChange = {
+  /** Zero-based index of the first payment the change touches. */
+  index: number;
+  /** "one" touches only that payment; "from" touches it and every payment after it. */
+  scope: "one" | "from";
+  /** The new amount of the touched payments. */
+  plannedAmount: Piasters;
+};
+
+/**
+ * The rows with one change applied. Later changes win because each is applied to the rows the
+ * previous one left, so the last change to a payment is the one that shows.
+ */
+export function applyScheduleChange(rows: ScheduleEntry[], change: ScheduleChange): ScheduleEntry[] {
+  if (!Number.isInteger(change.index) || change.index < 0 || change.index >= rows.length) return rows.map((row) => ({ ...row }));
+  const last = change.scope === "from" ? rows.length - 1 : change.index;
+  return rows.map((row, index) =>
+    index >= change.index && index <= last ? { ...row, plannedAmount: change.plannedAmount } : { ...row },
+  );
+}
+
+/** The sum of a schedule: what these payments add up to. */
+export function scheduleTotal(rows: ScheduleEntry[]): Piasters {
+  return rows.reduce((sum, row) => sum + row.plannedAmount, 0);
+}
+
 /** Paid amount per row id, from every linked payment. */
 export function paidByRow(payments: InstallmentPaymentState[]): Map<number, Piasters> {
   const paid = new Map<number, Piasters>();

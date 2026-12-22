@@ -2,6 +2,7 @@ import { getCategories } from "../db/categories";
 import type { Db } from "../db/client";
 import {
   batchExists,
+  deleteScheduledInstallments,
   ensureSalary,
   getInstallmentPlan,
   getUser,
@@ -11,26 +12,31 @@ import {
   listInstallmentPayments,
   listInstallmentPlans,
   listScheduledInstallments,
+  rewriteScheduledInstallments,
+  updateInstallmentPlan as updateInstallmentPlanRow,
   type InstallmentPlan,
+  type InstallmentPlanPatch,
   type InstallmentPaymentRow,
   type ScheduledInstallment,
 } from "../db/repo";
 import { cycleFor } from "@masroof/domain/cycle";
 import { safeToSpend, type SafeToSpend } from "@masroof/domain/formulas";
 import {
+  equalSchedule,
   finishLine,
-  generateInstallmentSchedule,
   installmentImpact,
   installmentRemaining,
   installmentRowStatus,
   nextUnpaidRow,
   paidByRow,
+  type ScheduleEntry,
   unpaidPortion,
   type InstallmentsState,
   type InstallmentRowStatus,
 } from "@masroof/domain/installments";
 import { normalizeMerchant } from "@masroof/domain/text";
 import type { Category, Cycle, Piasters } from "@masroof/domain/types";
+import { isRealDate } from "../lib/today";
 import {
   assertNonNegativeCycles,
   insertChannelAwareTxnsInTransaction,
@@ -56,6 +62,14 @@ export class InstallmentNotFoundError extends Error {
   }
 }
 
+/** The plan changed while the user was editing it: the route answers 409. */
+export class InstallmentConflictError extends Error {
+  constructor(message = "the plan changed while you were editing it") {
+    super(message);
+    this.name = "InstallmentConflictError";
+  }
+}
+
 export const MAX_INSTALLMENTS = 600;
 
 export type InstallmentRowView = {
@@ -74,6 +88,8 @@ export type InstallmentPlanView = InstallmentPlan & {
   /** Non-voided rows. */
   totalCount: number;
   paidCount: number;
+  /** What the linked payments paid in all. */
+  paidAmount: Piasters;
   nextDue: { rowId: number; dueDate: string; amount: Piasters } | null;
   lastDueDate: string | null;
   overdue: boolean;
@@ -98,8 +114,96 @@ export type NewInstallmentPlanInput = {
   categoryId?: number;
   monthlyAmount: Piasters;
   nextDueDate: string;
-  paymentsRemaining: number;
+  paymentsRemaining?: number;
+  /** The dated rows the user reviewed. The equal rows are generated when it is absent. */
+  schedule?: ScheduleEntry[];
+  provider?: string | null;
+  purchaseDate?: string | null;
+  cashPrice?: Piasters | null;
+  financedAmount?: Piasters | null;
+  downPaymentAmount?: Piasters | null;
+  downPaymentDate?: string | null;
+  priorCount?: number | null;
+  priorAmount?: Piasters | null;
+  priorLastPaidDate?: string | null;
+  notes?: string | null;
 };
+
+const MAX_PROVIDER = 120;
+const MAX_NOTES = 500;
+
+/** An optional fact: absent leaves it alone, blank means unknown. */
+function optionalText(value: string | null | undefined, max: number): string | null | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value?.trim() ?? "";
+  if (trimmed === "") return null;
+  if (trimmed.length > max) throw new InstallmentValidationError("this text is too long");
+  return trimmed;
+}
+
+/** An optional amount: absent leaves it alone, blank means unknown. */
+function optionalAmount(value: Piasters | null | undefined): Piasters | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!Number.isSafeInteger(value) || value < 0) throw new InstallmentValidationError("amount must be zero or more");
+  return value;
+}
+
+/** An optional date: absent leaves it alone, blank means unknown. */
+function optionalDate(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value.trim() === "") return null;
+  if (!isRealDate(value)) throw new InstallmentValidationError("date must be a real YYYY-MM-DD date");
+  return value;
+}
+
+/** The count of payments made before tracking: absent leaves it alone, blank means unknown. */
+function optionalCount(value: number | null | undefined): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!Number.isInteger(value) || value < 0) throw new InstallmentValidationError("count must be zero or more");
+  return value;
+}
+
+/** The dated rows to save: the ones the user reviewed, or the equal rows from the next due date. */
+function planSchedule(input: NewInstallmentPlanInput): ScheduleEntry[] {
+  if (input.schedule === undefined) {
+    const count = input.paymentsRemaining;
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > MAX_INSTALLMENTS) {
+      throw new InstallmentValidationError("payments remaining must be between 1 and 600");
+    }
+    return equalSchedule(input.nextDueDate, count, input.monthlyAmount);
+  }
+  const schedule = byDate(input.schedule);
+  validateSchedule(schedule);
+  const first = schedule[0];
+  if (!first || first.dueDate !== input.nextDueDate) {
+    throw new InstallmentValidationError("the first payment must fall on the next due date");
+  }
+  if (input.paymentsRemaining !== undefined && input.paymentsRemaining !== schedule.length) {
+    throw new InstallmentValidationError("payments remaining does not match the schedule");
+  }
+  return schedule;
+}
+
+/** The rows in the order the Daftar reads them: by due date. */
+function byDate<T extends { dueDate: string }>(rows: T[]): T[] {
+  return rows.map((row, index) => ({ row, index })).sort((a, b) => a.row.dueDate.localeCompare(b.row.dueDate) || a.index - b.index).map((entry) => entry.row);
+}
+
+/** The dated rows to save: real dates and positive amounts. */
+function validateSchedule(schedule: ScheduleEntry[]): void {
+  if (schedule.length === 0) throw new InstallmentValidationError("a plan needs at least one payment");
+  if (schedule.length > MAX_INSTALLMENTS) {
+    throw new InstallmentValidationError("a plan cannot have more than 600 payments");
+  }
+  for (const row of schedule) {
+    if (!isRealDate(row.dueDate)) throw new InstallmentValidationError("payment date must be a real YYYY-MM-DD date");
+    if (!Number.isSafeInteger(row.plannedAmount) || row.plannedAmount <= 0) {
+      throw new InstallmentValidationError("payment amount must be positive");
+    }
+  }
+}
 
 function rowViews(rows: ScheduledInstallment[], paid: Map<number, Piasters>): InstallmentRowView[] {
   return rows.map((row) => ({
@@ -125,6 +229,7 @@ function planView(plan: InstallmentPlan, rows: ScheduledInstallment[], payments:
     remainingCount: remaining.count,
     totalCount: live.length,
     paidCount: live.filter((row) => (paid.get(row.id) ?? 0) >= row.plannedAmount).length,
+    paidAmount: [...paid.values()].reduce((sum, amount) => sum + amount, 0),
     nextDue: target
       ? { rowId: target.id, dueDate: target.dueDate, amount: unpaidPortion(target.plannedAmount, paid.get(target.id) ?? 0) }
       : null,
@@ -213,47 +318,231 @@ export async function createInstallmentPlan(
   if (!Number.isSafeInteger(input.monthlyAmount) || input.monthlyAmount <= 0) {
     throw new InstallmentValidationError("monthly amount must be positive");
   }
-  if (!Number.isInteger(input.paymentsRemaining) || input.paymentsRemaining < 1 || input.paymentsRemaining > MAX_INSTALLMENTS) {
-    throw new InstallmentValidationError("payments remaining must be between 1 and 600");
+  if (!input.name.trim()) {
+    throw new InstallmentValidationError("name is required");
+  }
+  if (!isRealDate(input.nextDueDate)) {
+    throw new InstallmentValidationError("next due date must be a real date");
   }
   const category = await expenseCategory(db, userId, input.categoryId);
+  const schedule = planSchedule(input);
   const anchorDay = Number(input.nextDueDate.slice(8, 10));
-  const dates = generateInstallmentSchedule(input.nextDueDate, input.paymentsRemaining, anchorDay);
 
   return db.transaction(async (tx) => {
     const planId = await insertInstallmentPlan(tx, userId, {
-      name: input.name,
+      name: input.name.trim(),
       categoryId: category.id,
       monthlyAmount: input.monthlyAmount,
       frequency: "monthly",
       anchorDay,
       nextDueDate: input.nextDueDate,
-      provider: null,
-      purchaseDate: null,
-      cashPrice: null,
-      financedAmount: null,
-      downPaymentAmount: null,
-      downPaymentDate: null,
-      priorCount: null,
-      priorAmount: null,
-      priorLastPaidDate: null,
-      notes: null,
+      provider: optionalText(input.provider, MAX_PROVIDER) ?? null,
+      purchaseDate: optionalDate(input.purchaseDate) ?? null,
+      cashPrice: optionalAmount(input.cashPrice) ?? null,
+      financedAmount: optionalAmount(input.financedAmount) ?? null,
+      downPaymentAmount: optionalAmount(input.downPaymentAmount) ?? null,
+      downPaymentDate: optionalDate(input.downPaymentDate) ?? null,
+      priorCount: optionalCount(input.priorCount) ?? null,
+      priorAmount: optionalAmount(input.priorAmount) ?? null,
+      priorLastPaidDate: optionalDate(input.priorLastPaidDate) ?? null,
+      notes: optionalText(input.notes, MAX_NOTES) ?? null,
     });
     await insertScheduledInstallments(
       tx,
       userId,
       planId,
-      dates.map((dueDate, index) => ({
+      schedule.map((row, index) => ({
         planId,
         sequence: index + 1,
-        dueDate,
-        plannedAmount: input.monthlyAmount,
+        dueDate: row.dueDate,
+        plannedAmount: row.plannedAmount,
         voidedAt: null,
       })),
     );
     const plan = await getInstallmentPlan(tx, userId, planId);
     if (!plan) throw new InstallmentNotFoundError();
     return planView(plan, await listScheduledInstallments(tx, userId, planId), [], today);
+  });
+}
+
+/** One unpaid payment in a forward edit: its terms, and the stored row it keeps when it has one. */
+export type ScheduleRowInput = { id?: number; dueDate: string; plannedAmount: Piasters };
+
+export type UpdateInstallmentPlanInput = {
+  name?: string;
+  categoryId?: number;
+  monthlyAmount?: Piasters;
+  /** The day of the month the schedule follows. Short months clamp and later recover it. */
+  anchorDay?: number;
+  provider?: string | null;
+  purchaseDate?: string | null;
+  cashPrice?: Piasters | null;
+  financedAmount?: Piasters | null;
+  downPaymentAmount?: Piasters | null;
+  downPaymentDate?: string | null;
+  priorCount?: number | null;
+  priorAmount?: Piasters | null;
+  priorLastPaidDate?: string | null;
+  notes?: string | null;
+  /** The new terms of the plan's unpaid payments, in order. */
+  schedule?: ScheduleRowInput[];
+  /** The rows the user saw as paid. The edit is rejected when the plan changed under it. */
+  paidRowIds?: number[];
+};
+
+/**
+ * A forward edit of a plan: the facts the user changed and the new terms of the unpaid payments.
+ *
+ * A row with a payment keeps its terms and its links, settled or partly paid, even when the paid
+ * rows are not next to each other. Only the unpaid rows follow the new schedule, so a linked
+ * expense keeps its category and its amount. A plan whose payments are all settled is read-only.
+ *
+ * The edit takes the same per-user lock the payment path takes, so a payment that lands while the
+ * user is editing is never overwritten: the stale rows are rejected and nothing is written.
+ */
+export async function updateInstallmentPlan(
+  db: Db,
+  userId: number,
+  planId: number,
+  input: UpdateInstallmentPlanInput,
+  today: string,
+): Promise<InstallmentPlanView> {
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    const plan = await getInstallmentPlan(tx, userId, planId);
+    if (!plan) throw new InstallmentNotFoundError();
+    const rows = await listScheduledInstallments(tx, userId, planId);
+    const payments = await listInstallmentPayments(tx, userId, planId);
+    const paid = paidByRow(toInstallmentsState(rows, payments).payments);
+    const preserved = rows.filter((row) => (paid.get(row.id) ?? 0) > 0);
+    const editable = rows.filter((row) => (paid.get(row.id) ?? 0) === 0);
+    if (editable.length === 0) throw new InstallmentValidationError("a settled plan is read-only");
+    // The payments the user saw are not the payments the plan has now.
+    if (input.paidRowIds !== undefined) {
+      const seen = new Set(input.paidRowIds);
+      const current = new Set(preserved.map((row) => row.id));
+      if (seen.size !== current.size || [...current].some((id) => !seen.has(id))) {
+        throw new InstallmentConflictError();
+      }
+    }
+
+    const patch: InstallmentPlanPatch = {};
+    if (input.name !== undefined) {
+      const name = input.name.trim();
+      if (!name) throw new InstallmentValidationError("name is required");
+      patch.name = name;
+    }
+    if (input.categoryId !== undefined) patch.categoryId = (await expenseCategory(tx, userId, input.categoryId)).id;
+    if (input.monthlyAmount !== undefined) {
+      if (!Number.isSafeInteger(input.monthlyAmount) || input.monthlyAmount <= 0) {
+        throw new InstallmentValidationError("monthly amount must be positive");
+      }
+      patch.monthlyAmount = input.monthlyAmount;
+    }
+    if (input.anchorDay !== undefined) {
+      if (!Number.isInteger(input.anchorDay) || input.anchorDay < 1 || input.anchorDay > 31) {
+        throw new InstallmentValidationError("anchor day must be a day of the month");
+      }
+      patch.anchorDay = input.anchorDay;
+    }
+    const provider = optionalText(input.provider, MAX_PROVIDER);
+    if (provider !== undefined) patch.provider = provider;
+    const purchaseDate = optionalDate(input.purchaseDate);
+    if (purchaseDate !== undefined) patch.purchaseDate = purchaseDate;
+    const cashPrice = optionalAmount(input.cashPrice);
+    if (cashPrice !== undefined) patch.cashPrice = cashPrice;
+    const financedAmount = optionalAmount(input.financedAmount);
+    if (financedAmount !== undefined) patch.financedAmount = financedAmount;
+    const downPaymentAmount = optionalAmount(input.downPaymentAmount);
+    if (downPaymentAmount !== undefined) patch.downPaymentAmount = downPaymentAmount;
+    const downPaymentDate = optionalDate(input.downPaymentDate);
+    if (downPaymentDate !== undefined) patch.downPaymentDate = downPaymentDate;
+    const priorCount = optionalCount(input.priorCount);
+    if (priorCount !== undefined) patch.priorCount = priorCount;
+    const priorAmount = optionalAmount(input.priorAmount);
+    if (priorAmount !== undefined) patch.priorAmount = priorAmount;
+    const priorLastPaidDate = optionalDate(input.priorLastPaidDate);
+    if (priorLastPaidDate !== undefined) patch.priorLastPaidDate = priorLastPaidDate;
+    const notes = optionalText(input.notes, MAX_NOTES);
+    if (notes !== undefined) patch.notes = notes;
+
+    const submitted = byDate(
+      input.schedule ?? editable.map((row) => ({ id: row.id, dueDate: row.dueDate, plannedAmount: row.plannedAmount })),
+    );
+    validateSchedule(submitted.map((row) => ({ dueDate: row.dueDate, plannedAmount: row.plannedAmount })));
+    const editableIds = new Set(editable.map((row) => row.id));
+    const keptIds = new Set<number>();
+    for (const row of submitted) {
+      if (row.id === undefined) continue;
+      if (!editableIds.has(row.id)) throw new InstallmentConflictError("a payment landed while you were editing");
+      if (keptIds.has(row.id)) throw new InstallmentValidationError("a payment can appear once");
+      keptIds.add(row.id);
+    }
+
+    if (Object.keys(patch).length > 0) {
+      const changed = await updateInstallmentPlanRow(tx, userId, planId, patch);
+      if (!changed) throw new InstallmentNotFoundError();
+    }
+    // The unpaid payments the user dropped.
+    const removed = editable.filter((row) => !keptIds.has(row.id)).map((row) => row.id);
+    if (removed.length > 0) await deleteScheduledInstallments(tx, userId, planId, removed);
+    // The payments the user added: they are written with their own terms, so they only need their
+    // place in the schedule.
+    const added = submitted.filter((row) => row.id === undefined);
+    if (added.length > 0) {
+      const existing = await listScheduledInstallments(tx, userId, planId);
+      let sequence = existing.reduce((max, row) => Math.max(max, row.sequence), 0);
+      await insertScheduledInstallments(
+        tx,
+        userId,
+        planId,
+        added.map((row) => ({
+          planId,
+          sequence: ++sequence,
+          dueDate: row.dueDate,
+          plannedAmount: row.plannedAmount,
+          voidedAt: null,
+        })),
+      );
+    }
+
+    const stored = await listScheduledInstallments(tx, userId, planId);
+    const terms = new Map<number, { dueDate: string; plannedAmount: Piasters }>();
+    for (const row of preserved) terms.set(row.id, { dueDate: row.dueDate, plannedAmount: row.plannedAmount });
+    for (const row of submitted) {
+      if (row.id !== undefined) terms.set(row.id, { dueDate: row.dueDate, plannedAmount: row.plannedAmount });
+    }
+    // The schedule reads in date order, so the rows are numbered that way. The added payments keep
+    // the terms they were written with.
+    const ordered = stored
+      .map((row) => ({ row, terms: terms.get(row.id) ?? { dueDate: row.dueDate, plannedAmount: row.plannedAmount } }))
+      .sort((a, b) => a.terms.dueDate.localeCompare(b.terms.dueDate) || a.row.sequence - b.row.sequence);
+    await rewriteScheduledInstallments(
+      tx,
+      userId,
+      planId,
+      ordered.map((entry, index) => ({
+        id: entry.row.id,
+        dueDate: entry.terms.dueDate,
+        plannedAmount: entry.terms.plannedAmount,
+        sequence: index + 1,
+      })),
+    );
+    // The plan's next due date follows the first payment still to pay.
+    const after = toInstallmentsState(
+      await listScheduledInstallments(tx, userId, planId),
+      await listInstallmentPayments(tx, userId, planId),
+    );
+    const target = nextUnpaidRow(after.rows, after.payments);
+    if (target) await updateInstallmentPlanRow(tx, userId, planId, { nextDueDate: target.dueDate });
+
+    const updated = await getInstallmentPlan(tx, userId, planId);
+    if (!updated) throw new InstallmentNotFoundError();
+    return planView(
+      updated,
+      await listScheduledInstallments(tx, userId, planId),
+      await listInstallmentPayments(tx, userId, planId),
+      today,
+    );
   });
 }
 

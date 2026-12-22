@@ -4,12 +4,14 @@ import { isRealDate, resolveToday, todayCairo } from "@/lib/today";
 import { toPiasters } from "@masroof/domain/money";
 import {
   createInstallmentPlan,
+  InstallmentConflictError,
   InstallmentNotFoundError,
   InstallmentValidationError,
   listDaftar,
   payInstallment,
   previewInstallmentPayment,
   undoInstallmentPayment,
+  updateInstallmentPlan,
 } from "@/services/installments";
 import { isChannelLedgerConflict } from "@/services/channel-ledger";
 import { channelConflictResponse } from "@/routes/channel-conflict";
@@ -36,7 +38,42 @@ const createSchema = z.strictObject({
   categoryId: z.number().int().positive().optional(),
   monthlyAmount: positiveEgp,
   nextDueDate: date,
-  paymentsRemaining: z.number().int().min(1).max(600),
+  paymentsRemaining: z.number().int().min(1).max(600).optional(),
+  schedule: z.array(z.strictObject({ dueDate: date, plannedAmount: positiveEgp })).min(1).max(600).optional(),
+  provider: z.string().trim().max(120).nullable().optional(),
+  purchaseDate: date.nullable().optional(),
+  cashPrice: egp.nullable().optional(),
+  financedAmount: egp.nullable().optional(),
+  downPaymentAmount: egp.nullable().optional(),
+  downPaymentDate: date.nullable().optional(),
+  priorCount: z.number().int().min(0).nullable().optional(),
+  priorAmount: egp.nullable().optional(),
+  priorLastPaidDate: date.nullable().optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+/** A forward edit: the facts the user changed and the new terms of the unpaid payments. */
+const updateSchema = z.strictObject({
+  name: z.string().trim().min(1).max(60).optional(),
+  categoryId: z.number().int().positive().optional(),
+  monthlyAmount: positiveEgp.optional(),
+  anchorDay: z.number().int().min(1).max(31).optional(),
+  provider: z.string().trim().max(120).nullable().optional(),
+  purchaseDate: date.nullable().optional(),
+  cashPrice: egp.nullable().optional(),
+  financedAmount: egp.nullable().optional(),
+  downPaymentAmount: egp.nullable().optional(),
+  downPaymentDate: date.nullable().optional(),
+  priorCount: z.number().int().min(0).nullable().optional(),
+  priorAmount: egp.nullable().optional(),
+  priorLastPaidDate: date.nullable().optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+  schedule: z
+    .array(z.strictObject({ id: z.number().int().positive().optional(), dueDate: date, plannedAmount: positiveEgp }))
+    .min(1)
+    .max(600)
+    .optional(),
+  paidRowIds: z.array(z.number().int().positive()).max(600).optional(),
 });
 
 const previewSchema = z.strictObject({
@@ -58,6 +95,7 @@ function error(status: number, message: string): Response {
 
 function failure(e: unknown, what: string): Response {
   if (e instanceof InstallmentValidationError) return error(400, e.message);
+  if (e instanceof InstallmentConflictError) return error(409, e.message);
   if (e instanceof InstallmentNotFoundError) return error(404, "not found");
   if (isChannelLedgerConflict(e)) return channelConflictResponse(e);
   console.error(`installments ${what} failed`, e instanceof Error ? e.name : typeof e);
@@ -101,6 +139,32 @@ export async function handlePostPlan(req: Request, userId: number | null, deps: 
   try {
     const plan = await createInstallmentPlan(await deps.getDb(), userId, deps.today(), parsed.data);
     return Response.json({ plan }, { status: 201 });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+/**
+ * PATCH /api/installments/:id `{ name?, categoryId?, monthlyAmount?, optional facts, schedule? }`
+ * -> `{ plan }`. A forward edit: only the unpaid payments follow the new schedule, and the
+ * payments already made keep their rows, their links and their categories.
+ */
+export async function handleUpdatePlan(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: InstallmentsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = updateSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid installment plan body");
+  try {
+    const plan = await updateInstallmentPlan(await deps.getDb(), userId, id, parsed.data, deps.today());
+    return Response.json({ plan });
   } catch (e) {
     return failure(e, "save");
   }

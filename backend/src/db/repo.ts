@@ -11,10 +11,12 @@ export type {
   InstallmentFrequency,
   InstallmentPlan,
   InstallmentPaymentRow,
+  InstallmentPlanPatch,
   NewInstallmentPayment,
   NewInstallmentPlan,
   NewScheduledInstallment,
   ScheduledInstallment,
+  ScheduledInstallmentRow,
   Goal,
   GoalInput,
   Language,
@@ -41,10 +43,12 @@ import type {
   FixedItemInput,
   InstallmentPlan,
   InstallmentPaymentRow,
+  InstallmentPlanPatch,
   NewInstallmentPayment,
   NewInstallmentPlan,
   NewScheduledInstallment,
   ScheduledInstallment,
+  ScheduledInstallmentRow,
   Goal,
   GoalInput,
   LedgerTotals,
@@ -284,6 +288,10 @@ export function insertInstallmentPlan(db: Db, userId: number, plan: NewInstallme
   return db.insertInstallmentPlan(userId, plan);
 }
 
+export function updateInstallmentPlan(db: Db, userId: number, id: number, patch: InstallmentPlanPatch): Promise<boolean> {
+  return db.updateInstallmentPlan(userId, id, patch);
+}
+
 export function listScheduledInstallments(db: Db, userId: number, planId?: number): Promise<ScheduledInstallment[]> {
   return db.listScheduledInstallments(userId, planId);
 }
@@ -295,6 +303,19 @@ export function insertScheduledInstallments(
   rows: NewScheduledInstallment[],
 ): Promise<void> {
   return db.insertScheduledInstallments(userId, planId, rows);
+}
+
+export function rewriteScheduledInstallments(
+  db: Db,
+  userId: number,
+  planId: number,
+  rows: ScheduledInstallmentRow[],
+): Promise<number> {
+  return db.rewriteScheduledInstallments(userId, planId, rows);
+}
+
+export function deleteScheduledInstallments(db: Db, userId: number, planId: number, ids: number[]): Promise<number> {
+  return db.deleteScheduledInstallments(userId, planId, ids);
 }
 
 export function listInstallmentPayments(db: Db, userId: number, planId?: number): Promise<InstallmentPaymentRow[]> {
