@@ -8,6 +8,8 @@ import { DebtCard } from "@/components/daftar/DebtCard";
 import { DebtForm } from "@/components/daftar/DebtForm";
 import { DebtLinkSheet } from "@/components/daftar/DebtLinkSheet";
 import { DebtPaymentSheet } from "@/components/daftar/DebtPaymentSheet";
+import { DebtScheduleForm } from "@/components/daftar/DebtScheduleForm";
+import { DebtWaiveSheet } from "@/components/daftar/DebtWaiveSheet";
 import { PlanActionsSheet, type PlanAction } from "@/components/daftar/PlanActionsSheet";
 import { PlanForm } from "@/components/daftar/PlanForm";
 import { CategoryPicker } from "@/components/CategoryPicker";
@@ -597,6 +599,8 @@ export function DaftarView({ today }: { today: string }) {
   const [showDebtForm, setShowDebtForm] = useState(false);
   const [payingDebt, setPayingDebt] = useState<number | null>(null);
   const [linkingDebt, setLinkingDebt] = useState<number | null>(null);
+  const [schedulingDebt, setSchedulingDebt] = useState<number | null>(null);
+  const [waivingDebt, setWaivingDebt] = useState<number | null>(null);
   const [unlink] = useUnlinkInstallmentPaymentMutation();
   const [unlinkPayoff] = useUnlinkInstallmentSettlementMutation();
   const [undoPayoff] = useUndoInstallmentSettlementMutation();
@@ -614,6 +618,16 @@ export function DaftarView({ today }: { today: string }) {
   const debtList = debts?.debts ?? [];
   const payingDebtRow = payingDebt === null ? undefined : debtList.find((debt) => debt.id === payingDebt);
   const linkingDebtRow = linkingDebt === null ? undefined : debtList.find((debt) => debt.id === linkingDebt);
+  const schedulingDebtRow = schedulingDebt === null ? undefined : debtList.find((debt) => debt.id === schedulingDebt);
+  const waivingDebtRow = waivingDebt === null ? undefined : debtList.find((debt) => debt.id === waivingDebt);
+  /** The debts with agreed dates, and the ones that stay flexible. */
+  const scheduledDebts = debtList.filter((debt) => debt.schedule && !debt.schedule.flexible);
+  const flexibleDebts = debtList.filter((debt) => !debt.schedule || debt.schedule.flexible);
+  /** The next due of the whole Daftar: the plan's or the debt's, whichever comes first. */
+  const planNext = daftar?.nextDue ?? null;
+  const debtNext = debts?.nextDue ?? null;
+  const nextPlan = planNext && (!debtNext || planNext.dueDate <= debtNext.dueDate) ? planNext : null;
+  const nextDebt = nextPlan ? null : debtNext;
 
   /** Removes a link and keeps the expense: it goes back to being ordinary spending. */
   async function unlinkPayment(paymentId: number) {
@@ -675,20 +689,25 @@ export function DaftarView({ today }: { today: string }) {
       <section className="mt-5 flex flex-wrap items-start justify-between gap-4" aria-live="polite">
         <div>
           <p className="kicker">{t.daftarDueBeforePayday}</p>
-          <strong className="font-display text-3xl"><Money value={daftar?.reservedThisCycle ?? 0} lang={lang} /></strong>
+          <strong className="font-display text-3xl">
+            <Money value={(daftar?.reservedThisCycle ?? 0) + (debts?.reservedThisCycle ?? 0)} lang={lang} />
+          </strong>
         </div>
-        {daftar?.nextDue ? (
+        {nextPlan || nextDebt ? (
           <button
             type="button"
-            onClick={() => setPaying({ planId: daftar.nextDue!.planId, rowId: daftar.nextDue!.rowId })}
+            onClick={() => {
+              if (nextPlan) setPaying({ planId: nextPlan.planId, rowId: nextPlan.rowId });
+              else if (nextDebt) setPayingDebt(nextDebt.debtId);
+            }}
             className="paper-stock-2 relative w-full max-w-xs rotate-1 px-4 py-3 text-start shadow-[var(--shadow-1)]"
           >
             <span aria-hidden className="tape -top-2 start-6 -rotate-3" />
             <span className="kicker block text-sm">{t.daftarNextUp}</span>
-            <b className="font-hand text-xl">{daftar.nextDue.planName}</b>
+            <b className="font-hand text-xl">{nextPlan ? nextPlan.planName : nextDebt!.debtName}</b>
             <span className="mt-1 flex flex-wrap gap-x-2 text-sm">
-              <Money value={daftar.nextDue.amount} lang={lang} />
-              <bdi>{namedDate(daftar.nextDue.dueDate, lang)}</bdi>
+              <Money value={nextPlan ? nextPlan.amount : nextDebt!.amount} lang={lang} />
+              <bdi>{namedDate(nextPlan ? nextPlan.dueDate : nextDebt!.dueDate, lang)}</bdi>
             </span>
           </button>
         ) : (
@@ -848,6 +867,17 @@ export function DaftarView({ today }: { today: string }) {
           <DebtForm t={t} onDone={() => setShowDebtForm(false)} />
         )}
 
+        {schedulingDebtRow && (
+          <DebtScheduleForm
+            key={schedulingDebtRow.id}
+            t={t}
+            lang={lang}
+            today={today}
+            debt={schedulingDebtRow}
+            onDone={() => setSchedulingDebt(null)}
+          />
+        )}
+
         {debtsQuery.isError ? (
           <p role="alert" className="py-6 text-sm text-ink-2">
             {t.debtLoadFailed}{" "}
@@ -869,19 +899,59 @@ export function DaftarView({ today }: { today: string }) {
                     {t.debtThisCycle} <Money value={debts.paidThisCycle} lang={lang} />
                   </>
                 )}
+                {debts.reservedThisCycle > 0 && (
+                  <>
+                    {" · "}
+                    {t.debtReservedLabel} <Money value={debts.reservedThisCycle} lang={lang} />
+                  </>
+                )}
               </p>
             )}
-            {debtList.map((debt) => (
-              <DebtCard
-                key={debt.id}
-                debt={debt}
-                t={t}
-                lang={lang}
-                onPay={(debtId) => setPayingDebt(debtId)}
-                onLink={(debtId) => setLinkingDebt(debtId)}
-                onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
-              />
-            ))}
+            {scheduledDebts.length > 0 && (
+              <section aria-labelledby="daftar-scheduled-debts" className="mt-3">
+                <h3 id="daftar-scheduled-debts" className="border-b border-rule pb-1 font-hand text-xl text-ink-2">
+                  {t.debtScheduled}
+                </h3>
+                {scheduledDebts.map((debt) => (
+                  <DebtCard
+                    key={debt.id}
+                    debt={debt}
+                    t={t}
+                    lang={lang}
+                    onPay={(debtId) => setPayingDebt(debtId)}
+                    onLink={(debtId) => setLinkingDebt(debtId)}
+                    onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
+                    onSchedule={(debtId) => setSchedulingDebt(debtId)}
+                    onWaive={(debtId) => setWaivingDebt(debtId)}
+                  />
+                ))}
+              </section>
+            )}
+            {flexibleDebts.length > 0 && (
+              <section
+                aria-labelledby={scheduledDebts.length > 0 ? "daftar-flexible-debts" : undefined}
+                className="mt-3"
+              >
+                {scheduledDebts.length > 0 && (
+                  <h3 id="daftar-flexible-debts" className="border-b border-rule pb-1 font-hand text-xl text-ink-2">
+                    {t.debtFlexible}
+                  </h3>
+                )}
+                {flexibleDebts.map((debt) => (
+                  <DebtCard
+                    key={debt.id}
+                    debt={debt}
+                    t={t}
+                    lang={lang}
+                    onPay={(debtId) => setPayingDebt(debtId)}
+                    onLink={(debtId) => setLinkingDebt(debtId)}
+                    onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
+                    onSchedule={(debtId) => setSchedulingDebt(debtId)}
+                    onWaive={(debtId) => setWaivingDebt(debtId)}
+                  />
+                ))}
+              </section>
+            )}
           </>
         )}
       </section>
@@ -909,6 +979,10 @@ export function DaftarView({ today }: { today: string }) {
           categories={categories}
           onClose={() => setLinkingDebt(null)}
         />
+      )}
+
+      {waivingDebtRow && (
+        <DebtWaiveSheet debt={waivingDebtRow} t={t} lang={lang} onClose={() => setWaivingDebt(null)} />
       )}
     </div>
   );

@@ -12,6 +12,8 @@ import {
   insertPersonalDebt,
   insertPersonalDebtRepayment,
   listPersonalDebtRepayments,
+  listPersonalDebtScheduleRows,
+  listPersonalDebtSchedules,
   listPersonalDebts,
   listTxns,
   listTxnsByIds,
@@ -32,6 +34,8 @@ import {
   runChannelLedgerTransaction,
 } from "./channel-ledger";
 import {
+  DebtConflictError,
+  DebtNotFoundError,
   DebtValidationError,
   debtRoom,
   linkedExpenseIds,
@@ -39,25 +43,16 @@ import {
   toDebtsState,
 } from "./debt-state";
 import type { DebtAttribution } from "./debt-state";
+import { debtScheduleView, type DebtScheduleView } from "./debt-schedule";
 import { buildSnapshot } from "./ledger";
 
 export { DebtValidationError, syncDebtRepaymentAmount } from "./debt-state";
 
 /** A debt that does not exist or is not this user's: the route answers 404. */
-export class DebtNotFoundError extends Error {
-  constructor(message = "not found") {
-    super(message);
-    this.name = "DebtNotFoundError";
-  }
-}
+export { DebtNotFoundError } from "./debt-state";
 
 /** The expense already pays something else, or the debt changed under the request: 409. */
-export class DebtConflictError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "DebtConflictError";
-  }
-}
+export { DebtConflictError } from "./debt-state";
 
 /**
  * The tables the flexible personal debts added by hand.
@@ -103,6 +98,13 @@ export type PersonalDebtView = PersonalDebt & {
   settled: boolean;
   /** The repayments that count, newest first. */
   repayments: DebtRepaymentView[];
+  /**
+   * The agreed schedule of the debt, or null while it is flexible.
+   *
+   * A schedule whose every remaining date was waived is still here, with `flexible` set: the
+   * history of the agreement stays, and the debt reserves nothing.
+   */
+  schedule: DebtScheduleView | null;
 };
 
 /** Everything the Daftar's debt section needs at `today`. */
@@ -111,10 +113,12 @@ export type DebtsView = {
   cycle: Cycle;
   /** The repayments dated in this Pay Cycle. */
   paidThisCycle: Piasters;
-  /** The debts reserve nothing: an undated debt has no due to hold money back. */
+  /** What the debts reserve in this Pay Cycle: only the scheduled dues do. */
   reservedThisCycle: Piasters;
   /** What the debts still owe in all. */
   totalOwed: Piasters;
+  /** The next due of a scheduled debt: the oldest one that still owes money. */
+  nextDue: { debtId: number; debtName: string; dueDate: string; amount: Piasters } | null;
   debts: PersonalDebtView[];
 };
 
@@ -176,11 +180,13 @@ async function repaymentViews(
 
 /** The debts with their balances and their repayment history, oldest first. */
 export async function listDebts(db: Db, userId: number, today: string): Promise<DebtsView> {
-  const [user, debts, repayments, lookups] = await Promise.all([
+  const [user, debts, repayments, lookups, schedules, scheduleRows] = await Promise.all([
     getUser(db, userId),
     listPersonalDebts(db, userId),
     listPersonalDebtRepayments(db, userId),
     ledgerLookups(db, userId),
+    listPersonalDebtSchedules(db, userId),
+    listPersonalDebtScheduleRows(db, userId),
   ]);
   const cycle = cycleFor(today, user.payDay);
   const byDebt = new Map<number, PersonalDebtRepaymentRow[]>();
@@ -189,6 +195,7 @@ export async function listDebts(db: Db, userId: number, today: string): Promise<
     list.push(repayment);
     byDebt.set(repayment.debtId, list);
   }
+  const state = toDebtsState(debts, repayments, schedules, scheduleRows);
   const views: PersonalDebtView[] = [];
   for (const debt of debts) {
     const mine = byDebt.get(debt.id) ?? [];
@@ -200,19 +207,32 @@ export async function listDebts(db: Db, userId: number, today: string): Promise<
       remainingAmount: Math.max(0, debt.originalAmount - paid),
       settled: debt.originalAmount > 0 && paid >= debt.originalAmount,
       repayments: (await repaymentViews(db, userId, live, lookups)).reverse(),
+      schedule: debtScheduleView(state, { id: debt.id, originalAmount: debt.originalAmount }, today),
     });
   }
   const paidThisCycle = repayments
     .filter((repayment) => repayment.txnDeletedAt === null && repayment.date >= cycle.start && repayment.date <= cycle.end)
     .reduce((sum, repayment) => sum + repayment.amount, 0);
-  const impact = debtImpact(toDebtsState(debts, repayments), cycle);
+  const impact = debtImpact(state, cycle, today);
+  // The next due of a scheduled debt: the oldest one that still owes money.
+  const next = views
+    .flatMap((debt) => (debt.schedule?.nextDue ? [{ debt, due: debt.schedule.nextDue }] : []))
+    .sort((a, b) => a.due.dueDate.localeCompare(b.due.dueDate))[0];
   return {
     today,
     cycle,
     paidThisCycle,
-    // A flexible debt reserves nothing: an undated debt has no due to hold money back.
+    // A flexible debt reserves nothing; a scheduled one reserves the dues that are due.
     reservedThisCycle: impact.reserve,
     totalOwed: views.reduce((sum, debt) => sum + debt.remainingAmount, 0),
+    nextDue: next
+      ? {
+          debtId: next.debt.id,
+          debtName: next.debt.name,
+          dueDate: next.due.dueDate,
+          amount: next.due.amount,
+        }
+      : null,
     debts: views,
   };
 }
@@ -262,7 +282,7 @@ export async function createPersonalDebt(
   });
   const debt = await getPersonalDebt(db, userId, debtId);
   if (!debt) throw new DebtNotFoundError();
-  return { ...debt, paidAmount: 0, remainingAmount: debt.originalAmount, settled: false, repayments: [] };
+  return { ...debt, paidAmount: 0, remainingAmount: debt.originalAmount, settled: false, repayments: [], schedule: null };
 }
 
 /** An expense category of this profile: the named one, or the first active one. */
@@ -325,13 +345,15 @@ function withRepayment(
   input: { debtId: number; amount: Piasters; date: string },
 ): LedgerSnapshot {
   const debts = snapshot.debts ?? EMPTY_DEBTS;
+  // The repayment would be recorded next, after every one that exists.
+  const linkId = debts.repayments.reduce((max, repayment) => Math.max(max, repayment.linkId), 0) + 1;
   return {
     ...snapshot,
     debts: {
       ...debts,
       repayments: [
         ...debts.repayments,
-        { debtId: input.debtId, transactionId: PREVIEW_TXN_ID, amount: input.amount, date: input.date },
+        { debtId: input.debtId, linkId, transactionId: PREVIEW_TXN_ID, amount: input.amount, date: input.date },
       ],
     },
   };

@@ -11,9 +11,13 @@ import type { PersonalDebtDto } from "@/services/debts";
 /**
  * One debt on the Daftar: what it was owed for, what was repaid and what is left.
  *
- * There is no due date, no payment count and no progress strip: an undated debt never holds
- * spending room back, so the card only shows what was owed, what came back and what is still
- * owed. The repayment history is the list of the expenses that paid it.
+ * A flexible debt has no due date, no payment count and no progress strip: an undated debt never
+ * holds spending room back, so the card only shows what was owed, what came back and what is
+ * still owed. A scheduled debt shows its dated dues, the next one and the finish line: the dues
+ * that are due hold money back, and the lender can drop the dates they agreed to drop.
+ *
+ * The repayment history is the list of the expenses that paid the debt, and it never changes when
+ * the debt moves between flexible and scheduled repayment.
  */
 export function DebtCard({
   debt,
@@ -22,6 +26,8 @@ export function DebtCard({
   onPay,
   onLink,
   onUnlink,
+  onSchedule,
+  onWaive,
 }: {
   debt: PersonalDebtDto;
   t: Dict;
@@ -29,8 +35,17 @@ export function DebtCard({
   onPay: (debtId: number) => void;
   onLink: (debtId: number) => void;
   onUnlink: (repaymentId: number) => void;
+  /** Agree a schedule for a flexible debt. */
+  onSchedule: (debtId: number) => void;
+  /** Remove the dates the lender agreed to drop. */
+  onWaive: (debtId: number) => void;
 }) {
   const balance = debtBalance(debt);
+  const schedule = debt.schedule;
+  /** The debt has dates that still stand: it is scheduled, not flexible. */
+  const scheduled = schedule !== null && !schedule.flexible;
+  // Only a date that still owes money can be dropped: a settled one has nothing left to release.
+  const liveRows = (schedule?.rows ?? []).filter((row) => !row.waived && row.unpaidAmount > 0);
   return (
     <article className="border-b border-rule py-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -60,6 +75,45 @@ export function DebtCard({
 
       {debt.notes && <p className="mt-2 text-sm text-ink-2 wrap-anywhere">{debt.notes}</p>}
 
+      {schedule && (
+        <section className="mt-3">
+          <h3 className="text-sm text-ink-2">
+            {schedule.flexible ? t.debtFlexible : t.debtScheduleTitle}
+          </h3>
+          {schedule.flexible ? (
+            <p className="mt-1 text-sm text-ink-2">{t.debtNoReserve}</p>
+          ) : (
+            <>
+              <ul className="mt-1 space-y-1">
+                {schedule.rows.map((row) => (
+                  <li
+                    key={row.id}
+                    className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-rule/70 pb-1 text-sm"
+                  >
+                    <span className="num">
+                      <bdi>{namedDate(row.dueDate, lang)}</bdi> · <Money value={row.plannedAmount} lang={lang} />
+                    </span>
+                    <span className="text-ink-2">
+                      {row.waived
+                        ? t.debtScheduleWaived
+                        : row.status === "settled"
+                          ? t.daftarSettled
+                          : row.status === "partially_paid"
+                            ? t.daftarPartial
+                            : t.daftarUnpaid}
+                      {row.overdue && <span className="stamp ms-2 px-1.5 py-0.5 text-xs">{t.daftarOverdue}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-sm text-ink-2">
+                {t.daftarLast} <bdi>{schedule.finishDate ? namedDate(schedule.finishDate, lang) : "—"}</bdi>
+              </p>
+            </>
+          )}
+        </section>
+      )}
+
       {debt.repayments.length > 0 && (
         <section className="mt-3">
           <h3 className="text-sm text-ink-2">{t.debtRepayments}</h3>
@@ -88,10 +142,35 @@ export function DebtCard({
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         {balance.settled ? (
           <span className="stamp">{t.debtSettled}</span>
+        ) : scheduled ? (
+          <span className="flex flex-wrap items-baseline gap-2 text-sm text-ink-2">
+            {schedule.nextDue ? (
+              <>
+                <span className="text-lg font-semibold text-ink">
+                  <Money value={schedule.nextDue.amount} lang={lang} />
+                </span>
+                <bdi>{namedDate(schedule.nextDue.dueDate, lang)}</bdi>
+                {schedule.overdue && <span className="stamp px-1.5 py-0.5 text-xs">{t.daftarOverdue}</span>}
+              </>
+            ) : (
+              t.daftarNothingDue
+            )}
+          </span>
         ) : (
           <span className="text-sm text-ink-2">{t.debtNoReserve}</span>
         )}
         <div className="flex flex-wrap items-center gap-2">
+          {scheduled ? (
+            liveRows.length > 0 && (
+              <Button variant="ghost" className="h-11" onClick={() => onWaive(debt.id)}>
+                {t.debtWaive}
+              </Button>
+            )
+          ) : balance.settled ? null : (
+            <Button variant="ghost" className="h-11" onClick={() => onSchedule(debt.id)}>
+              {t.debtScheduleAdd}
+            </Button>
+          )}
           <Button variant="outline" className="h-11" onClick={() => onPay(debt.id)}>
             <PencilLine aria-hidden />
             {t.debtRecord}

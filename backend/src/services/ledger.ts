@@ -10,6 +10,8 @@ import {
   listInstallmentPayments,
   listInstallmentSettlementAllocations,
   listPersonalDebtRepayments,
+  listPersonalDebtScheduleRows,
+  listPersonalDebtSchedules,
   listPersonalDebts,
   listScheduledInstallments,
   listTxns,
@@ -38,7 +40,7 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
   const cycles = completedCycles(today, user.payDay, CONFIG.lookbackCycles);
   const rangeStart = cycles.length > 0 ? cycles[cycles.length - 1]!.start : cycle.start;
 
-  const [allTxns, fixedItems, goals, scheduled, installmentPayments, installmentAllocations, installmentCancellations, retirements, debts, debtRepayments] = await Promise.all([
+  const [allTxns, fixedItems, goals, scheduled, installmentPayments, installmentAllocations, installmentCancellations, retirements, debts, debtRepayments, debtSchedules, debtScheduleRows] = await Promise.all([
     listTxns(db, userId, rangeStart, cycle.end),
     listFixedItems(db, userId),
     listGoals(db, userId),
@@ -49,6 +51,8 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
     listFixedItemRetirements(db, userId),
     listPersonalDebts(db, userId),
     listPersonalDebtRepayments(db, userId),
+    listPersonalDebtSchedules(db, userId),
+    listPersonalDebtScheduleRows(db, userId),
   ]);
 
   const currentTxns: Txn[] = [];
@@ -94,9 +98,9 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
       allocations: installmentAllocations,
       cancellations: installmentCancellations,
     }),
-    // The flexible debts and the repayments that reduce them: a debt reserves nothing, so only
-    // the repayments that actually happened reach the budget.
-    debts: toDebtsState(debts, debtRepayments),
+    // The personal debts and the repayments that reduce them: a flexible debt reserves nothing,
+    // and a scheduled one reserves the dues that are due by the cycle's end.
+    debts: toDebtsState(debts, debtRepayments, debtSchedules, debtScheduleRows),
     goals,
   };
 }

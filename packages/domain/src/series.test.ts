@@ -133,7 +133,8 @@ describe("a debt in the cycle history", () => {
   /** A debt of EGP 8,000 with one repayment of EGP 1,200 made on `date`. */
   const debts = (date: string, transactionId: number): DebtsState => ({
     debts: [{ id: 1, originalAmount: 800_000 }],
-    repayments: [{ debtId: 1, transactionId, amount: 120_000, date }],
+    // The link id is the repayment's own order; no schedule uses it in this test.
+    repayments: [{ debtId: 1, linkId: 1, transactionId, amount: 120_000, date }],
   });
 
   it("counts a repayment once in a fixed-nature category", () => {

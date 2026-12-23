@@ -17,8 +17,10 @@ export type SafeToSpend = {
   variable: Piasters;
   /** Installment actual payments plus unpaid dues in this cycle. */
   installment: Piasters;
-  /** Debt repayments made in this cycle. A flexible debt reserves nothing. */
+  /** The debt repayments made in this cycle. A flexible debt reserves nothing. */
   debt: Piasters;
+  /** The money held back for the debt's dues that are due by this cycle's end. */
+  debtReserved: Piasters;
   available: Piasters;
   daysRemaining: number;
   safePerDay: Piasters;
@@ -142,9 +144,12 @@ export function safeToSpend(s: LedgerSnapshot): SafeToSpend {
       .map((t) => t.amount),
   );
   const installment = installmentImpact(s.installments, s.current.cycle, s.today).total;
-  // A flexible debt reserves nothing, so only the repayments that actually happened count here.
-  const debt = debtImpact(s.debts, s.current.cycle).total;
-  const available = income - fixed - goal - variable - installment - debt;
+  // A flexible debt reserves nothing; a scheduled debt reserves the dues that are due by the
+  // cycle's end, and the repayments that actually happened count once.
+  const debtImpactForCycle = debtImpact(s.debts, s.current.cycle, s.today);
+  const debt = debtImpactForCycle.actual;
+  const debtReserved = debtImpactForCycle.reserve;
+  const available = income - fixed - goal - variable - installment - debt - debtReserved;
   const days = daysRemaining(s.today, s.current.cycle);
   return {
     income,
@@ -153,6 +158,7 @@ export function safeToSpend(s: LedgerSnapshot): SafeToSpend {
     variable,
     installment,
     debt,
+    debtReserved,
     available,
     daysRemaining: days,
     safePerDay: perDay(available, days),

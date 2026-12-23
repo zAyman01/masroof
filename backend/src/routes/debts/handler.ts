@@ -16,6 +16,7 @@ import {
   unlinkDebtRepayment,
   type LinkableCursor,
 } from "@/services/debts";
+import { schedulePersonalDebt, waivePersonalDebtDates } from "@/services/debt-schedule";
 import { isChannelLedgerConflict } from "@/services/channel-ledger";
 import { channelConflictResponse } from "@/routes/channel-conflict";
 
@@ -62,6 +63,24 @@ const paySchema = z.strictObject({
 /** Linking an expense the user already recorded: the expense itself. */
 const linkSchema = z.strictObject({
   transactionId: z.number().int().positive(),
+});
+
+/** One dated due of a schedule: the day it falls on and what it is for. */
+const dueSchema = z.strictObject({
+  dueDate: date,
+  plannedAmount: positiveEgp,
+});
+
+/** The schedule the user reviewed: the dated dues, their total and the finish line. */
+const scheduleSchema = z.strictObject({
+  schedule: z.array(dueSchema).min(1).max(600),
+  total: positiveEgp,
+  finishDate: date,
+});
+
+/** The dates the lender waived. */
+const waiveSchema = z.strictObject({
+  rowIds: z.array(z.number().int().positive()).min(1).max(600),
 });
 
 function error(status: number, message: string): Response {
@@ -296,4 +315,69 @@ export async function handleUnlinkRepayment(
   } catch (e) {
     return failure(e, "unlink");
   }
+}
+
+/**
+ * POST /api/debts/:id/schedule `{ schedule: [{ dueDate, plannedAmount (EGP) }], total (EGP),
+ * finishDate }` -> `{ debt }`.
+ *
+ * The same debt gets the dated dues for exactly what it still owes. No debt, expense or channel
+ * movement is written: only the agreement and its dates.
+ */
+export async function handleScheduleDebt(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = scheduleSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid schedule body");
+  const db = await deps.getDb();
+  try {
+    await schedulePersonalDebt(db, userId, id, parsed.data, deps.today());
+    return Response.json(await debtView(db, userId, id, deps.today()));
+  } catch (e) {
+    return failure(e, "schedule");
+  }
+}
+
+/**
+ * POST /api/debts/:id/schedule/waive `{ rowIds }` -> `{ debt }`.
+ *
+ * The lender waived the dates the user picked: they stop reserving, and the debt and its
+ * payments stay exactly as they were.
+ */
+export async function handleWaiveDebtDates(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = waiveSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid waiver body");
+  const db = await deps.getDb();
+  try {
+    await waivePersonalDebtDates(db, userId, id, parsed.data.rowIds, deps.today());
+    return Response.json(await debtView(db, userId, id, deps.today()));
+  } catch (e) {
+    return failure(e, "waive");
+  }
+}
+
+/** The one debt, as the Daftar shows it. */
+async function debtView(db: Db, userId: number, debtId: number, today: string): Promise<{ debt: unknown }> {
+  const debts = await listDebts(db, userId, today);
+  const debt = debts.debts.find((candidate) => candidate.id === debtId);
+  if (!debt) throw new DebtNotFoundError();
+  return { debt };
 }

@@ -135,6 +135,8 @@ model User {
   installmentCancellations InstallmentCancellation[]
   installmentSettlements InstallmentSettlement[]
   personalDebts PersonalDebt[]
+  personalDebtSchedules PersonalDebtSchedule[]
+  personalDebtScheduleRows PersonalDebtScheduleRow[]
   transactions    Transaction[]
   evidence        TransactionEvidence[]
   merchantMemory  MerchantMemory[]
@@ -481,11 +483,12 @@ model FixedItemRetirement {
   @@map("fixed_item_retirements")
 }
 
-/// A flexible personal debt: money owed to a person, with no agreed dates.
+/// A personal debt: money owed to a person.
 ///
 /// The record holds the original amount and nothing else: no due date, no count and no reserve.
 /// What was actually repaid are the linked Ledger expenses, and the unpaid balance is derived
-/// from them.
+/// from them. It moves between flexible repayment and an agreed schedule without becoming two
+/// debts.
 model PersonalDebt {
   id             Int      @id @default(autoincrement())
   userId         Int      @map("user_id")
@@ -498,9 +501,58 @@ model PersonalDebt {
   notes          String?
   createdAt      Int      @default(0) @map("created_at")
   repayments     PersonalDebtRepayment[]
+  schedules      PersonalDebtSchedule[]
 
   @@index([userId], name: "personal_debts_user_idx")
   @@map("personal_debts")
+}
+
+/// One agreement about a personal debt's repayment: the day it was made.
+///
+/// A debt carries one agreement at a time and keeps the earlier ones: when every date of an
+/// agreement is waived the debt is flexible again, and a new agreement may be made for what is
+/// left. The activation date keeps the history straight: a Pay Cycle that closed before an
+/// agreement reserved nothing from it, and it never will.
+model PersonalDebtSchedule {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  debtId      Int      @map("debt_id")
+  debt        PersonalDebt @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  /// The day the schedule was agreed.
+  activatedOn String   @map("activated_on")
+  /// The last repayment link id recorded when it was agreed: older repayments never pay its dues.
+  baselineLinkId Int   @default(0) @map("baseline_link_id")
+  createdAt   Int      @default(0) @map("created_at")
+  rows        PersonalDebtScheduleRow[]
+
+  @@index([userId], name: "personal_debt_schedules_user_idx")
+  @@index([debtId, activatedOn], name: "personal_debt_schedules_debt_idx")
+  @@map("personal_debt_schedules")
+}
+
+/// One dated due of one agreement about a personal debt.
+///
+/// A waived due keeps its record: it stops reserving from the day the lender waived it, and the
+/// money it covered goes back to flexible repayment.
+model PersonalDebtScheduleRow {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @map("user_id")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scheduleId    Int      @map("schedule_id")
+  schedule      PersonalDebtSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  sequence      Int
+  dueDate       String   @map("due_date")
+  plannedAmount Int      @map("planned_amount")
+  /// The day the lender waived this date; null while the due still stands.
+  waivedOn      String?  @map("waived_on")
+  /// The last repayment link id recorded when it was waived: an earlier payment keeps this due.
+  waivedAtLinkId Int?    @map("waived_at_link_id")
+  createdAt     Int      @default(0) @map("created_at")
+
+  @@unique([scheduleId, sequence], name: "personal_debt_schedule_rows_schedule_sequence_uq", map: "personal_debt_schedule_rows_schedule_sequence_uq")
+  @@index([scheduleId, dueDate], name: "personal_debt_schedule_rows_schedule_due_idx")
+  @@map("personal_debt_schedule_rows")
 }
 
 /// One repayment of a personal debt: a Ledger expense that reduces what the debt owes.

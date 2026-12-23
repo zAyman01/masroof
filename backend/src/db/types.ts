@@ -372,6 +372,53 @@ export type NewPersonalDebtRepayment = {
   origin?: PersonalDebtRepaymentOrigin;
 };
 
+/**
+ * One agreement about a personal debt's repayment: the dated dues and the day it started.
+ *
+ * A debt keeps its earlier agreements as history: the activation date keeps the Pay Cycles
+ * straight, since a cycle that closed before an agreement reserved nothing from it.
+ */
+export type PersonalDebtSchedule = {
+  id: number;
+  debtId: number;
+  /** The day the schedule was agreed. */
+  activatedOn: string;
+  /**
+   * The last repayment link id recorded when it was agreed.
+   *
+   * The dues cover what was left after those repayments, so they never pay them again: the
+   * same-day repayment that came first is not counted twice.
+   */
+  baselineLinkId: number;
+  createdAt: number;
+};
+export type NewPersonalDebtSchedule = Omit<PersonalDebtSchedule, "id" | "createdAt">;
+
+/**
+ * One dated due of one agreement about a debt.
+ *
+ * A waived due keeps its record: it stops reserving from the day the lender waived it, and the
+ * money it covered goes back to flexible repayment.
+ */
+export type PersonalDebtScheduleRow = {
+  id: number;
+  scheduleId: number;
+  sequence: number;
+  dueDate: string;
+  plannedAmount: Piasters;
+  /** The day the lender waived this date; null while the due still stands. */
+  waivedOn: string | null;
+  /**
+   * The last repayment link id recorded when it was waived.
+   *
+   * A repayment at or below it was made before the waiver and keeps this due; a later one goes
+   * to the next date that stands.
+   */
+  waivedAtLinkId: number | null;
+  createdAt: number;
+};
+export type NewPersonalDebtScheduleRow = Omit<PersonalDebtScheduleRow, "id" | "createdAt" | "scheduleId">;
+
 export type Goal = {
   id: number;
   name: string;
@@ -714,6 +761,24 @@ export interface Db {
   /** Changes a repayment's share, so it follows its expense after an edit. */
   updatePersonalDebtRepaymentAmount(userId: number, id: number, amount: Piasters): Promise<boolean>;
   deletePersonalDebtRepayment(userId: number, id: number): Promise<boolean>;
+
+  /**
+   * The agreements of the user's debts, oldest first. The tables are added by hand, so the read
+   * asks the catalog first and finds nothing while the tables are missing.
+   */
+  listPersonalDebtSchedules(userId: number): Promise<PersonalDebtSchedule[]>;
+  insertPersonalDebtSchedule(userId: number, schedule: NewPersonalDebtSchedule): Promise<number>;
+  /** The dated dues of the user's agreements, oldest agreement first. */
+  listPersonalDebtScheduleRows(userId: number, debtId?: number): Promise<PersonalDebtScheduleRow[]>;
+  insertPersonalDebtScheduleRows(userId: number, scheduleId: number, rows: NewPersonalDebtScheduleRow[]): Promise<void>;
+  /** The lender waives these dates: they stop reserving from the day the waiver happened. */
+  waivePersonalDebtScheduleRows(
+    userId: number,
+    scheduleId: number,
+    ids: number[],
+    waivedOn: string,
+    waivedAtLinkId: number,
+  ): Promise<number>;
 
   /**
    * True when the column is there. The origin column is added by hand, so the paths that write or

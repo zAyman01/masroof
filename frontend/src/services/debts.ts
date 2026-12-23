@@ -20,6 +20,52 @@ export type DebtRepaymentDto = {
   note: string;
 };
 
+/**
+ * One dated due of a scheduled debt, as `/api/debts` returns it.
+ *
+ * A waived due keeps its row: the lender agreed to drop it, so it stops reserving.
+ */
+export type DebtScheduleRowDto = {
+  id: number;
+  sequence: number;
+  dueDate: string;
+  plannedAmount: number;
+  /** What the repayments paid of this due. */
+  paidAmount: number;
+  /** What this due still owes. */
+  unpaidAmount: number;
+  status: "unpaid" | "partially_paid" | "settled" | "waived";
+  waived: boolean;
+  /** The day the lender waived this date. */
+  waivedOn: string | null;
+  /** The due was missed and nothing waived it. */
+  overdue: boolean;
+};
+
+/**
+ * The agreed schedule of one debt.
+ *
+ * A schedule whose every remaining date was waived is still here with `flexible` set: the
+ * agreement keeps its history and the debt reserves nothing.
+ */
+export type DebtScheduleDto = {
+  /** The day the schedule was agreed. */
+  activatedOn: string;
+  /** What the dues that still stand add up to. */
+  total: number;
+  /** What the schedule still owes. */
+  unpaidAmount: number;
+  /** The last due's date: the finish line. */
+  finishDate: string | null;
+  /** The next due that still owes money. */
+  nextDue: { dueDate: string; amount: number } | null;
+  /** The next due is late: it was missed and nothing waived it. */
+  overdue: boolean;
+  /** Every remaining date was waived: the debt is flexible again. */
+  flexible: boolean;
+  rows: DebtScheduleRowDto[];
+};
+
 /** One debt with its balance. Money is in piasters. */
 export type PersonalDebtDto = {
   id: number;
@@ -38,6 +84,8 @@ export type PersonalDebtDto = {
   settled: boolean;
   /** The repayments that count, newest first. */
   repayments: DebtRepaymentDto[];
+  /** The agreed schedule of the debt, or null while it is flexible. */
+  schedule: DebtScheduleDto | null;
 };
 
 /** `GET /api/debts`: the debts and this Pay Cycle's numbers. */
@@ -46,10 +94,12 @@ export type DebtsDto = {
   cycle: Cycle;
   /** The repayments dated in this Pay Cycle. */
   paidThisCycle: number;
-  /** The debts reserve nothing: an undated debt has no due to hold money back. */
+  /** What the debts reserve in this Pay Cycle: only the scheduled dues do. */
   reservedThisCycle: number;
   /** What the debts still owe in all. */
   totalOwed: number;
+  /** The next due of a scheduled debt: the oldest one that still owes money. */
+  nextDue: { debtId: number; debtName: string; dueDate: string; amount: number } | null;
   debts: PersonalDebtDto[];
 };
 
@@ -128,4 +178,19 @@ export type PayDebtBody = {
   spendingChannelId?: number | null;
   /** The key that makes a retried repayment safe. */
   batchId: string;
+};
+
+/** `POST /api/debts/:id/schedule`: the dated dues the user reviewed. */
+export type ScheduleDebtBody = {
+  /** The dated dues, with their amounts in EGP. */
+  schedule: { dueDate: string; plannedAmount: string }[];
+  /** The total the user reviewed, in EGP. */
+  total: string;
+  /** The last due's date: the finish line the user reviewed. */
+  finishDate: string;
+};
+
+/** `POST /api/debts/:id/schedule/waive`: the dates the lender waived. */
+export type WaiveDebtDatesBody = {
+  rowIds: number[];
 };

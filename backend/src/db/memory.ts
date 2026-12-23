@@ -31,9 +31,13 @@ import type {
   NewScheduledInstallment,
   NewPersonalDebt,
   NewPersonalDebtRepayment,
+  NewPersonalDebtSchedule,
+  NewPersonalDebtScheduleRow,
   PersonalDebt,
   PersonalDebtRepaymentOrigin,
   PersonalDebtRepaymentRow,
+  PersonalDebtSchedule,
+  PersonalDebtScheduleRow,
   ScheduledInstallment,
   ScheduledInstallmentRow,
   Goal,
@@ -93,6 +97,8 @@ type Data = {
   installmentSettlementAllocations: (NewInstallmentSettlementAllocation & { id: number })[];
   personalDebts: (PersonalDebt & { userId: number })[];
   personalDebtRepayments: (NewPersonalDebtRepayment & { id: number; createdAt: number })[];
+  personalDebtSchedules: (NewPersonalDebtSchedule & { id: number; userId: number; createdAt: number })[];
+  personalDebtScheduleRows: (NewPersonalDebtScheduleRow & { id: number; scheduleId: number; userId: number; createdAt: number })[];
   transactions: TxnRow[];
   spendingChannels: (SpendingChannel & { userId: number })[];
   channelTransfers: (ChannelTransfer & { userId: number })[];
@@ -131,6 +137,8 @@ export class MemoryDb implements Db {
     installmentSettlementAllocations: [],
     personalDebts: [],
     personalDebtRepayments: [],
+    personalDebtSchedules: [],
+    personalDebtScheduleRows: [],
     transactions: [],
     spendingChannels: [],
     channelTransfers: [],
@@ -1001,6 +1009,8 @@ export class MemoryDb implements Db {
       fixed_item_retirements: ["id", "user_id", "fixed_item_id", "name", "category_id", "expected_amount", "retired_at", "retired_from", "plan_id", "request_id", "created_at"],
       personal_debts: ["id", "user_id", "name", "original_amount", "notes", "created_at"],
       personal_debt_repayments: ["id", "debt_id", "transaction_id", "amount", "origin", "created_at"],
+      personal_debt_schedules: ["id", "user_id", "debt_id", "activated_on", "baseline_link_id", "created_at"],
+      personal_debt_schedule_rows: ["id", "user_id", "schedule_id", "sequence", "due_date", "planned_amount", "waived_on", "waived_at_link_id", "created_at"],
     };
     return (columns[table] ?? []).includes(column);
   }
@@ -1303,6 +1313,84 @@ export class MemoryDb implements Db {
     if (!repayment || !this.ownedDebtIds(userId).has(repayment.debtId)) return false;
     this.data.personalDebtRepayments = this.data.personalDebtRepayments.filter((row) => row.id !== id);
     return true;
+  }
+
+  async listPersonalDebtSchedules(userId: number): Promise<PersonalDebtSchedule[]> {
+    const owned = this.ownedDebtIds(userId);
+    const rows = this.data.personalDebtSchedules
+      .filter((row) => row.userId === userId && owned.has(row.debtId))
+      .sort((a, b) => a.activatedOn.localeCompare(b.activatedOn) || a.id - b.id)
+      .map(({ userId: _userId, ...row }) => row);
+    return clone(rows);
+  }
+
+  async insertPersonalDebtSchedule(userId: number, schedule: NewPersonalDebtSchedule): Promise<number> {
+    if (!this.ownedDebtIds(userId).has(schedule.debtId)) {
+      throw new Error(`Personal debt not found: ${schedule.debtId}`);
+    }
+    const id = nextId(this.data.personalDebtSchedules);
+    this.data.personalDebtSchedules.push({ ...clone(schedule), id, userId, createdAt: nowSec() });
+    return id;
+  }
+
+  async listPersonalDebtScheduleRows(userId: number, debtId?: number): Promise<PersonalDebtScheduleRow[]> {
+    const owned = this.ownedDebtIds(userId);
+    const scheduleIds = new Set(
+      this.data.personalDebtSchedules
+        .filter(
+          (schedule) =>
+            schedule.userId === userId &&
+            owned.has(schedule.debtId) &&
+            (debtId === undefined || schedule.debtId === debtId),
+        )
+        .map((schedule) => schedule.id),
+    );
+    const rows = this.data.personalDebtScheduleRows
+      .filter((row) => row.userId === userId && scheduleIds.has(row.scheduleId))
+      .sort((a, b) => a.scheduleId - b.scheduleId || a.sequence - b.sequence)
+      .map(({ userId: _userId, ...row }) => row);
+    return clone(rows);
+  }
+
+  async insertPersonalDebtScheduleRows(
+    userId: number,
+    scheduleId: number,
+    rows: NewPersonalDebtScheduleRow[],
+  ): Promise<void> {
+    const schedule = this.data.personalDebtSchedules.find(
+      (row) => row.id === scheduleId && row.userId === userId && this.ownedDebtIds(userId).has(row.debtId),
+    );
+    if (!schedule) throw new Error(`Personal debt schedule not found: ${scheduleId}`);
+    for (const row of rows) {
+      this.data.personalDebtScheduleRows.push({
+        ...clone(row),
+        scheduleId,
+        id: nextId(this.data.personalDebtScheduleRows),
+        userId,
+        createdAt: nowSec(),
+      });
+    }
+  }
+
+  async waivePersonalDebtScheduleRows(
+    userId: number,
+    scheduleId: number,
+    ids: number[],
+    waivedOn: string,
+    waivedAtLinkId: number,
+  ): Promise<number> {
+    const schedule = this.data.personalDebtSchedules.find(
+      (row) => row.id === scheduleId && row.userId === userId && this.ownedDebtIds(userId).has(row.debtId),
+    );
+    if (!schedule || ids.length === 0) return 0;
+    let changed = 0;
+    for (const row of this.data.personalDebtScheduleRows) {
+      if (row.scheduleId !== scheduleId || row.userId !== userId || !ids.includes(row.id) || row.waivedOn !== null) continue;
+      row.waivedOn = waivedOn;
+      row.waivedAtLinkId = waivedAtLinkId;
+      changed += 1;
+    }
+    return changed;
   }
 
   async listGoals(userId: number): Promise<Goal[]> {

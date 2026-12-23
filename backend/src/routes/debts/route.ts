@@ -8,14 +8,22 @@ import {
   handlePayDebt,
   handlePostDebt,
   handlePreviewRepayment,
+  handleScheduleDebt,
   handleUndoRepayment,
   handleUnlinkRepayment,
+  handleWaiveDebtDates,
 } from "./handler";
 
 export const debtsRoute = new Hono<AppEnv>();
 
 debtsRoute.get("/", (c) => handleGetDebts(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
 debtsRoute.post("/", (c) => handlePostDebt(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
+debtsRoute.post("/:id/schedule", (c) =>
+  handleScheduleDebt(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+debtsRoute.post("/:id/schedule/waive", (c) =>
+  handleWaiveDebtDates(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
 debtsRoute.post("/:id/preview", (c) =>
   handlePreviewRepayment(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
 );

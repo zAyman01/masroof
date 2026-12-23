@@ -26,9 +26,13 @@ export type {
   NewScheduledInstallment,
   NewPersonalDebt,
   NewPersonalDebtRepayment,
+  NewPersonalDebtSchedule,
+  NewPersonalDebtScheduleRow,
   PersonalDebt,
   PersonalDebtRepaymentOrigin,
   PersonalDebtRepaymentRow,
+  PersonalDebtSchedule,
+  PersonalDebtScheduleRow,
   ScheduledInstallment,
   ScheduledInstallmentRow,
   Goal,
@@ -71,8 +75,12 @@ import type {
   NewScheduledInstallment,
   NewPersonalDebt,
   NewPersonalDebtRepayment,
+  NewPersonalDebtSchedule,
+  NewPersonalDebtScheduleRow,
   PersonalDebt,
   PersonalDebtRepaymentRow,
+  PersonalDebtSchedule,
+  PersonalDebtScheduleRow,
   ScheduledInstallment,
   ScheduledInstallmentRow,
   Goal,
@@ -513,6 +521,48 @@ export function updatePersonalDebtRepaymentAmount(
 
 export function deletePersonalDebtRepayment(db: Db, userId: number, id: number): Promise<boolean> {
   return db.deletePersonalDebtRepayment(userId, id);
+}
+
+/** The agreements of the user's debts, oldest first. */
+export function listPersonalDebtSchedules(db: Db, userId: number): Promise<PersonalDebtSchedule[]> {
+  return db.listPersonalDebtSchedules(userId);
+}
+
+export function insertPersonalDebtSchedule(
+  db: Db,
+  userId: number,
+  schedule: NewPersonalDebtSchedule,
+): Promise<number> {
+  return db.insertPersonalDebtSchedule(userId, schedule);
+}
+
+/** The dated dues of the user's agreements, oldest agreement first. */
+export function listPersonalDebtScheduleRows(
+  db: Db,
+  userId: number,
+  debtId?: number,
+): Promise<PersonalDebtScheduleRow[]> {
+  return db.listPersonalDebtScheduleRows(userId, debtId);
+}
+
+export function insertPersonalDebtScheduleRows(
+  db: Db,
+  userId: number,
+  scheduleId: number,
+  rows: NewPersonalDebtScheduleRow[],
+): Promise<void> {
+  return db.insertPersonalDebtScheduleRows(userId, scheduleId, rows);
+}
+
+export function waivePersonalDebtScheduleRows(
+  db: Db,
+  userId: number,
+  scheduleId: number,
+  ids: number[],
+  waivedOn: string,
+  waivedAtLinkId: number,
+): Promise<number> {
+  return db.waivePersonalDebtScheduleRows(userId, scheduleId, ids, waivedOn, waivedAtLinkId);
 }
 
 // ---------------------------------------------------------------- goals

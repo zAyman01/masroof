@@ -20,6 +20,8 @@ export function SafeToSpendCard({ s, t, lang }: { s: SafeToSpend; t: Dict; lang:
     { label: t.fixed, value: s.fixed, sign: "−" },
     ...(s.installment > 0 ? [{ label: t.installmentLabel, value: s.installment, sign: "−" as const }] : []),
     ...(s.debt > 0 ? [{ label: t.debtLabel, value: s.debt, sign: "−" as const }] : []),
+    // A scheduled debt holds its due dates back: the reserve is shown apart from what was paid.
+    ...(s.debtReserved > 0 ? [{ label: t.debtReservedLabel, value: s.debtReserved, sign: "−" as const }] : []),
     { label: t.goal, value: s.goal, sign: "−" },
     { label: t.variable, value: s.variable, sign: "−" },
   ];

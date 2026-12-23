@@ -16,7 +16,7 @@ export type CyclePoint = {
   fixed: Piasters;
   variable: Piasters;
   installment: Piasters;
-  /** Debt repayments made in this cycle. A flexible debt reserves nothing. */
+  /** The debt repayments made in this cycle plus the dues reserved in it. */
   debt: Piasters;
   net: Piasters;
   current: boolean;
@@ -73,7 +73,7 @@ function pointOf(s: LedgerSnapshot, d: CycleData, current: boolean): CyclePoint 
     d.txns.filter((t) => isVariableExpense(t) && !linked.has(t.id) && !debtLinked.has(t.id)).map((t) => t.amount),
   );
   const installment = installmentImpact(s.installments, d.cycle, s.today).total;
-  const debt = debtImpact(s.debts, d.cycle).total;
+  const debt = debtImpact(s.debts, d.cycle, s.today).total;
   return {
     start: d.cycle.start,
     end: d.cycle.end,

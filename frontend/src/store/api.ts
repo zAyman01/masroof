@@ -13,6 +13,9 @@ import type {
   DebtPaymentPreviewDto,
   DebtRepaymentResultDto,
   LinkableDebtExpensesDto,
+  PersonalDebtDto,
+  ScheduleDebtBody,
+  WaiveDebtDatesBody,
 } from "@/services/debts";
 import type {
   CancellationPreviewDto,
@@ -564,6 +567,22 @@ export const apiSlice = createApi({
       query: (id) => ({ url: `debts/repayments/${id}/unlink`, method: "POST" }),
       invalidatesTags: ["Debts", "Dashboard", "Ledger", "Channels"],
     }),
+    /**
+     * Agrees a schedule for a debt: the dated dues for exactly what it still owes. No debt,
+     * expense or channel movement is written.
+     */
+    scheduleDebt: builder.mutation<{ debt: PersonalDebtDto }, { debtId: number } & ScheduleDebtBody>({
+      query: ({ debtId, ...body }) => ({ url: `debts/${debtId}/schedule`, method: "POST", body }),
+      invalidatesTags: ["Debts", "Dashboard", "Installments"],
+    }),
+    /**
+     * The lender waived the dates the user picked: they stop reserving, and the debt and its
+     * payments stay exactly as they were.
+     */
+    waiveDebtDates: builder.mutation<{ debt: PersonalDebtDto }, { debtId: number } & WaiveDebtDatesBody>({
+      query: ({ debtId, ...body }) => ({ url: `debts/${debtId}/schedule/waive`, method: "POST", body }),
+      invalidatesTags: ["Debts", "Dashboard", "Installments"],
+    }),
     createChannelTransfer: builder.mutation<unknown, { date: string; amount: number; fromChannelId: number; toChannelId: number; note: string; batchId: string }>({
       query: (body) => ({ url: "channel-transfers", method: "POST", body }),
       invalidatesTags: ["Channels", "Dashboard", "Ledger"],
@@ -678,6 +697,8 @@ export const {
   useLinkDebtExpenseMutation,
   useUndoDebtRepaymentMutation,
   useUnlinkDebtRepaymentMutation,
+  useScheduleDebtMutation,
+  useWaiveDebtDatesMutation,
   useCreateChannelTransferMutation,
   useAssignEntryChannelMutation,
   useUpdateEntryMutation,

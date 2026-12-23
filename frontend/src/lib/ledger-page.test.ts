@@ -31,6 +31,7 @@ const sts = (over: Partial<SafeToSpend>): SafeToSpend => ({
   variable: 730_000,
   installment: 0,
   debt: 0,
+  debtReserved: 0,
   available: 350_000,
   daysRemaining: 11,
   safePerDay: 31_800,

@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DebtCard } from "@/components/daftar/DebtCard";
 import { dict } from "@/lib/i18n";
-import type { PersonalDebtDto } from "@/services/debts";
+import type { DebtScheduleDto, PersonalDebtDto } from "@/services/debts";
 
 /** A debt of EGP 8,000 with EGP 1,200 repaid: EGP 6,800 is still owed. */
 const debt = {
@@ -30,7 +30,26 @@ const debt = {
       note: "",
     },
   ],
+  schedule: null,
 } satisfies PersonalDebtDto;
+
+/** The agreed schedule of the example: four EGP 1,500 dues and the final EGP 800. */
+const schedule: DebtScheduleDto = {
+  activatedOn: "2027-01-10",
+  total: 680_000,
+  unpaidAmount: 680_000,
+  finishDate: "2027-05-15",
+  nextDue: { dueDate: "2027-01-15", amount: 150_000 },
+  overdue: false,
+  flexible: false,
+  rows: [
+    { id: 1, sequence: 1, dueDate: "2027-01-15", plannedAmount: 150_000, paidAmount: 0, unpaidAmount: 150_000, status: "unpaid", waived: false, waivedOn: null, overdue: false },
+    { id: 2, sequence: 2, dueDate: "2027-02-15", plannedAmount: 150_000, paidAmount: 0, unpaidAmount: 150_000, status: "unpaid", waived: false, waivedOn: null, overdue: false },
+    { id: 3, sequence: 3, dueDate: "2027-03-15", plannedAmount: 150_000, paidAmount: 0, unpaidAmount: 150_000, status: "unpaid", waived: false, waivedOn: null, overdue: false },
+    { id: 4, sequence: 4, dueDate: "2027-04-15", plannedAmount: 150_000, paidAmount: 0, unpaidAmount: 150_000, status: "unpaid", waived: false, waivedOn: null, overdue: false },
+    { id: 5, sequence: 5, dueDate: "2027-05-15", plannedAmount: 80_000, paidAmount: 0, unpaidAmount: 80_000, status: "unpaid", waived: false, waivedOn: null, overdue: false },
+  ],
+};
 
 /** Renders a debt card the way the Daftar does. */
 function card(lang: "ar" | "en", over: Partial<PersonalDebtDto> = {}): string {
@@ -42,6 +61,8 @@ function card(lang: "ar" | "en", over: Partial<PersonalDebtDto> = {}): string {
       onPay: () => {},
       onLink: () => {},
       onUnlink: () => {},
+      onSchedule: () => {},
+      onWaive: () => {},
     }),
   );
 }
@@ -103,5 +124,67 @@ describe("the debt card in both languages", () => {
 
   it("asks for the person's name in Arabic, not for a plan name", () => {
     expect(dict("ar").debtErrName).toBe("اكتب اسم الشخص اللي عليك دين ليه.");
+  });
+
+  it("offers a schedule for a flexible debt", () => {
+    const markup = card("en");
+    expect(markup).toContain("Agree a schedule");
+    expect(markup).not.toContain("Repayment schedule");
+  });
+});
+
+describe("a scheduled debt", () => {
+  it("shows its dated dues, the next one and the finish line", () => {
+    const markup = card("en", { schedule });
+    expect(markup).toContain("Repayment schedule");
+    expect(markup).toContain("<bdi>15 Jan 2027</bdi>");
+    expect(markup).toContain("<bdi>15 May 2027</bdi>");
+    expect(markup).toContain("1,500 EGP");
+    expect(markup).toContain("800 EGP");
+    // The dues hold money back, so the card does not say that nothing is reserved.
+    expect(markup).not.toContain("Nothing is reserved for a debt without a date.");
+  });
+
+  it("writes the Arabic dues and labels", () => {
+    const markup = card("ar", { schedule });
+    expect(markup).toContain("جدول السداد");
+    expect(markup).toContain("١٬٥٠٠ ج.م");
+    expect(markup).toContain("٨٠٠ ج.م");
+  });
+
+  it("marks a due that was missed", () => {
+    const overdue = {
+      ...schedule,
+      overdue: true,
+      nextDue: { dueDate: "2026-12-01", amount: 680_000 },
+      rows: [{ ...schedule.rows[0]!, dueDate: "2026-12-01", plannedAmount: 680_000, unpaidAmount: 680_000, overdue: true }],
+    };
+    const markup = card("en", { schedule: overdue });
+    expect(markup).toContain("Overdue");
+  });
+
+  it("keeps a waived date on the card and offers to remove the others", () => {
+    const waived = {
+      ...schedule,
+      rows: [
+        { ...schedule.rows[0]!, status: "waived" as const, waived: true, waivedOn: "2027-01-10", unpaidAmount: 0 },
+        ...schedule.rows.slice(1),
+      ],
+    };
+    const markup = card("en", { schedule: waived });
+    expect(markup).toContain("Removed");
+    expect(markup).toContain("Remove dates");
+  });
+
+  it("shows a debt whose every date was waived as flexible again", () => {
+    const flexible = {
+      ...schedule,
+      flexible: true,
+      nextDue: null,
+      rows: schedule.rows.map((row) => ({ ...row, status: "waived" as const, waived: true, waivedOn: "2027-01-10", unpaidAmount: 0 })),
+    };
+    const markup = card("en", { schedule: flexible });
+    expect(markup).toContain("Nothing is reserved for a debt without a date.");
+    expect(markup).toContain("Agree a schedule");
   });
 });

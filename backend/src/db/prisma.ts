@@ -50,8 +50,12 @@ import type {
   NewScheduledInstallment,
   NewPersonalDebt,
   NewPersonalDebtRepayment,
+  NewPersonalDebtSchedule,
+  NewPersonalDebtScheduleRow,
   PersonalDebt,
   PersonalDebtRepaymentRow,
+  PersonalDebtSchedule,
+  PersonalDebtScheduleRow,
   ScheduledInstallment,
   ScheduledInstallmentRow,
   Goal,
@@ -96,6 +100,9 @@ const RETIREMENT_TABLE = "fixed_item_retirements";
 /** The tables the flexible personal debts added by hand. */
 const DEBT_TABLE = "personal_debts";
 const DEBT_REPAYMENT_TABLE = "personal_debt_repayments";
+/** The tables the scheduled personal debts added by hand. */
+const DEBT_SCHEDULE_TABLE = "personal_debt_schedules";
+const DEBT_SCHEDULE_ROW_TABLE = "personal_debt_schedule_rows";
 
 /** PostgreSQL implementation of the repository seam, backed by generated Prisma Client. */
 type TxnRow = {
@@ -203,6 +210,44 @@ function toPersonalDebtRepayment(row: {
     createdAt: row.createdAt,
     // Only the origin-aware read fills it in; the ordinary reads leave it out.
     ...(row.origin === undefined ? {} : { origin: row.origin === "link" ? ("link" as const) : ("payment" as const) }),
+  };
+}
+
+function toPersonalDebtSchedule(row: {
+  id: number;
+  debtId: number;
+  activatedOn: string;
+  baselineLinkId: number;
+  createdAt: number;
+}): PersonalDebtSchedule {
+  return {
+    id: row.id,
+    debtId: row.debtId,
+    activatedOn: row.activatedOn,
+    baselineLinkId: row.baselineLinkId,
+    createdAt: row.createdAt,
+  };
+}
+
+function toPersonalDebtScheduleRow(row: {
+  id: number;
+  scheduleId: number;
+  sequence: number;
+  dueDate: string;
+  plannedAmount: number;
+  waivedOn: string | null;
+  waivedAtLinkId: number | null;
+  createdAt: number;
+}): PersonalDebtScheduleRow {
+  return {
+    id: row.id,
+    scheduleId: row.scheduleId,
+    sequence: row.sequence,
+    dueDate: row.dueDate,
+    plannedAmount: row.plannedAmount,
+    waivedOn: row.waivedOn,
+    waivedAtLinkId: row.waivedAtLinkId,
+    createdAt: row.createdAt,
   };
 }
 
@@ -1653,6 +1698,96 @@ export class PrismaDb implements Db {
       where: { id, debt: { userId } },
     });
     return result.count > 0;
+  }
+
+  /**
+   * The agreements of the user's debts, oldest first.
+   *
+   * The tables are added by hand, so the read asks the catalog first: before the migration no
+   * schedule was ever agreed, so every debt is still flexible.
+   */
+  async listPersonalDebtSchedules(userId: number): Promise<PersonalDebtSchedule[]> {
+    if (!(await this.optionalRelationExists(DEBT_SCHEDULE_TABLE, "activated_on"))) return [];
+    const rows = await this.client.personalDebtSchedule.findMany({
+      where: { userId },
+      orderBy: [{ activatedOn: "asc" }, { id: "asc" }],
+    });
+    return rows.map(toPersonalDebtSchedule);
+  }
+
+  async insertPersonalDebtSchedule(userId: number, schedule: NewPersonalDebtSchedule): Promise<number> {
+    const debt = await this.client.personalDebt.findFirst({
+      where: { id: schedule.debtId, userId },
+      select: { id: true },
+    });
+    if (!debt) throw new Error(`Personal debt not found: ${schedule.debtId}`);
+    const row = await this.client.personalDebtSchedule.create({
+      data: {
+        userId,
+        debtId: schedule.debtId,
+        activatedOn: schedule.activatedOn,
+        // The column defaults to zero, which would make every earlier repayment pay these dues.
+        baselineLinkId: schedule.baselineLinkId,
+        createdAt: nowSec(),
+      },
+      select: { id: true },
+    });
+    return row.id;
+  }
+
+  /**
+   * The dated dues of the user's schedules.
+   *
+   * The table is added by hand, so the read asks the catalog first: before the migration no debt
+   * had a date, so the list is empty.
+   */
+  async listPersonalDebtScheduleRows(userId: number, debtId?: number): Promise<PersonalDebtScheduleRow[]> {
+    if (!(await this.optionalRelationExists(DEBT_SCHEDULE_ROW_TABLE, "due_date"))) return [];
+    const rows = await this.client.personalDebtScheduleRow.findMany({
+      where: { userId, ...(debtId === undefined ? {} : { schedule: { debtId } }) },
+      orderBy: [{ scheduleId: "asc" }, { sequence: "asc" }],
+    });
+    return rows.map(toPersonalDebtScheduleRow);
+  }
+
+  async insertPersonalDebtScheduleRows(
+    userId: number,
+    scheduleId: number,
+    rows: NewPersonalDebtScheduleRow[],
+  ): Promise<void> {
+    if (rows.length === 0) return;
+    const schedule = await this.client.personalDebtSchedule.findFirst({
+      where: { id: scheduleId, userId },
+      select: { id: true },
+    });
+    if (!schedule) throw new Error(`Personal debt schedule not found: ${scheduleId}`);
+    await this.client.personalDebtScheduleRow.createMany({
+      data: rows.map((row) => ({
+        userId,
+        scheduleId,
+        sequence: row.sequence,
+        dueDate: row.dueDate,
+        plannedAmount: row.plannedAmount,
+        waivedOn: row.waivedOn ?? null,
+        waivedAtLinkId: row.waivedAtLinkId ?? null,
+        createdAt: nowSec(),
+      })),
+    });
+  }
+
+  async waivePersonalDebtScheduleRows(
+    userId: number,
+    scheduleId: number,
+    ids: number[],
+    waivedOn: string,
+    waivedAtLinkId: number,
+  ): Promise<number> {
+    if (ids.length === 0) return 0;
+    const result = await this.client.personalDebtScheduleRow.updateMany({
+      where: { userId, scheduleId, id: { in: ids }, waivedOn: null },
+      data: { waivedOn, waivedAtLinkId },
+    });
+    return result.count;
   }
 
   async listGoals(userId: number): Promise<Goal[]> {

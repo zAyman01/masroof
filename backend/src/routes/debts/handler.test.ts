@@ -10,8 +10,10 @@ import {
   handlePayDebt,
   handlePostDebt,
   handlePreviewRepayment,
+  handleScheduleDebt,
   handleUndoRepayment,
   handleUnlinkRepayment,
+  handleWaiveDebtDates,
   type DebtsDeps,
 } from "./handler";
 
@@ -201,5 +203,129 @@ describe("/api/debts", () => {
 
     expect((await handleUndoRepayment(paid.repayment.repaymentId.toString(), userId, deps())).status).toBe(200);
     expect((await handleUndoRepayment("9999", userId, deps())).status).toBe(404);
+  });
+});
+
+describe("/api/debts/:id/schedule", () => {
+  /** The agreed schedule of the example: four EGP 1,500 dues and the final EGP 800. */
+  const scheduleBody = () => ({
+    schedule: [
+      { dueDate: "2027-01-15", plannedAmount: "1,500" },
+      { dueDate: "2027-02-15", plannedAmount: "1,500" },
+      { dueDate: "2027-03-15", plannedAmount: "1,500" },
+      { dueDate: "2027-04-15", plannedAmount: "1,500" },
+      { dueDate: "2027-05-15", plannedAmount: "800" },
+    ],
+    total: "6,800",
+    finishDate: "2027-05-15",
+  });
+
+  /** A debt of EGP 8,000 with EGP 1,200 repaid: EGP 6,800 is still owed. */
+  async function debtWithRepayment(): Promise<number> {
+    const created = (await (
+      await handlePostDebt(request("", debtBody()), userId, deps())
+    ).json()) as { debt: { id: number } };
+    await handlePayDebt(
+      request(`/${created.debt.id}/repayments`, {
+        amount: "1,200",
+        date: TODAY,
+        categoryId,
+        spendingChannelId: cash,
+        batchId: "schedule-repay-1",
+      }),
+      created.debt.id.toString(),
+      userId,
+      deps(),
+    );
+    return created.debt.id;
+  }
+
+  it("agrees a schedule for exactly what the debt still owes", async () => {
+    const id = await debtWithRepayment();
+    const res = await handleScheduleDebt(request(`/${id}/schedule`, scheduleBody()), id.toString(), userId, deps());
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      debt: { remainingAmount: number; paidAmount: number; schedule: { total: number; rows: unknown[] } | null };
+    };
+    expect(body.debt.remainingAmount).toBe(680_000);
+    expect(body.debt.paidAmount).toBe(120_000);
+    expect(body.debt.schedule!.total).toBe(680_000);
+    expect(body.debt.schedule!.rows).toHaveLength(5);
+  });
+
+  it("answers 409 without a profile and 404 for a debt that is not there", async () => {
+    expect((await handleScheduleDebt(request("/1/schedule", scheduleBody()), "1", null, deps())).status).toBe(409);
+    expect((await handleScheduleDebt(request("/9999/schedule", scheduleBody()), "9999", userId, deps())).status).toBe(404);
+  });
+
+  it("rejects a body that does not add up with 400", async () => {
+    const id = await debtWithRepayment();
+    const res = await handleScheduleDebt(
+      request(`/${id}/schedule`, { ...scheduleBody(), total: "6,799" }),
+      id.toString(),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("refuses a stale schedule with 409", async () => {
+    const id = await debtWithRepayment();
+    await handlePayDebt(
+      request(`/${id}/repayments`, {
+        amount: "200",
+        date: TODAY,
+        categoryId,
+        spendingChannelId: cash,
+        batchId: "schedule-repay-2",
+      }),
+      id.toString(),
+      userId,
+      deps(),
+    );
+    const res = await handleScheduleDebt(request(`/${id}/schedule`, scheduleBody()), id.toString(), userId, deps());
+    expect(res.status).toBe(409);
+  });
+
+  it("refuses a second schedule while the first still stands with 409", async () => {
+    const id = await debtWithRepayment();
+    expect((await handleScheduleDebt(request(`/${id}/schedule`, scheduleBody()), id.toString(), userId, deps())).status).toBe(200);
+    expect((await handleScheduleDebt(request(`/${id}/schedule`, scheduleBody()), id.toString(), userId, deps())).status).toBe(409);
+  });
+
+  it("removes the dates the lender waived and keeps the debt", async () => {
+    const id = await debtWithRepayment();
+    await handleScheduleDebt(request(`/${id}/schedule`, scheduleBody()), id.toString(), userId, deps());
+    const res = await handleWaiveDebtDates(request(`/${id}/schedule/waive`, { rowIds: [1] }), id.toString(), userId, deps());
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      debt: { remainingAmount: number; paidAmount: number; schedule: { rows: { id: number; waived: boolean }[] } | null };
+    };
+    expect(body.debt.remainingAmount).toBe(680_000);
+    expect(body.debt.paidAmount).toBe(120_000);
+    expect(body.debt.schedule!.rows.find((row) => row.id === 1)!.waived).toBe(true);
+  });
+
+  it("refuses to waive a date that is not part of the schedule with 400", async () => {
+    const id = await debtWithRepayment();
+    await handleScheduleDebt(request(`/${id}/schedule`, scheduleBody()), id.toString(), userId, deps());
+    const res = await handleWaiveDebtDates(request(`/${id}/schedule/waive`, { rowIds: [999] }), id.toString(), userId, deps());
+    expect(res.status).toBe(400);
+  });
+
+  it("agrees again once every date was waived, and keeps the old agreement", async () => {
+    const id = await debtWithRepayment();
+    expect((await handleScheduleDebt(request(`/${id}/schedule`, scheduleBody()), id.toString(), userId, deps())).status).toBe(200);
+    const list = (await (await handleGetDebts(request(`?today=${TODAY}`), userId, deps())).json()) as {
+      debts: { id: number; schedule: { rows: { id: number }[] } | null }[];
+    };
+    const rowIds = list.debts[0]!.schedule!.rows.map((row) => row.id);
+    expect((await handleWaiveDebtDates(request(`/${id}/schedule/waive`, { rowIds }), id.toString(), userId, deps())).status).toBe(200);
+    // Every date was dropped, so a new agreement is allowed for what is still owed.
+    const res = await handleScheduleDebt(request(`/${id}/schedule`, scheduleBody()), id.toString(), userId, deps());
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { debt: { schedule: { rows: { id: number }[] } | null } };
+    // The new agreement has its own rows; the old ones are still there as history.
+    expect(body.debt.schedule!.rows.some((row) => rowIds.includes(row.id))).toBe(false);
   });
 });

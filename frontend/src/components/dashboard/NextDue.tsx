@@ -5,12 +5,23 @@ import { BookOpenIcon } from "lucide-react";
 import { Money } from "@/components/Money";
 import { namedDate } from "@/lib/installments";
 import type { Dict, Lang } from "@/lib/i18n";
-import { useInstallmentsQuery } from "@/store/api";
+import { useDebtsQuery, useInstallmentsQuery } from "@/store/api";
 
-/** Home's taped note for the next installment; opens the Daftar. Renders nothing when no plan has an unpaid row. */
-export function NextInstallment({ today, t, lang }: { today: string; t: Dict; lang: Lang }) {
+/**
+ * Home's taped note for the next due: an installment plan's payment or a scheduled debt's due,
+ * whichever comes first. It opens the Daftar. Renders nothing when nothing is due.
+ */
+export function NextDue({ today, t, lang }: { today: string; t: Dict; lang: Lang }) {
   const { data } = useInstallmentsQuery({ today });
-  const next = data?.nextDue;
+  const { data: debts } = useDebtsQuery({ today });
+  const plan = data?.nextDue ?? null;
+  const debt = debts?.nextDue ?? null;
+  const next =
+    plan && (!debt || plan.dueDate <= debt.dueDate)
+      ? { name: plan.planName, dueDate: plan.dueDate, amount: plan.amount }
+      : debt
+        ? { name: debt.debtName, dueDate: debt.dueDate, amount: debt.amount }
+        : null;
   if (!next) return null;
   return (
     <Link
@@ -22,7 +33,7 @@ export function NextInstallment({ today, t, lang }: { today: string; t: Dict; la
         <BookOpenIcon className="size-4" aria-hidden />
         {t.daftarNextOnHome}
       </span>
-      <b className="font-hand text-xl">{next.planName}</b>
+      <b className="font-hand text-xl">{next.name}</b>
       <span className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm">
         <Money value={next.amount} lang={lang} className="font-semibold" />
         <span className="text-ink-2">

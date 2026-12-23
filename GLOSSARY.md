@@ -145,8 +145,16 @@ Stopping the tracking of an **Installment Plan**: the unpaid remainders are void
 _Avoid_: Delete, refund, waiver
 
 **Personal Debt**:
-Money owed to a person, with no agreed dates. It keeps the original amount, the actual repayments and what is left; it has no due date, no payment count and no reserve, and a promise or a note is never a payment.
+Money owed to a person. It keeps the original amount, the actual repayments and what is left, and it moves between flexible repayment and an agreed schedule without ever becoming two debts.
 _Avoid_: Installment Plan, Fixed Cost, scheduled loan
+
+**Debt Schedule**:
+One agreement about a **Personal Debt**'s repayment: the dated dues for exactly what it still owed, and the day it was made. The dues that are due reserve the money, and a date the lender waives gives that money back to flexible repayment. When no remaining date is still unpaid - every one is paid or waived - the debt is flexible again, and a new agreement may be made for what is left: the earlier ones stay as history.
+_Avoid_: Installment Plan, schedule, payment plan
+
+**Agreed Due**:
+One dated payment of a **Debt Schedule**. It reserves until it is paid, and a missed due stays overdue. The repayments walk the dues oldest first, and only the ones recorded after the agreement pay it; a waived due keeps its record and stops reserving, and a settled one is finished.
+_Avoid_: Installment, promise, note
 
 **Debt Repayment**:
 One actual **Ledger** expense that reduces what a **Personal Debt** owes. It is counted once, in the **Pay Cycle** it was made in, and its **Spending Channel** is charged once.

@@ -10,6 +10,8 @@ import {
   updatePersonalDebtRepaymentAmount,
   type PersonalDebt,
   type PersonalDebtRepaymentRow,
+  type PersonalDebtSchedule,
+  type PersonalDebtScheduleRow,
 } from "../db/repo";
 
 /** A debt problem the user can fix by changing the form: the route answers 400. */
@@ -20,9 +22,25 @@ export class DebtValidationError extends Error {
   }
 }
 
+/** A debt that does not exist or is not this user's: the route answers 404. */
+export class DebtNotFoundError extends Error {
+  constructor(message = "not found") {
+    super(message);
+    this.name = "DebtNotFoundError";
+  }
+}
+
+/** The expense already pays something else, or the debt changed under the request: 409. */
+export class DebtConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DebtConflictError";
+  }
+}
+
 /**
- * The domain view of a user's debts: the debts themselves and the repayments whose expense still
- * exists.
+ * The domain view of a user's debts: the debts themselves, the repayments whose expense still
+ * exists, and the schedules that were agreed for them.
  *
  * A soft-deleted expense keeps its repayment in storage but stops counting, so the unpaid balance
  * follows the Ledger.
@@ -30,10 +48,28 @@ export class DebtValidationError extends Error {
 export function toDebtsState(
   debts: PersonalDebt[],
   repayments: PersonalDebtRepaymentRow[],
+  schedules: PersonalDebtSchedule[] = [],
+  scheduleRows: PersonalDebtScheduleRow[] = [],
 ): DebtsState {
   return {
     debts: debts.map((debt) => ({ id: debt.id, originalAmount: debt.originalAmount })),
     repayments: toDebtRepaymentState(repayments),
+    schedules: schedules.map((schedule) => ({
+      debtId: schedule.debtId,
+      activatedOn: schedule.activatedOn,
+      baselineLinkId: schedule.baselineLinkId,
+      rows: scheduleRows
+        .filter((row) => row.scheduleId === schedule.id)
+        .map((row) => ({
+          id: row.id,
+          debtId: schedule.debtId,
+          sequence: row.sequence,
+          dueDate: row.dueDate,
+          plannedAmount: row.plannedAmount,
+          waivedOn: row.waivedOn,
+          waivedAtLinkId: row.waivedAtLinkId,
+        })),
+    })),
   };
 }
 
@@ -48,6 +84,8 @@ export function toDebtRepaymentState(rows: PersonalDebtRepaymentRow[]): DebtRepa
     .filter((row) => row.txnDeletedAt === null)
     .map((row) => ({
       debtId: row.debtId,
+      // The repayment link's own id is the order it was recorded in.
+      linkId: row.id,
       transactionId: row.transactionId,
       amount: row.amount,
       date: row.date,
