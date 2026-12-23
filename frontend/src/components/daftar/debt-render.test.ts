@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DebtCard } from "@/components/daftar/DebtCard";
 import { dict } from "@/lib/i18n";
-import type { DebtScheduleDto, PersonalDebtDto } from "@/services/debts";
+import type { DebtReceiptDto, DebtScheduleDto, PersonalDebtDto } from "@/services/debts";
 
 /** A debt of EGP 8,000 with EGP 1,200 repaid: EGP 6,800 is still owed. */
 const debt = {
@@ -31,7 +31,21 @@ const debt = {
     },
   ],
   schedule: null,
+  receipts: [],
 } satisfies PersonalDebtDto;
+
+/** The EGP 8,000 borrowed from Ahmed, received in Cash: channel money, never income. */
+const receipt: DebtReceiptDto = {
+  id: 3,
+  debtId: 1,
+  amount: 800_000,
+  date: "2027-01-05",
+  channelId: 1,
+  channelName: "Cash",
+  note: "From the bank",
+  deleted: false,
+  createdAt: 0,
+};
 
 /** The agreed schedule of the example: four EGP 1,500 dues and the final EGP 800. */
 const schedule: DebtScheduleDto = {
@@ -63,6 +77,11 @@ function card(lang: "ar" | "en", over: Partial<PersonalDebtDto> = {}): string {
       onUnlink: () => {},
       onSchedule: () => {},
       onWaive: () => {},
+      onRecordReceipt: () => {},
+      onEditReceipt: () => {},
+      onDeleteReceipt: () => {},
+      onRestoreReceipt: () => {},
+      onSkipReceipt: () => {},
     }),
   );
 }
@@ -130,6 +149,56 @@ describe("the debt card in both languages", () => {
     const markup = card("en");
     expect(markup).toContain("Agree a schedule");
     expect(markup).not.toContain("Repayment schedule");
+  });
+
+  it("shows the borrowed-money receipt as channel money, not income", () => {
+    const markup = card("en", { receipts: [receipt] });
+    expect(markup).toContain("Borrowed money received");
+    expect(markup).toContain("8,000 EGP");
+    expect(markup).toContain("<bdi>5 Jan 2027</bdi>");
+    expect(markup).toContain("Cash");
+    expect(markup).toContain("From the bank");
+    expect(markup).toContain("Borrowed money · not income");
+    expect(markup).toContain("Edit");
+    expect(markup).toContain("Delete");
+    // It is not a repayment: the debt's own numbers stay what they were.
+    expect(markup).toContain("6,800 EGP");
+  });
+
+  it("writes the Arabic receipt labels and figures", () => {
+    const markup = card("ar", { receipts: [receipt] });
+    expect(markup).toContain("فلوس مقترضة وصلت");
+    expect(markup).toContain("٨٬٠٠٠ ج.م");
+    expect(markup).toContain("فلوس مقترضة · مش دخل");
+  });
+
+  it("offers to record or skip, and keeps a deleted receipt for restore", () => {
+    const empty = card("en");
+    expect(empty).toContain("Record the receipt");
+    expect(empty).toContain("Skip");
+
+    const deleted = card("en", { receipts: [{ ...receipt, deleted: true }] });
+    expect(deleted).toContain("Restore");
+    expect(deleted).toContain("Deleted");
+    expect(deleted).not.toContain("Borrowed money · not income");
+  });
+
+  it("lists every receipt with its date, amount, channel and status, one action set each", () => {
+    const deleted = { ...receipt, id: 4, amount: 500_000, date: "2026-12-01", deleted: true };
+    const markup = card("en", { receipts: [receipt, deleted] });
+
+    // Both the live and the deleted receipt are dated and named in the history.
+    expect(markup).toContain("Counts now");
+    expect(markup).toContain("Deleted");
+    expect(markup).toContain("8,000 EGP");
+    expect(markup).toContain("5,000 EGP");
+    expect(markup).toContain("<bdi>5 Jan 2027</bdi>");
+    expect(markup).toContain("<bdi>1 Dec 2026</bdi>");
+    expect(markup).toContain("Cash");
+    // No receipt is shown twice: one edit/delete set for the live one, one restore for the deleted.
+    expect(markup.match(/>Edit</g) ?? []).toHaveLength(1);
+    expect(markup.match(/>Delete</g) ?? []).toHaveLength(1);
+    expect(markup.match(/>Restore</g) ?? []).toHaveLength(1);
   });
 });
 

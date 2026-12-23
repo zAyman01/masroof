@@ -1,10 +1,10 @@
 import type { Db } from "../db/client";
-import { deleteGoal, getUser, listGoals, upsertGoal, type Goal } from "../db/repo";
+import { deleteGoal, getUser, listBorrowedMoneyReceipts, listGoals, upsertGoal, type Goal } from "../db/repo";
 import { goalPlan, type GoalPlan } from "@masroof/domain/formulas";
 import type { Piasters } from "@masroof/domain/types";
 import { projectChannelCycle } from "@masroof/domain/channel-ledger";
 import { buildSnapshot } from "./ledger";
-import { assertNonNegativeCycles, convertLegacyGoalSavings, runChannelLedgerTransaction } from "./channel-ledger";
+import { assertNonNegativeCycles, borrowedInflows, convertLegacyGoalSavings, runChannelLedgerTransaction } from "./channel-ledger";
 
 /** A goal plan's cut suggestion with the category's key and names, for display. */
 export type GoalCut = { categoryId: number; categoryKey: string; nameAr: string; nameEn: string; amount: Piasters };
@@ -143,11 +143,12 @@ export async function contributeToGoal(
     await convertLegacyGoalSavings(tx, userId, goals, today);
     goals = await listGoals(tx, userId);
 
-    const [transfers, allocations, openings, channels] = await Promise.all([
+    const [transfers, allocations, openings, channels, receipts] = await Promise.all([
       tx.listChannelTransfers(userId, "0000-01-01", "9999-12-31"),
       tx.listAllChannelAllocations(userId),
       tx.listChannelOpenings(userId),
       tx.listSpendingChannels(userId, true),
+      listBorrowedMoneyReceipts(tx, userId),
     ]);
     const lifetimeTxns = await listAllTxns(tx, userId);
     const projection = projectChannelCycle(
@@ -156,6 +157,8 @@ export async function contributeToGoal(
       transfers.map((transfer) => ({ id: transfer.id, amount: transfer.amount, fromChannelId: transfer.fromChannelId, toChannelId: transfer.toChannelId })),
       allocations.filter((row) => row.appliedAmount > 0).map((row) => ({ fromChannelId: row.sourceChannelId, channelId: row.channelId, amount: row.appliedAmount })),
       openings.map((opening) => ({ channelId: opening.channelId, amount: opening.amount })),
+      // Borrowed money is recorded channel money: a goal can claim it, and it is never income.
+      borrowedInflows(receipts, { start: "0000-01-01", end: "9999-12-31" }),
     );
     const money = projection.channels.find((channel) => channel.channelId === savingsChannel.id)?.remaining ?? 0;
     const claims = goals

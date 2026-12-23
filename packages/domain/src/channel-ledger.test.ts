@@ -19,9 +19,9 @@ describe("projectChannelCycle", () => {
     );
 
     expect(projection.channels).toEqual([
-      { channelId: 1, incomeReceived: 0, openingBalance: 0, transfersIn: 1000, transfersOut: 0, expenses: 200, remaining: 800 },
-      { channelId: 2, incomeReceived: 3000, openingBalance: 0, transfersIn: 0, transfersOut: 1500, expenses: 400, remaining: 1100 },
-      { channelId: 3, incomeReceived: 0, openingBalance: 0, transfersIn: 500, transfersOut: 0, expenses: 0, remaining: 500 },
+      { channelId: 1, incomeReceived: 0, openingBalance: 0, transfersIn: 1000, transfersOut: 0, borrowedIn: 0, expenses: 200, remaining: 800 },
+      { channelId: 2, incomeReceived: 3000, openingBalance: 0, transfersIn: 0, transfersOut: 1500, borrowedIn: 0, expenses: 400, remaining: 1100 },
+      { channelId: 3, incomeReceived: 0, openingBalance: 0, transfersIn: 500, transfersOut: 0, borrowedIn: 0, expenses: 0, remaining: 500 },
     ]);
     expect(projection.unassigned).toEqual({ income: 50, expenses: 25, remaining: 25 });
     expect(projection.totalIncome).toBe(3050);
@@ -68,6 +68,23 @@ describe("projectChannelCycle", () => {
     expect(projection.totalRemaining).toBe(1000);
   });
 
+  it("adds borrowed money to the channel without counting it as income", () => {
+    const projection = projectChannelCycle(
+      [1, 2],
+      [{ id: 1, amount: 1000, type: "income", spendingChannelId: 1 }],
+      [],
+      [],
+      [],
+      [{ id: 7, channelId: 2, amount: 800_000 }],
+    );
+
+    expect(projection.channels[1]).toMatchObject({ borrowedIn: 800_000, incomeReceived: 0, remaining: 800_000 });
+    // The borrowed money is recorded channel money, but it is not income.
+    expect(projection.totalIncome).toBe(1000);
+    expect(projection.totalExpenses).toBe(0);
+    expect(projection.totalRemaining).toBe(801_000);
+  });
+
   it("never moves more income than the source actually holds", () => {
     const projection = projectChannelCycle(
       [1, 2],
@@ -105,6 +122,16 @@ describe("findNegativeChannelBalances", () => {
     expect(
       findNegativeChannelBalances([1], [{ id: 3, amount: 900, type: "expense", spendingChannelId: 1 }], [], [], [{ channelId: 1, amount: 1000 }]),
     ).toEqual([]);
+  });
+
+  it("accepts spending covered by borrowed money, and refuses it once the money is gone", () => {
+    const expense = [{ id: 3, amount: 800_000, type: "expense" as const, spendingChannelId: 1 }];
+    expect(
+      findNegativeChannelBalances([1], expense, [], [], [], [{ id: 7, channelId: 1, amount: 800_000 }]),
+    ).toEqual([]);
+    expect(
+      findNegativeChannelBalances([1], expense, [], [], [], [{ id: 7, channelId: 1, amount: 799_999 }]),
+    ).toEqual([{ channelId: 1, shortfall: 1, transactionIds: [3], transferIds: [] }]);
   });
 });
 

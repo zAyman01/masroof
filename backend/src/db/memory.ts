@@ -29,6 +29,9 @@ import type {
   NewInstallmentSettlementAllocation,
   NewFixedItemRetirement,
   NewScheduledInstallment,
+  NewBorrowedMoneyReceipt,
+  BorrowedMoneyReceipt,
+  BorrowedMoneyReceiptPatch,
   NewPersonalDebt,
   NewPersonalDebtRepayment,
   NewPersonalDebtSchedule,
@@ -89,6 +92,7 @@ type Data = {
   categories: CategoryRow[];
   fixedItems: (FixedItem & { userId: number })[];
   fixedItemRetirements: (NewFixedItemRetirement & { id: number; userId: number; createdAt: number })[];
+  borrowedMoneyReceipts: (NewBorrowedMoneyReceipt & { id: number; userId: number; createdAt: number })[];
   installmentPlans: (InstallmentPlan & { userId: number })[];
   scheduledInstallments: ScheduledInstallment[];
   installmentPayments: (NewInstallmentPayment & { id: number; createdAt: number })[];
@@ -129,6 +133,7 @@ export class MemoryDb implements Db {
     categories: [],
     fixedItems: [],
     fixedItemRetirements: [],
+    borrowedMoneyReceipts: [],
     installmentPlans: [],
     scheduledInstallments: [],
     installmentPayments: [],
@@ -540,7 +545,8 @@ export class MemoryDb implements Db {
     ).length;
     const goalReferences = this.data.goals.filter((goal) => goal.userId === userId && goal.savingsChannelId === id).length;
     const openingReferences = this.data.channelOpenings.filter((entry) => entry.userId === userId && entry.channelId === id).length;
-    return incomeReceivingReferences + transactionReferences + transferReferences + recurringReferences + allocationReferences + goalReferences + openingReferences;
+    const receiptReferences = this.data.borrowedMoneyReceipts.filter((receipt) => receipt.userId === userId && receipt.channelId === id).length;
+    return incomeReceivingReferences + transactionReferences + transferReferences + recurringReferences + allocationReferences + goalReferences + openingReferences + receiptReferences;
   }
 
   async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
@@ -1011,6 +1017,7 @@ export class MemoryDb implements Db {
       personal_debt_repayments: ["id", "debt_id", "transaction_id", "amount", "origin", "created_at"],
       personal_debt_schedules: ["id", "user_id", "debt_id", "activated_on", "baseline_link_id", "created_at"],
       personal_debt_schedule_rows: ["id", "user_id", "schedule_id", "sequence", "due_date", "planned_amount", "waived_on", "waived_at_link_id", "created_at"],
+      borrowed_money_receipts: ["id", "user_id", "debt_id", "channel_id", "amount", "date", "note", "request_id", "deleted_at", "created_at"],
     };
     return (columns[table] ?? []).includes(column);
   }
@@ -1391,6 +1398,93 @@ export class MemoryDb implements Db {
       changed += 1;
     }
     return changed;
+  }
+
+  /** The receipt as the read returns it, or null when its debt is not the user's. */
+  private borrowedReceiptRow(
+    userId: number,
+    receipt: NewBorrowedMoneyReceipt & { id: number; createdAt: number },
+  ): BorrowedMoneyReceipt | null {
+    if (!this.ownedDebtIds(userId).has(receipt.debtId)) return null;
+    return {
+      id: receipt.id,
+      debtId: receipt.debtId,
+      amount: receipt.amount,
+      date: receipt.date,
+      channelId: receipt.channelId,
+      note: receipt.note,
+      requestId: receipt.requestId,
+      deletedAt: receipt.deletedAt ?? null,
+      createdAt: receipt.createdAt,
+    };
+  }
+
+  async listBorrowedMoneyReceipts(userId: number, debtId?: number): Promise<BorrowedMoneyReceipt[]> {
+    const rows: BorrowedMoneyReceipt[] = [];
+    for (const receipt of [...this.data.borrowedMoneyReceipts].sort((a, b) => a.id - b.id)) {
+      if (receipt.userId !== userId) continue;
+      if (debtId !== undefined && receipt.debtId !== debtId) continue;
+      const row = this.borrowedReceiptRow(userId, receipt);
+      if (row) rows.push(row);
+    }
+    return clone(rows);
+  }
+
+  async getBorrowedMoneyReceipt(userId: number, id: number): Promise<BorrowedMoneyReceipt | null> {
+    const receipt = this.data.borrowedMoneyReceipts.find((row) => row.id === id && row.userId === userId);
+    return receipt ? clone(this.borrowedReceiptRow(userId, receipt)) : null;
+  }
+
+  async findBorrowedMoneyReceiptByRequest(userId: number, requestId: string): Promise<BorrowedMoneyReceipt | null> {
+    const receipt = this.data.borrowedMoneyReceipts.find((row) => row.userId === userId && row.requestId === requestId);
+    return receipt ? clone(this.borrowedReceiptRow(userId, receipt)) : null;
+  }
+
+  async insertBorrowedMoneyReceipt(userId: number, receipt: NewBorrowedMoneyReceipt): Promise<number> {
+    if (!this.ownedDebtIds(userId).has(receipt.debtId)) throw new Error(`Personal debt not found: ${receipt.debtId}`);
+    if (
+      receipt.channelId !== null &&
+      !this.data.spendingChannels.some((channel) => channel.userId === userId && channel.id === receipt.channelId)
+    ) {
+      throw new Error(`Spending channel not found: ${receipt.channelId}`);
+    }
+    if (this.data.borrowedMoneyReceipts.some((row) => row.userId === userId && row.requestId === receipt.requestId)) {
+      throw Object.assign(new Error("receipt request already used"), { code: "P2002" });
+    }
+    const live = this.data.borrowedMoneyReceipts.some(
+      (row) => row.debtId === receipt.debtId && (row.deletedAt ?? null) === null,
+    );
+    if (live) throw Object.assign(new Error("this debt already has a receipt"), { code: "P2002" });
+    const id = nextId(this.data.borrowedMoneyReceipts);
+    this.data.borrowedMoneyReceipts.push({
+      ...clone(receipt),
+      deletedAt: receipt.deletedAt ?? null,
+      userId,
+      id,
+      createdAt: nowSec(),
+    });
+    return id;
+  }
+
+  async updateBorrowedMoneyReceipt(
+    userId: number,
+    id: number,
+    patch: BorrowedMoneyReceiptPatch,
+  ): Promise<boolean> {
+    const receipt = this.data.borrowedMoneyReceipts.find((row) => row.id === id && row.userId === userId);
+    if (!receipt) return false;
+    if (patch.amount !== undefined) receipt.amount = patch.amount;
+    if (patch.date !== undefined) receipt.date = patch.date;
+    if (patch.channelId !== undefined) receipt.channelId = patch.channelId;
+    if (patch.note !== undefined) receipt.note = patch.note;
+    return true;
+  }
+
+  async setBorrowedMoneyReceiptDeleted(userId: number, id: number, deletedAt: number | null): Promise<boolean> {
+    const receipt = this.data.borrowedMoneyReceipts.find((row) => row.id === id && row.userId === userId);
+    if (!receipt) return false;
+    receipt.deletedAt = deletedAt;
+    return true;
   }
 
   async listGoals(userId: number): Promise<Goal[]> {

@@ -419,6 +419,31 @@ export type PersonalDebtScheduleRow = {
 };
 export type NewPersonalDebtScheduleRow = Omit<PersonalDebtScheduleRow, "id" | "createdAt" | "scheduleId">;
 
+/**
+ * A Borrowed-Money Receipt: money actually received for one personal debt.
+ *
+ * It is a distinct channel inflow, never income and never an expense. It holds its own amount,
+ * date and channel, so editing it never touches the debt's original amount or its repayments.
+ * A soft-deleted receipt keeps its row and stops counting until it is restored.
+ */
+export type BorrowedMoneyReceipt = {
+  id: number;
+  debtId: number;
+  amount: Piasters;
+  date: string;
+  /** The channel the money arrived in; null only when the user has no channels. */
+  channelId: number | null;
+  note: string | null;
+  /** The key that makes a retried Confirm safe. */
+  requestId: string;
+  deletedAt: number | null;
+  createdAt: number;
+};
+export type NewBorrowedMoneyReceipt = Omit<BorrowedMoneyReceipt, "id" | "createdAt" | "deletedAt"> & {
+  deletedAt?: number | null;
+};
+export type BorrowedMoneyReceiptPatch = Partial<Pick<BorrowedMoneyReceipt, "amount" | "date" | "channelId" | "note">>;
+
 export type Goal = {
   id: number;
   name: string;
@@ -779,6 +804,20 @@ export interface Db {
     waivedOn: string,
     waivedAtLinkId: number,
   ): Promise<number>;
+
+  /**
+   * The receipts of the user's debts, oldest first, soft-deleted ones included: the caller
+   * decides whether a deleted receipt still counts. The table is added by hand, so the read asks
+   * the catalog first and finds nothing while the table is missing.
+   */
+  listBorrowedMoneyReceipts(userId: number, debtId?: number): Promise<BorrowedMoneyReceipt[]>;
+  getBorrowedMoneyReceipt(userId: number, id: number): Promise<BorrowedMoneyReceipt | null>;
+  /** The receipt of one request: it is what makes a retried Confirm safe. */
+  findBorrowedMoneyReceiptByRequest(userId: number, requestId: string): Promise<BorrowedMoneyReceipt | null>;
+  insertBorrowedMoneyReceipt(userId: number, receipt: NewBorrowedMoneyReceipt): Promise<number>;
+  updateBorrowedMoneyReceipt(userId: number, id: number, patch: BorrowedMoneyReceiptPatch): Promise<boolean>;
+  /** Soft-deletes (`deletedAt` set) or restores (null) one receipt. */
+  setBorrowedMoneyReceiptDeleted(userId: number, id: number, deletedAt: number | null): Promise<boolean>;
 
   /**
    * True when the column is there. The origin column is added by hand, so the paths that write or

@@ -24,10 +24,13 @@ export type {
   NewInstallmentSettlement,
   NewInstallmentSettlementAllocation,
   NewScheduledInstallment,
+  NewBorrowedMoneyReceipt,
   NewPersonalDebt,
   NewPersonalDebtRepayment,
   NewPersonalDebtSchedule,
   NewPersonalDebtScheduleRow,
+  BorrowedMoneyReceipt,
+  BorrowedMoneyReceiptPatch,
   PersonalDebt,
   PersonalDebtRepaymentOrigin,
   PersonalDebtRepaymentRow,
@@ -73,10 +76,13 @@ import type {
   NewInstallmentSettlement,
   NewInstallmentSettlementAllocation,
   NewScheduledInstallment,
+  NewBorrowedMoneyReceipt,
   NewPersonalDebt,
   NewPersonalDebtRepayment,
   NewPersonalDebtSchedule,
   NewPersonalDebtScheduleRow,
+  BorrowedMoneyReceipt,
+  BorrowedMoneyReceiptPatch,
   PersonalDebt,
   PersonalDebtRepaymentRow,
   PersonalDebtSchedule,
@@ -563,6 +569,64 @@ export function waivePersonalDebtScheduleRows(
   waivedAtLinkId: number,
 ): Promise<number> {
   return db.waivePersonalDebtScheduleRows(userId, scheduleId, ids, waivedOn, waivedAtLinkId);
+}
+
+// ------------------------------------------------- borrowed-money receipts
+
+/**
+ * The receipts of the user's debts, oldest first, soft-deleted ones included.
+ *
+ * The table is added by hand, so the read asks the catalog first: before the migration no
+ * receipt was ever recorded, so the list is empty.
+ */
+export function listBorrowedMoneyReceipts(
+  db: Db,
+  userId: number,
+  debtId?: number,
+): Promise<BorrowedMoneyReceipt[]> {
+  return db.listBorrowedMoneyReceipts(userId, debtId);
+}
+
+export function getBorrowedMoneyReceipt(
+  db: Db,
+  userId: number,
+  id: number,
+): Promise<BorrowedMoneyReceipt | null> {
+  return db.getBorrowedMoneyReceipt(userId, id);
+}
+
+export function findBorrowedMoneyReceiptByRequest(
+  db: Db,
+  userId: number,
+  requestId: string,
+): Promise<BorrowedMoneyReceipt | null> {
+  return db.findBorrowedMoneyReceiptByRequest(userId, requestId);
+}
+
+export function insertBorrowedMoneyReceipt(
+  db: Db,
+  userId: number,
+  receipt: NewBorrowedMoneyReceipt,
+): Promise<number> {
+  return db.insertBorrowedMoneyReceipt(userId, receipt);
+}
+
+export function updateBorrowedMoneyReceipt(
+  db: Db,
+  userId: number,
+  id: number,
+  patch: BorrowedMoneyReceiptPatch,
+): Promise<boolean> {
+  return db.updateBorrowedMoneyReceipt(userId, id, patch);
+}
+
+export function setBorrowedMoneyReceiptDeleted(
+  db: Db,
+  userId: number,
+  id: number,
+  deletedAt: number | null,
+): Promise<boolean> {
+  return db.setBorrowedMoneyReceiptDeleted(userId, id, deletedAt);
 }
 
 // ---------------------------------------------------------------- goals

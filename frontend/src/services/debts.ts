@@ -66,6 +66,21 @@ export type DebtScheduleDto = {
   rows: DebtScheduleRowDto[];
 };
 
+/** One Borrowed-Money Receipt of a debt: money actually received, never income. */
+export type DebtReceiptDto = {
+  id: number;
+  debtId: number;
+  amount: number;
+  date: string;
+  channelId: number | null;
+  /** The channel's name; null when the receipt is Unassigned (the user has no channels). */
+  channelName: string | null;
+  note: string | null;
+  /** The receipt was soft-deleted: it stops counting until it is restored. */
+  deleted: boolean;
+  createdAt: number;
+};
+
 /** One debt with its balance. Money is in piasters. */
 export type PersonalDebtDto = {
   id: number;
@@ -86,6 +101,8 @@ export type PersonalDebtDto = {
   repayments: DebtRepaymentDto[];
   /** The agreed schedule of the debt, or null while it is flexible. */
   schedule: DebtScheduleDto | null;
+  /** The borrowed-money receipts, newest first; a deleted one stops counting and can be restored. */
+  receipts: DebtReceiptDto[];
 };
 
 /** `GET /api/debts`: the debts and this Pay Cycle's numbers. */
@@ -100,6 +117,8 @@ export type DebtsDto = {
   totalOwed: number;
   /** The next due of a scheduled debt: the oldest one that still owes money. */
   nextDue: { debtId: number; debtName: string; dueDate: string; amount: number } | null;
+  /** The channel a new receipt lands in by default: last used, else the income source. */
+  defaultChannelId: number | null;
   debts: PersonalDebtDto[];
 };
 
@@ -178,6 +197,25 @@ export type PayDebtBody = {
   spendingChannelId?: number | null;
   /** The key that makes a retried repayment safe. */
   batchId: string;
+};
+
+/** `POST /api/debts/:id/receipts`: the borrowed money the user confirmed. */
+export type RecordDebtReceiptBody = {
+  /** The actual cash received, in EGP. */
+  amount: string;
+  date: string;
+  spendingChannelId?: number | null;
+  note?: string | null;
+  /** The key that makes a retried Confirm safe. */
+  requestId: string;
+};
+
+/** `PATCH /api/debts/receipts/:receiptId`: a correction of the receipt. */
+export type EditDebtReceiptBody = {
+  amount?: string;
+  date?: string;
+  spendingChannelId?: number | null;
+  note?: string | null;
 };
 
 /** `POST /api/debts/:id/schedule`: the dated dues the user reviewed. */

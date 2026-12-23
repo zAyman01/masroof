@@ -2,12 +2,16 @@ import { Hono } from "hono";
 import type { AppEnv } from "../../auth/middleware";
 import {
   defaultDeps,
+  handleDeleteReceipt,
+  handleEditReceipt,
   handleGetDebts,
   handleGetLinkable,
   handleLinkExpense,
   handlePayDebt,
   handlePostDebt,
   handlePreviewRepayment,
+  handleRecordReceipt,
+  handleRestoreReceipt,
   handleScheduleDebt,
   handleUndoRepayment,
   handleUnlinkRepayment,
@@ -41,4 +45,16 @@ debtsRoute.post("/repayments/:id/undo", (c) =>
 );
 debtsRoute.post("/repayments/:id/unlink", (c) =>
   handleUnlinkRepayment(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+debtsRoute.post("/:id/receipts", (c) =>
+  handleRecordReceipt(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+debtsRoute.patch("/receipts/:id", (c) =>
+  handleEditReceipt(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+debtsRoute.post("/receipts/:id/delete", (c) =>
+  handleDeleteReceipt(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+debtsRoute.post("/receipts/:id/restore", (c) =>
+  handleRestoreReceipt(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
 );

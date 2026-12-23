@@ -10,6 +10,8 @@ export type ChannelOverviewRow = {
   openingBalance: number;
   transfersIn: number;
   transfersOut: number;
+  /** Borrowed money received on this channel: recorded money, but not income. */
+  borrowedIn: number;
   expenses: number;
   remaining: number;
   /** What the Income Split asked for this channel this cycle. */
@@ -51,7 +53,7 @@ export type ChannelOverview = {
   incomeReceivingChannelId: number | null;
   channels: ChannelOverviewRow[];
   unassigned: { income: number; expenses: number; remaining: number };
-  totals: { income: number; expenses: number; remaining: number };
+  totals: { income: number; expenses: number; remaining: number; borrowedIn: number };
   allocation: { allocated: number; requested: number; sourceRetained: number };
   transfers: ChannelOverviewTransfer[];
   openingEntries: Array<{ id: number; channelId: number; date: string; amount: number; label: string }>;

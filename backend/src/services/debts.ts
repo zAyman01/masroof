@@ -15,6 +15,7 @@ import {
   listPersonalDebtScheduleRows,
   listPersonalDebtSchedules,
   listPersonalDebts,
+  listBorrowedMoneyReceipts,
   listTxns,
   listTxnsByIds,
   type PersonalDebt,
@@ -44,6 +45,7 @@ import {
 } from "./debt-state";
 import type { DebtAttribution } from "./debt-state";
 import { debtScheduleView, type DebtScheduleView } from "./debt-schedule";
+import { receiptView, type DebtReceiptView } from "./debt-receipts";
 import { buildSnapshot } from "./ledger";
 
 export { DebtValidationError, syncDebtRepaymentAmount } from "./debt-state";
@@ -105,6 +107,11 @@ export type PersonalDebtView = PersonalDebt & {
    * history of the agreement stays, and the debt reserves nothing.
    */
   schedule: DebtScheduleView | null;
+  /**
+   * The borrowed-money receipts of the debt, newest first, soft-deleted ones included: a
+   * deleted receipt stops counting and can be restored.
+   */
+  receipts: DebtReceiptView[];
 };
 
 /** Everything the Daftar's debt section needs at `today`. */
@@ -119,6 +126,8 @@ export type DebtsView = {
   totalOwed: Piasters;
   /** The next due of a scheduled debt: the oldest one that still owes money. */
   nextDue: { debtId: number; debtName: string; dueDate: string; amount: Piasters } | null;
+  /** The channel a new receipt lands in by default: last used, else the income source. */
+  defaultChannelId: number | null;
   debts: PersonalDebtView[];
 };
 
@@ -180,13 +189,14 @@ async function repaymentViews(
 
 /** The debts with their balances and their repayment history, oldest first. */
 export async function listDebts(db: Db, userId: number, today: string): Promise<DebtsView> {
-  const [user, debts, repayments, lookups, schedules, scheduleRows] = await Promise.all([
+  const [user, debts, repayments, lookups, schedules, scheduleRows, receipts] = await Promise.all([
     getUser(db, userId),
     listPersonalDebts(db, userId),
     listPersonalDebtRepayments(db, userId),
     ledgerLookups(db, userId),
     listPersonalDebtSchedules(db, userId),
     listPersonalDebtScheduleRows(db, userId),
+    listBorrowedMoneyReceipts(db, userId),
   ]);
   const cycle = cycleFor(today, user.payDay);
   const byDebt = new Map<number, PersonalDebtRepaymentRow[]>();
@@ -208,6 +218,15 @@ export async function listDebts(db: Db, userId: number, today: string): Promise<
       settled: debt.originalAmount > 0 && paid >= debt.originalAmount,
       repayments: (await repaymentViews(db, userId, live, lookups)).reverse(),
       schedule: debtScheduleView(state, { id: debt.id, originalAmount: debt.originalAmount }, today),
+      receipts: receipts
+        .filter((receipt) => receipt.debtId === debt.id)
+        .sort((a, b) => b.id - a.id)
+        .map((receipt) =>
+          receiptView(
+            receipt,
+            receipt.channelId === null ? null : lookups.channelNameById.get(receipt.channelId) ?? null,
+          ),
+        ),
     });
   }
   const paidThisCycle = repayments
@@ -233,6 +252,7 @@ export async function listDebts(db: Db, userId: number, today: string): Promise<
           amount: next.due.amount,
         }
       : null,
+    defaultChannelId: await resolveDefaultChannel(db, userId),
     debts: views,
   };
 }
@@ -282,7 +302,15 @@ export async function createPersonalDebt(
   });
   const debt = await getPersonalDebt(db, userId, debtId);
   if (!debt) throw new DebtNotFoundError();
-  return { ...debt, paidAmount: 0, remainingAmount: debt.originalAmount, settled: false, repayments: [], schedule: null };
+  return {
+    ...debt,
+    paidAmount: 0,
+    remainingAmount: debt.originalAmount,
+    settled: false,
+    repayments: [],
+    schedule: null,
+    receipts: [],
+  };
 }
 
 /** An expense category of this profile: the named one, or the first active one. */

@@ -24,12 +24,12 @@ const overview: ChannelOverview = {
   isCurrent: true,
   incomeReceivingChannelId: 1,
   channels: [
-    { channelId: 1, kindName: "Payroll Visa", archived: false, incomeReceived: 500, openingBalance: 0, transfersIn: 0, transfersOut: 0, expenses: 0, remaining: 500, requested: 0, applied: 0, mode: null, goalClaims: 0 },
-    { channelId: 2, kindName: "Cash", archived: false, incomeReceived: 0, openingBalance: 0, transfersIn: 300, transfersOut: 0, expenses: 0, remaining: 300, requested: 300, applied: 300, mode: "percentage", goalClaims: 0 },
-    { channelId: 3, kindName: "Savings", archived: false, incomeReceived: 0, openingBalance: 0, transfersIn: 200, transfersOut: 0, expenses: 0, remaining: 200, requested: 250, applied: 200, mode: "percentage", goalClaims: 0 },
+    { channelId: 1, kindName: "Payroll Visa", archived: false, incomeReceived: 500, openingBalance: 0, transfersIn: 0, transfersOut: 0, borrowedIn: 0, expenses: 0, remaining: 500, requested: 0, applied: 0, mode: null, goalClaims: 0 },
+    { channelId: 2, kindName: "Cash", archived: false, incomeReceived: 0, openingBalance: 0, transfersIn: 300, transfersOut: 0, borrowedIn: 0, expenses: 0, remaining: 300, requested: 300, applied: 300, mode: "percentage", goalClaims: 0 },
+    { channelId: 3, kindName: "Savings", archived: false, incomeReceived: 0, openingBalance: 0, transfersIn: 200, transfersOut: 0, borrowedIn: 0, expenses: 0, remaining: 200, requested: 250, applied: 200, mode: "percentage", goalClaims: 0 },
   ],
   unassigned: { income: 0, expenses: 0, remaining: 0 },
-  totals: { income: 1000, expenses: 0, remaining: 1000 },
+  totals: { income: 1000, expenses: 0, remaining: 1000, borrowedIn: 0 },
   allocation: { allocated: 500, requested: 550, sourceRetained: 500 },
   transfers: [
     { id: 1, date: "2026-12-02", amount: 300, fromChannelId: 1, toChannelId: 2, note: "" },

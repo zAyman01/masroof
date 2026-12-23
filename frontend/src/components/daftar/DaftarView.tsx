@@ -8,6 +8,7 @@ import { DebtCard } from "@/components/daftar/DebtCard";
 import { DebtForm } from "@/components/daftar/DebtForm";
 import { DebtLinkSheet } from "@/components/daftar/DebtLinkSheet";
 import { DebtPaymentSheet } from "@/components/daftar/DebtPaymentSheet";
+import { DebtReceiptSheet } from "@/components/daftar/DebtReceiptSheet";
 import { DebtScheduleForm } from "@/components/daftar/DebtScheduleForm";
 import { DebtWaiveSheet } from "@/components/daftar/DebtWaiveSheet";
 import { PlanActionsSheet, type PlanAction } from "@/components/daftar/PlanActionsSheet";
@@ -28,12 +29,15 @@ import { useDict, useLang } from "@/lib/use-dict";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@masroof/domain/money";
 import type { InstallmentPlanDto, PaymentPreviewDto } from "@/services/installments";
+import type { DebtReceiptDto } from "@/services/debts";
 import {
   useCategoriesQuery,
+  useDeleteDebtReceiptMutation,
   useDebtsQuery,
   useInstallmentsQuery,
   usePayInstallmentMutation,
   usePreviewInstallmentPaymentMutation,
+  useRestoreDebtReceiptMutation,
   useSpendingChannelsQuery,
   useUndoInstallmentPaymentMutation,
   useUndoInstallmentSettlementMutation,
@@ -601,10 +605,16 @@ export function DaftarView({ today }: { today: string }) {
   const [linkingDebt, setLinkingDebt] = useState<number | null>(null);
   const [schedulingDebt, setSchedulingDebt] = useState<number | null>(null);
   const [waivingDebt, setWaivingDebt] = useState<number | null>(null);
+  /** The receipt sheet: a new receipt for a debt, or the one being corrected. */
+  const [receiptSheet, setReceiptSheet] = useState<{ debtId: number; receipt?: DebtReceiptDto } | null>(null);
+  /** The debts whose receipt prompt the user skipped in this session. */
+  const [skippedReceipts, setSkippedReceipts] = useState<Set<number>>(new Set());
   const [unlink] = useUnlinkInstallmentPaymentMutation();
   const [unlinkPayoff] = useUnlinkInstallmentSettlementMutation();
   const [undoPayoff] = useUndoInstallmentSettlementMutation();
   const [unlinkDebt] = useUnlinkDebtRepaymentMutation();
+  const [deleteReceipt] = useDeleteDebtReceiptMutation();
+  const [restoreReceipt] = useRestoreDebtReceiptMutation();
   const categories = categoryData?.categories ?? NO_CATEGORIES;
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const plans = daftar?.plans ?? [];
@@ -620,6 +630,7 @@ export function DaftarView({ today }: { today: string }) {
   const linkingDebtRow = linkingDebt === null ? undefined : debtList.find((debt) => debt.id === linkingDebt);
   const schedulingDebtRow = schedulingDebt === null ? undefined : debtList.find((debt) => debt.id === schedulingDebt);
   const waivingDebtRow = waivingDebt === null ? undefined : debtList.find((debt) => debt.id === waivingDebt);
+  const receiptDebtRow = receiptSheet === null ? undefined : debtList.find((debt) => debt.id === receiptSheet.debtId);
   /** The debts with agreed dates, and the ones that stay flexible. */
   const scheduledDebts = debtList.filter((debt) => debt.schedule && !debt.schedule.flexible);
   const flexibleDebts = debtList.filter((debt) => !debt.schedule || debt.schedule.flexible);
@@ -666,6 +677,26 @@ export function DaftarView({ today }: { today: string }) {
       toast.success(t.debtUnlinked);
     } catch {
       toast.error(t.debtUnlinkFailed);
+    }
+  }
+
+  /** Soft-deletes a receipt: the channel loses the inflow, or the API refuses the change. */
+  async function removeDebtReceipt(receiptId: number) {
+    try {
+      await deleteReceipt(receiptId).unwrap();
+      toast.success(t.debtReceiptDeleted);
+    } catch {
+      toast.error(t.debtReceiptDeleteFailed);
+    }
+  }
+
+  /** Brings a deleted receipt back: the channel is credited once again. */
+  async function bringBackDebtReceipt(receiptId: number) {
+    try {
+      await restoreReceipt(receiptId).unwrap();
+      toast.success(t.debtReceiptRestored);
+    } catch {
+      toast.error(t.debtReceiptRestoreFailed);
     }
   }
 
@@ -923,6 +954,12 @@ export function DaftarView({ today }: { today: string }) {
                     onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
                     onSchedule={(debtId) => setSchedulingDebt(debtId)}
                     onWaive={(debtId) => setWaivingDebt(debtId)}
+                    onRecordReceipt={(debtId) => setReceiptSheet({ debtId })}
+                    onEditReceipt={(receipt) => setReceiptSheet({ debtId: receipt.debtId, receipt })}
+                    onDeleteReceipt={(receiptId) => void removeDebtReceipt(receiptId)}
+                    onRestoreReceipt={(receiptId) => void bringBackDebtReceipt(receiptId)}
+                    onSkipReceipt={(debtId) => setSkippedReceipts((current) => new Set(current).add(debtId))}
+                    receiptSkipped={skippedReceipts.has(debt.id)}
                   />
                 ))}
               </section>
@@ -948,6 +985,12 @@ export function DaftarView({ today }: { today: string }) {
                     onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
                     onSchedule={(debtId) => setSchedulingDebt(debtId)}
                     onWaive={(debtId) => setWaivingDebt(debtId)}
+                    onRecordReceipt={(debtId) => setReceiptSheet({ debtId })}
+                    onEditReceipt={(receipt) => setReceiptSheet({ debtId: receipt.debtId, receipt })}
+                    onDeleteReceipt={(receiptId) => void removeDebtReceipt(receiptId)}
+                    onRestoreReceipt={(receiptId) => void bringBackDebtReceipt(receiptId)}
+                    onSkipReceipt={(debtId) => setSkippedReceipts((current) => new Set(current).add(debtId))}
+                    receiptSkipped={skippedReceipts.has(debt.id)}
                   />
                 ))}
               </section>
@@ -983,6 +1026,19 @@ export function DaftarView({ today }: { today: string }) {
 
       {waivingDebtRow && (
         <DebtWaiveSheet debt={waivingDebtRow} t={t} lang={lang} onClose={() => setWaivingDebt(null)} />
+      )}
+
+      {receiptDebtRow && receiptSheet && (
+        <DebtReceiptSheet
+          key={`${receiptSheet.debtId}-${receiptSheet.receipt?.id ?? "new"}`}
+          debt={receiptDebtRow}
+          receipt={receiptSheet.receipt}
+          defaultChannelId={debts?.defaultChannelId ?? null}
+          date={today}
+          t={t}
+          lang={lang}
+          onClose={() => setReceiptSheet(null)}
+        />
       )}
     </div>
   );

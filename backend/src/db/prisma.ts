@@ -48,6 +48,9 @@ import type {
   NewInstallmentSettlementAllocation,
   NewFixedItemRetirement,
   NewScheduledInstallment,
+  NewBorrowedMoneyReceipt,
+  BorrowedMoneyReceipt,
+  BorrowedMoneyReceiptPatch,
   NewPersonalDebt,
   NewPersonalDebtRepayment,
   NewPersonalDebtSchedule,
@@ -103,6 +106,8 @@ const DEBT_REPAYMENT_TABLE = "personal_debt_repayments";
 /** The tables the scheduled personal debts added by hand. */
 const DEBT_SCHEDULE_TABLE = "personal_debt_schedules";
 const DEBT_SCHEDULE_ROW_TABLE = "personal_debt_schedule_rows";
+/** The table the Borrowed-Money Receipts added by hand. */
+const BORROWED_RECEIPT_TABLE = "borrowed_money_receipts";
 
 /** PostgreSQL implementation of the repository seam, backed by generated Prisma Client. */
 type TxnRow = {
@@ -247,6 +252,30 @@ function toPersonalDebtScheduleRow(row: {
     plannedAmount: row.plannedAmount,
     waivedOn: row.waivedOn,
     waivedAtLinkId: row.waivedAtLinkId,
+    createdAt: row.createdAt,
+  };
+}
+
+function toBorrowedMoneyReceipt(row: {
+  id: number;
+  debtId: number;
+  amount: number;
+  date: string;
+  channelId: number | null;
+  note: string | null;
+  requestId: string;
+  deletedAt: number | null;
+  createdAt: number;
+}): BorrowedMoneyReceipt {
+  return {
+    id: row.id,
+    debtId: row.debtId,
+    amount: row.amount,
+    date: row.date,
+    channelId: row.channelId,
+    note: row.note,
+    requestId: row.requestId,
+    deletedAt: row.deletedAt,
     createdAt: row.createdAt,
   };
 }
@@ -740,7 +769,10 @@ export class PrismaDb implements Db {
   }
 
   async spendingChannelReferences(userId: number, id: number): Promise<number> {
-    const [incomeReceiving, transactions, transfers, recurringSources, recurringDestinations, allocations, openings, goals, lastUsed] = await Promise.all([
+    // The receipt table is added by hand: a query against it before the migration would abort
+    // the whole transaction.
+    const withReceipts = await this.optionalRelationExists(BORROWED_RECEIPT_TABLE, "amount");
+    const [incomeReceiving, transactions, transfers, recurringSources, recurringDestinations, allocations, openings, goals, lastUsed, receipts] = await Promise.all([
       this.client.user.count({ where: { id: userId, incomeReceivingChannelId: id } }),
       this.client.transaction.count({ where: { userId, spendingChannelId: id } }),
       this.client.channelTransfer.count({
@@ -754,8 +786,9 @@ export class PrismaDb implements Db {
       this.client.channelOpeningEntry.count({ where: { userId, channelId: id } }),
       this.client.goal.count({ where: { userId, savingsChannelId: id } }),
       this.client.user.count({ where: { id: userId, lastSpendingChannelId: id } }),
+      withReceipts ? this.client.borrowedMoneyReceipt.count({ where: { userId, channelId: id } }) : 0,
     ]);
-    return incomeReceiving + transactions + transfers + recurringSources + recurringDestinations + allocations + openings + goals + lastUsed;
+    return incomeReceiving + transactions + transfers + recurringSources + recurringDestinations + allocations + openings + goals + lastUsed + receipts;
   }
 
   async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
@@ -1788,6 +1821,91 @@ export class PrismaDb implements Db {
       data: { waivedOn, waivedAtLinkId },
     });
     return result.count;
+  }
+
+  /**
+   * The receipts of the user's debts, soft-deleted ones included.
+   *
+   * The table is added by hand, so the read asks the catalog first: before the migration no
+   * receipt was ever recorded, so the list is empty.
+   */
+  async listBorrowedMoneyReceipts(userId: number, debtId?: number): Promise<BorrowedMoneyReceipt[]> {
+    if (!(await this.optionalRelationExists(BORROWED_RECEIPT_TABLE, "amount"))) return [];
+    const rows = await this.client.borrowedMoneyReceipt.findMany({
+      where: { userId, ...(debtId === undefined ? {} : { debtId }) },
+      orderBy: { id: "asc" },
+    });
+    return rows.map(toBorrowedMoneyReceipt);
+  }
+
+  async getBorrowedMoneyReceipt(userId: number, id: number): Promise<BorrowedMoneyReceipt | null> {
+    if (!(await this.optionalRelationExists(BORROWED_RECEIPT_TABLE, "amount"))) return null;
+    const row = await this.client.borrowedMoneyReceipt.findFirst({ where: { id, userId } });
+    return row ? toBorrowedMoneyReceipt(row) : null;
+  }
+
+  async findBorrowedMoneyReceiptByRequest(userId: number, requestId: string): Promise<BorrowedMoneyReceipt | null> {
+    if (!(await this.optionalRelationExists(BORROWED_RECEIPT_TABLE, "amount"))) return null;
+    const row = await this.client.borrowedMoneyReceipt.findFirst({ where: { userId, requestId } });
+    return row ? toBorrowedMoneyReceipt(row) : null;
+  }
+
+  async insertBorrowedMoneyReceipt(userId: number, receipt: NewBorrowedMoneyReceipt): Promise<number> {
+    const debt = await this.client.personalDebt.findFirst({
+      where: { id: receipt.debtId, userId },
+      select: { id: true },
+    });
+    if (!debt) throw new Error(`Personal debt not found: ${receipt.debtId}`);
+    if (receipt.channelId !== null) {
+      const channel = await this.client.spendingChannel.findFirst({
+        where: { id: receipt.channelId, userId },
+        select: { id: true },
+      });
+      if (!channel) throw new Error(`Spending channel not found: ${receipt.channelId}`);
+    }
+    try {
+      const row = await this.client.borrowedMoneyReceipt.create({
+        data: {
+          userId,
+          debtId: receipt.debtId,
+          channelId: receipt.channelId,
+          amount: receipt.amount,
+          date: receipt.date,
+          note: receipt.note,
+          requestId: receipt.requestId,
+          deletedAt: receipt.deletedAt ?? null,
+          createdAt: nowSec(),
+        },
+        select: { id: true },
+      });
+      return row.id;
+    } catch (e) {
+      if (isUniqueViolation(e)) throw Object.assign(new Error("receipt request already used"), { code: "P2002" });
+      throw e;
+    }
+  }
+
+  async updateBorrowedMoneyReceipt(
+    userId: number,
+    id: number,
+    patch: BorrowedMoneyReceiptPatch,
+  ): Promise<boolean> {
+    const data: Prisma.BorrowedMoneyReceiptUncheckedUpdateManyInput = {};
+    if (patch.amount !== undefined) data.amount = patch.amount;
+    if (patch.date !== undefined) data.date = patch.date;
+    if (patch.channelId !== undefined) data.channelId = patch.channelId;
+    if (patch.note !== undefined) data.note = patch.note;
+    if (Object.keys(data).length === 0) return true;
+    const result = await this.client.borrowedMoneyReceipt.updateMany({ where: { id, userId }, data });
+    return result.count > 0;
+  }
+
+  async setBorrowedMoneyReceiptDeleted(userId: number, id: number, deletedAt: number | null): Promise<boolean> {
+    const result = await this.client.borrowedMoneyReceipt.updateMany({
+      where: { id, userId },
+      data: { deletedAt },
+    });
+    return result.count > 0;
   }
 
   async listGoals(userId: number): Promise<Goal[]> {

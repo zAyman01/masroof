@@ -135,6 +135,7 @@ model User {
   installmentCancellations InstallmentCancellation[]
   installmentSettlements InstallmentSettlement[]
   personalDebts PersonalDebt[]
+  borrowedMoneyReceipts BorrowedMoneyReceipt[]
   personalDebtSchedules PersonalDebtSchedule[]
   personalDebtScheduleRows PersonalDebtScheduleRow[]
   transactions    Transaction[]
@@ -194,6 +195,7 @@ model SpendingChannel {
   allocationsFrom    ChannelAllocation[] @relation("ChannelAllocationSource")
   allocationsTo      ChannelAllocation[] @relation("ChannelAllocationDestination")
   openingEntries     ChannelOpeningEntry[]
+  borrowedMoneyReceipts BorrowedMoneyReceipt[]
   goals              Goal[]
 
   @@unique([userId, normalizedKindName], name: "spending_channels_user_kind_uq")
@@ -502,6 +504,7 @@ model PersonalDebt {
   createdAt      Int      @default(0) @map("created_at")
   repayments     PersonalDebtRepayment[]
   schedules      PersonalDebtSchedule[]
+  receipts       BorrowedMoneyReceipt[]
 
   @@index([userId], name: "personal_debts_user_idx")
   @@map("personal_debts")
@@ -569,6 +572,36 @@ model PersonalDebtRepayment {
 
   @@index([debtId], name: "personal_debt_repayments_debt_idx")
   @@map("personal_debt_repayments")
+}
+
+/// A Borrowed-Money Receipt: money actually received for one Personal Debt.
+///
+/// It is a distinct channel inflow, never income and never an expense: it raises the channel's
+/// recorded money once in the Pay Cycle of its date, and it never changes the debt's amount or
+/// its repayment history. A debt has at most one live receipt; a soft-deleted one keeps its row
+/// so it can be restored.
+model BorrowedMoneyReceipt {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  debtId    Int      @map("debt_id")
+  debt      PersonalDebt @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  /// The channel the money arrived in; null only when the user has no channels.
+  channelId Int?     @map("channel_id")
+  channel   SpendingChannel? @relation(fields: [channelId], references: [id], onDelete: Restrict)
+  amount    Int
+  date      String
+  note      String?
+  /// The key that makes a retried Confirm safe: one request records one receipt.
+  requestId String   @map("request_id")
+  deletedAt Int?     @map("deleted_at")
+  createdAt Int      @default(0) @map("created_at")
+
+  @@unique([userId, requestId], name: "borrowed_receipts_request_uq")
+  @@index([userId], name: "borrowed_receipts_user_idx")
+  @@index([debtId], name: "borrowed_receipts_debt_idx")
+  @@index([channelId], name: "borrowed_receipts_channel_idx")
+  @@map("borrowed_money_receipts")
 }
 
 model Transaction {

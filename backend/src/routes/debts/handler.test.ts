@@ -4,12 +4,16 @@ import { getDb, migrate, type Db } from "@/db/client";
 import { createUser, updateUser } from "@/db/repo";
 import { buildSnapshot } from "@/services/ledger";
 import {
+  handleDeleteReceipt,
+  handleEditReceipt,
   handleGetDebts,
   handleGetLinkable,
   handleLinkExpense,
   handlePayDebt,
   handlePostDebt,
   handlePreviewRepayment,
+  handleRecordReceipt,
+  handleRestoreReceipt,
   handleScheduleDebt,
   handleUndoRepayment,
   handleUnlinkRepayment,
@@ -327,5 +331,70 @@ describe("/api/debts/:id/schedule", () => {
     const body = (await res.json()) as { debt: { schedule: { rows: { id: number }[] } | null } };
     // The new agreement has its own rows; the old ones are still there as history.
     expect(body.debt.schedule!.rows.some((row) => rowIds.includes(row.id))).toBe(false);
+  });
+});
+
+/** A PATCH to the debts API, the method a receipt correction uses. */
+function patchRequest(path: string, body: unknown): Request {
+  return new Request(`http://localhost/api/debts${path}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("/api/debts/:id/receipts", () => {
+  async function newDebt(): Promise<number> {
+    const created = await handlePostDebt(request("", debtBody()), userId, deps());
+    return ((await created.json()) as { debt: { id: number } }).debt.id;
+  }
+
+  function recordBody(over: Record<string, unknown> = {}) {
+    return { amount: "8,000", date: TODAY, spendingChannelId: cash, requestId: "receipt-1", ...over };
+  }
+
+  it("records, corrects, deletes and restores one receipt", async () => {
+    const id = await newDebt();
+    const created = await handleRecordReceipt(request(`/${id}/receipts`, recordBody()), id.toString(), userId, deps());
+    expect(created.status).toBe(201);
+    const { receipt } = (await created.json()) as { receipt: { id: number; amount: number; channelId: number } };
+    expect(receipt.amount).toBe(800_000);
+    expect(receipt.channelId).toBe(cash);
+
+    // The same request again returns the first receipt instead of recording a second one.
+    const replay = await handleRecordReceipt(request(`/${id}/receipts`, recordBody()), id.toString(), userId, deps());
+    expect(replay.status).toBe(200);
+    expect(((await replay.json()) as { receipt: { id: number } }).receipt.id).toBe(receipt.id);
+
+    const edited = await handleEditReceipt(
+      patchRequest(`/receipts/${receipt.id}`, { amount: "7,500" }),
+      receipt.id.toString(),
+      userId,
+      deps(),
+    );
+    expect(edited.status).toBe(200);
+    expect(((await edited.json()) as { receipt: { amount: number } }).receipt.amount).toBe(750_000);
+
+    expect((await handleDeleteReceipt(receipt.id.toString(), userId, deps())).status).toBe(200);
+    expect((await handleRestoreReceipt(receipt.id.toString(), userId, deps())).status).toBe(200);
+  });
+
+  it("rejects a malformed body, a missing debt and a second live receipt", async () => {
+    const id = await newDebt();
+    expect((await handleRecordReceipt(request(`/${id}/receipts`, recordBody({ amount: "0" })), id.toString(), userId, deps())).status).toBe(400);
+    expect((await handleRecordReceipt(request(`/${id}/receipts`, recordBody({ extra: 1 })), id.toString(), userId, deps())).status).toBe(400);
+    expect((await handleRecordReceipt(request("/9999/receipts", recordBody()), "9999", userId, deps())).status).toBe(404);
+
+    expect((await handleRecordReceipt(request(`/${id}/receipts`, recordBody()), id.toString(), userId, deps())).status).toBe(201);
+    expect(
+      (await handleRecordReceipt(request(`/${id}/receipts`, recordBody({ requestId: "receipt-2" })), id.toString(), userId, deps())).status,
+    ).toBe(409);
+  });
+
+  it("answers 409 without a profile and 404 for a receipt that is not there", async () => {
+    expect((await handleRecordReceipt(request("/1/receipts", recordBody()), "1", null, deps())).status).toBe(409);
+    expect((await handleDeleteReceipt("9999", userId, deps())).status).toBe(404);
+    expect((await handleRestoreReceipt("9999", userId, deps())).status).toBe(404);
+    expect((await handleEditReceipt(patchRequest("/receipts/9999", { amount: "1" }), "9999", userId, deps())).status).toBe(404);
   });
 });

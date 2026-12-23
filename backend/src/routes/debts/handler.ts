@@ -17,6 +17,12 @@ import {
   type LinkableCursor,
 } from "@/services/debts";
 import { schedulePersonalDebt, waivePersonalDebtDates } from "@/services/debt-schedule";
+import {
+  deleteDebtReceipt,
+  editDebtReceipt,
+  recordDebtReceipt,
+  restoreDebtReceipt,
+} from "@/services/debt-receipts";
 import { isChannelLedgerConflict } from "@/services/channel-ledger";
 import { channelConflictResponse } from "@/routes/channel-conflict";
 
@@ -81,6 +87,23 @@ const scheduleSchema = z.strictObject({
 /** The dates the lender waived. */
 const waiveSchema = z.strictObject({
   rowIds: z.array(z.number().int().positive()).min(1).max(600),
+});
+
+/** A borrowed-money receipt: the actual cash received, its date, channel, note and request. */
+const receiptSchema = z.strictObject({
+  amount: positiveEgp,
+  date,
+  spendingChannelId: z.number().int().positive().nullable().optional(),
+  note: z.string().trim().max(500).nullable().optional(),
+  requestId: z.string().min(1).max(100),
+});
+
+/** A correction of a receipt: any of its amount, date, channel and note. */
+const receiptPatchSchema = z.strictObject({
+  amount: positiveEgp.optional(),
+  date: date.optional(),
+  spendingChannelId: z.number().int().positive().nullable().optional(),
+  note: z.string().trim().max(500).nullable().optional(),
 });
 
 function error(status: number, message: string): Response {
@@ -371,6 +394,101 @@ export async function handleWaiveDebtDates(
     return Response.json(await debtView(db, userId, id, deps.today()));
   } catch (e) {
     return failure(e, "waive");
+  }
+}
+
+/**
+ * POST /api/debts/:id/receipts `{ amount (EGP), date, spendingChannelId?, note?, requestId }`
+ * -> `{ receipt }`.
+ *
+ * Records the money actually received for the debt as a distinct channel inflow: not income, not
+ * an expense, and no change to the debt or its repayments. A replayed `requestId` returns the
+ * first call's receipt.
+ */
+export async function handleRecordReceipt(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = receiptSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid receipt body");
+  try {
+    const result = await recordDebtReceipt(await deps.getDb(), userId, id, parsed.data, deps.today());
+    return Response.json({ receipt: result.receipt }, { status: result.replayed ? 200 : 201 });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+/**
+ * PATCH /api/debts/receipts/:receiptId `{ amount?, date?, spendingChannelId?, note? }`
+ * -> `{ receipt }`. Both Pay Cycles replay; a change that would leave a channel short is refused.
+ */
+export async function handleEditReceipt(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = receiptPatchSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid receipt body");
+  try {
+    const receipt = await editDebtReceipt(await deps.getDb(), userId, id, parsed.data, deps.today());
+    return Response.json({ receipt });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+/**
+ * POST /api/debts/receipts/:receiptId/delete -> `{ id }`.
+ *
+ * Soft-deletes the receipt: the channel loses the inflow, and it is refused when the money was
+ * already spent.
+ */
+export async function handleDeleteReceipt(
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    const ok = await deleteDebtReceipt(await deps.getDb(), userId, id, deps.today());
+    if (!ok) return error(404, "not found");
+    return Response.json({ id });
+  } catch (e) {
+    return failure(e, "delete");
+  }
+}
+
+/** POST /api/debts/receipts/:receiptId/restore -> `{ id }`. The receipt counts again. */
+export async function handleRestoreReceipt(
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    const ok = await restoreDebtReceipt(await deps.getDb(), userId, id, deps.today());
+    if (!ok) return error(404, "not found");
+    return Response.json({ id });
+  } catch (e) {
+    return failure(e, "restore");
   }
 }
 

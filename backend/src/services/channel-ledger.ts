@@ -1,10 +1,11 @@
-import { findNegativeChannelBalances, projectChannelCycle, type ChannelAllocationFlow, type ChannelConflict, type ChannelOpeningBalance } from "@masroof/domain/channel-ledger";
+import { findNegativeChannelBalances, projectChannelCycle, type ChannelAllocationFlow, type ChannelBorrowedInflow, type ChannelConflict, type ChannelOpeningBalance } from "@masroof/domain/channel-ledger";
 import { buildChannelAllocation, type ChannelSplitMode } from "@masroof/domain/channel-split";
 import { completedCycles, cycleFor, monthsBetween } from "@masroof/domain/cycle";
 import { foldText } from "@masroof/domain/text";
 import type { Db } from "../db/client";
-import { batchExists, getUser, insertTxns, listFixedItems, listGoals, listTxns, type NewTxn, type TxnPatch } from "../db/repo";
+import { batchExists, getUser, insertTxns, listBorrowedMoneyReceipts, listFixedItems, listGoals, listTxns, type NewTxn, type TxnPatch } from "../db/repo";
 import type {
+  BorrowedMoneyReceipt,
   ChannelAllocationRow,
   ChannelOpeningEntry,
   ChannelTransferPatch,
@@ -555,7 +556,7 @@ function normalizedKindName(kindName: string): string {
   return foldText(kindName);
 }
 
-async function assertChannelCanReceiveNewRecord(tx: Db, userId: number, channelId: number): Promise<void> {
+export async function assertChannelCanReceiveNewRecord(tx: Db, userId: number, channelId: number): Promise<void> {
   if (!Number.isInteger(channelId) || channelId <= 0) throw channelConflict("unknown_channel", channelId);
   const channel = await tx.findSpendingChannel(userId, channelId);
   if (!channel) throw channelConflict("unknown_channel", channelId);
@@ -585,16 +586,19 @@ type CycleContext = {
   transfers: Awaited<ReturnType<Db["listChannelTransfers"]>>;
   channels: SpendingChannel[];
   openings: ChannelOpeningEntry[];
+  /** Every receipt of the user; a deleted one no longer counts. */
+  receipts: BorrowedMoneyReceipt[];
 };
 
 async function loadCycleContext(tx: Db, userId: number, cycle: ReturnType<typeof cycleFor>): Promise<CycleContext> {
-  const [transactions, transfers, channels, openings] = await Promise.all([
+  const [transactions, transfers, channels, openings, receipts] = await Promise.all([
     listTxns(tx, userId, cycle.start, cycle.end),
     tx.listChannelTransfers(userId, cycle.start, cycle.end),
     tx.listSpendingChannels(userId, true),
     tx.listChannelOpenings(userId),
+    listBorrowedMoneyReceipts(tx, userId),
   ]);
-  return { cycle, transactions, transfers, channels, openings };
+  return { cycle, transactions, transfers, channels, openings, receipts };
 }
 
 function transferFlows(transfers: CycleContext["transfers"]): { id: number; amount: number; fromChannelId: number; toChannelId: number }[] {
@@ -609,6 +613,23 @@ function cycleOpenings(openings: ChannelOpeningEntry[], cycle: ReturnType<typeof
   return openings
     .filter((opening) => opening.date >= cycle.start && opening.date <= cycle.end)
     .map((opening) => ({ channelId: opening.channelId, amount: opening.amount }));
+}
+
+/**
+ * The live receipts dated inside one window, as channel inflows.
+ *
+ * A receipt is recorded channel money, never income: the projection adds it to the channel's
+ * remaining without touching its income, so the Income Split and Safe-to-Spend never see it.
+ * A receipt with no channel (the user has no channels) has nothing to add.
+ */
+export function borrowedInflows(receipts: BorrowedMoneyReceipt[], window: { start: string; end: string }): ChannelBorrowedInflow[] {
+  const inflows: ChannelBorrowedInflow[] = [];
+  for (const receipt of receipts) {
+    if (receipt.deletedAt !== null || receipt.channelId === null) continue;
+    if (receipt.date < window.start || receipt.date > window.end) continue;
+    inflows.push({ id: receipt.id, channelId: receipt.channelId, amount: receipt.amount });
+  }
+  return inflows;
 }
 
 /**
@@ -635,6 +656,9 @@ async function loadOrDeriveAllocations(
     ctx.channels.map((channel) => channel.id),
     ctx.transactions,
     transferFlows(ctx.transfers),
+    [],
+    [],
+    borrowedInflows(ctx.receipts, cycle),
   );
   const rows: ChannelAllocationRow[] = [];
   const seenDestinations = new Set<number>();
@@ -690,6 +714,7 @@ async function validateAffectedPayCycles(
       transferFlows(context.transfers),
       allocationFlows(allocations),
       cycleOpenings(context.openings, cycle),
+      borrowedInflows(context.receipts, cycle),
     );
     if (conflicts.length > 0) {
       throw new ChannelLedgerConflict(reason, "channel Pay Cycle would contain negative remaining", { payCycle, conflicts });
@@ -729,6 +754,8 @@ export type ChannelOverview = {
     openingBalance: number;
     transfersIn: number;
     transfersOut: number;
+    /** Borrowed money received on this channel: recorded money, but not income. */
+    borrowedIn: number;
     expenses: number;
     remaining: number;
     requested: number;
@@ -737,7 +764,7 @@ export type ChannelOverview = {
     goalClaims: number;
   }>;
   unassigned: { income: number; expenses: number; remaining: number };
-  totals: { income: number; expenses: number; remaining: number };
+  totals: { income: number; expenses: number; remaining: number; borrowedIn: number };
   allocation: { allocated: number; requested: number; sourceRetained: number };
   transfers: Array<{ id: number; date: string; amount: number; fromChannelId: number; toChannelId: number; note: string }>;
   openingEntries: ChannelOpeningEntry[];
@@ -769,6 +796,7 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
       transferFlows(context.transfers),
       allocationFlows(allocations),
       cycleOpenings(context.openings, cycle),
+      borrowedInflows(context.receipts, cycle),
     );
 
     let goals = await listGoals(tx, userId);
@@ -788,6 +816,7 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
       transferFlows(lifetimeTransfers),
       allocationFlows(lifetimeAllocations),
       context.openings.map((opening) => ({ channelId: opening.channelId, amount: opening.amount })),
+      borrowedInflows(context.receipts, { start: ALL_DATES.from, end: ALL_DATES.to }),
     );
     const lifetimeByChannel = new Map(lifetime.channels.map((channel) => [channel.channelId, channel]));
 
@@ -813,6 +842,7 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
           openingBalance: row.openingBalance,
           transfersIn: row.transfersIn,
           transfersOut: row.transfersOut,
+          borrowedIn: row.borrowedIn,
           expenses: row.expenses,
           remaining: row.remaining,
           requested: allocation?.requestedAmount ?? 0,
@@ -886,7 +916,12 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
       incomeReceivingChannelId: user.incomeReceivingChannelId,
       channels,
       unassigned: projection.unassigned,
-      totals: { income: projection.totalIncome, expenses: projection.totalExpenses, remaining: projection.totalRemaining },
+      totals: {
+        income: projection.totalIncome,
+        expenses: projection.totalExpenses,
+        remaining: projection.totalRemaining,
+        borrowedIn: projection.channels.reduce((total, channel) => total + channel.borrowedIn, 0),
+      },
       allocation: {
         allocated: allocatedTotal,
         requested: allocations.reduce((total, row) => total + row.requestedAmount, 0),

@@ -33,6 +33,10 @@ function stubClient(present: boolean) {
       findMany: record("personalDebtRepayment.findMany", []),
       findFirst: record("personalDebtRepayment.findFirst", null),
     },
+    borrowedMoneyReceipt: {
+      findMany: record("borrowedMoneyReceipt.findMany", []),
+      findFirst: record("borrowedMoneyReceipt.findFirst", null),
+    },
   };
   return { client: client as unknown as StubClient, calls };
 }
@@ -97,5 +101,26 @@ describe("the debt tables that are added by hand", () => {
     present = true;
     expect(await db.listPersonalDebts(1)).toEqual([]);
     expect(callsTo(calls, "personalDebt.findMany")).toHaveLength(1);
+  });
+
+  it("asks the catalog before reading the borrowed-money receipt table", async () => {
+    const { client, calls } = stubClient(false);
+    const db = dbOf(client);
+
+    expect(await db.listBorrowedMoneyReceipts(1)).toEqual([]);
+    expect(await db.getBorrowedMoneyReceipt(1, 5)).toBeNull();
+    expect(await db.findBorrowedMoneyReceiptByRequest(1, "request")).toBeNull();
+
+    // Nothing was queried against a table that is not there.
+    expect(callsTo(calls, "$queryRaw").length).toBeGreaterThan(0);
+    expect(callsTo(calls, "borrowedMoneyReceipt.findMany")).toHaveLength(0);
+  });
+
+  it("reads the receipts once the receipt table is there", async () => {
+    const { client, calls } = stubClient(true);
+    const db = dbOf(client);
+
+    expect(await db.listBorrowedMoneyReceipts(1)).toEqual([]);
+    expect(callsTo(calls, "borrowedMoneyReceipt.findMany")).toHaveLength(1);
   });
 });

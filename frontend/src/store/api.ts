@@ -11,9 +11,12 @@ import type {
   CreateDebtBody,
   DebtsDto,
   DebtPaymentPreviewDto,
+  DebtReceiptDto,
   DebtRepaymentResultDto,
+  EditDebtReceiptBody,
   LinkableDebtExpensesDto,
   PersonalDebtDto,
+  RecordDebtReceiptBody,
   ScheduleDebtBody,
   WaiveDebtDatesBody,
 } from "@/services/debts";
@@ -583,6 +586,26 @@ export const apiSlice = createApi({
       query: ({ debtId, ...body }) => ({ url: `debts/${debtId}/schedule/waive`, method: "POST", body }),
       invalidatesTags: ["Debts", "Dashboard", "Installments"],
     }),
+    /** Records the borrowed money received: a distinct channel inflow, never income. */
+    recordDebtReceipt: builder.mutation<{ receipt: DebtReceiptDto }, { debtId: number } & RecordDebtReceiptBody>({
+      query: ({ debtId, ...body }) => ({ url: `debts/${debtId}/receipts`, method: "POST", body }),
+      invalidatesTags: ["Debts", "Channels"],
+    }),
+    /** Corrects a receipt's amount, date, channel or note; both Pay Cycles replay. */
+    editDebtReceipt: builder.mutation<{ receipt: DebtReceiptDto }, { receiptId: number } & EditDebtReceiptBody>({
+      query: ({ receiptId, ...body }) => ({ url: `debts/receipts/${receiptId}`, method: "PATCH", body }),
+      invalidatesTags: ["Debts", "Channels"],
+    }),
+    /** Soft-deletes a receipt: the channel loses the inflow, refused when it was already spent. */
+    deleteDebtReceipt: builder.mutation<{ id: number }, number>({
+      query: (id) => ({ url: `debts/receipts/${id}/delete`, method: "POST" }),
+      invalidatesTags: ["Debts", "Channels"],
+    }),
+    /** Brings a deleted receipt back: the channel is credited once again. */
+    restoreDebtReceipt: builder.mutation<{ id: number }, number>({
+      query: (id) => ({ url: `debts/receipts/${id}/restore`, method: "POST" }),
+      invalidatesTags: ["Debts", "Channels"],
+    }),
     createChannelTransfer: builder.mutation<unknown, { date: string; amount: number; fromChannelId: number; toChannelId: number; note: string; batchId: string }>({
       query: (body) => ({ url: "channel-transfers", method: "POST", body }),
       invalidatesTags: ["Channels", "Dashboard", "Ledger"],
@@ -699,6 +722,10 @@ export const {
   useUnlinkDebtRepaymentMutation,
   useScheduleDebtMutation,
   useWaiveDebtDatesMutation,
+  useRecordDebtReceiptMutation,
+  useEditDebtReceiptMutation,
+  useDeleteDebtReceiptMutation,
+  useRestoreDebtReceiptMutation,
   useCreateChannelTransferMutation,
   useAssignEntryChannelMutation,
   useUpdateEntryMutation,
