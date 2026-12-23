@@ -134,6 +134,7 @@ model User {
   installmentPlans InstallmentPlan[]
   installmentCancellations InstallmentCancellation[]
   installmentSettlements InstallmentSettlement[]
+  personalDebts PersonalDebt[]
   transactions    Transaction[]
   evidence        TransactionEvidence[]
   merchantMemory  MerchantMemory[]
@@ -479,6 +480,45 @@ model FixedItemRetirement {
   @@index([userId], name: "fixed_item_retirements_user_idx")
   @@map("fixed_item_retirements")
 }
+
+/// A flexible personal debt: money owed to a person, with no agreed dates.
+///
+/// The record holds the original amount and nothing else: no due date, no count and no reserve.
+/// What was actually repaid are the linked Ledger expenses, and the unpaid balance is derived
+/// from them.
+model PersonalDebt {
+  id             Int      @id @default(autoincrement())
+  userId         Int      @map("user_id")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The person the money is owed to, or what it was borrowed for.
+  name           String
+  /// The amount that was owed to begin with.
+  originalAmount Int      @map("original_amount")
+  /// The user's own note. A promise or a note is never a payment.
+  notes          String?
+  createdAt      Int      @default(0) @map("created_at")
+  repayments     PersonalDebtRepayment[]
+
+  @@index([userId], name: "personal_debts_user_idx")
+  @@map("personal_debts")
+}
+
+/// One repayment of a personal debt: a Ledger expense that reduces what the debt owes.
+model PersonalDebtRepayment {
+  id            Int      @id @default(autoincrement())
+  debtId        Int      @map("debt_id")
+  debt          PersonalDebt @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  transactionId Int      @unique @map("transaction_id")
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  amount        Int
+  /// "payment": the debt created the expense. "link": the user linked an expense already recorded.
+  origin        String   @default("payment") @map("origin")
+  createdAt     Int      @default(0) @map("created_at")
+
+  @@index([debtId], name: "personal_debt_repayments_debt_idx")
+  @@map("personal_debt_repayments")
+}
+
 model Transaction {
   id            Int        @id @default(autoincrement())
   userId        Int        @map("user_id")
@@ -499,6 +539,7 @@ model Transaction {
   evidence      TransactionEvidence[]
   installmentPayment InstallmentPayment?
   installmentSettlement InstallmentSettlement?
+  personalDebtRepayment PersonalDebtRepayment?
   deletedAt     Int?       @map("deleted_at")
   createdAt     Int        @default(0) @map("created_at")
   revision      Int        @default(1)

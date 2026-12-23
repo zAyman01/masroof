@@ -319,6 +319,59 @@ export type NewInstallmentSettlementAllocation = {
   amount: Piasters;
 };
 
+// ------------------------------------------------------------ personal debts
+
+/**
+ * A flexible personal debt: money owed to a person, with no agreed dates.
+ *
+ * The record keeps the original amount and the user's note. What was actually repaid lives in the
+ * linked Ledger expenses, and the unpaid balance is derived from them: no due date, no payment
+ * count and no reserve are ever stored for a debt.
+ */
+export type PersonalDebt = {
+  id: number;
+  /** The person the money is owed to, or what it was borrowed for. */
+  name: string;
+  /** The amount that was owed to begin with. */
+  originalAmount: Piasters;
+  /** The user's own note. A promise or a note is never a payment. */
+  notes: string | null;
+  createdAt: number;
+};
+export type NewPersonalDebt = Omit<PersonalDebt, "id" | "createdAt">;
+
+/**
+ * Where a repayment's expense came from: the debt created it, or the user linked an expense that
+ * was already recorded. The origin decides what an Undo does.
+ */
+export type PersonalDebtRepaymentOrigin = "payment" | "link";
+
+/**
+ * One repayment of a debt: the Ledger expense that reduced what the debt owed.
+ *
+ * A soft-deleted expense keeps its repayment but stops counting, so the unpaid balance follows
+ * the Ledger.
+ */
+export type PersonalDebtRepaymentRow = {
+  id: number;
+  debtId: number;
+  transactionId: number;
+  amount: Piasters;
+  /** The expense's date: it decides the Pay Cycle the repayment counts in. */
+  date: string;
+  txnDeletedAt: number | null;
+  createdAt: number;
+  /** Only the origin-aware read fills it in; the ordinary reads leave it out. */
+  origin?: PersonalDebtRepaymentOrigin;
+};
+export type NewPersonalDebtRepayment = {
+  debtId: number;
+  transactionId: number;
+  amount: Piasters;
+  /** Left out when the column is not there yet: the column's default says the same thing. */
+  origin?: PersonalDebtRepaymentOrigin;
+};
+
 export type Goal = {
   id: number;
   name: string;
@@ -642,6 +695,25 @@ export interface Db {
   setScheduledInstallmentsVoided(userId: number, planId: number, voided: boolean): Promise<number>;
   /** Deletes the plan and everything that belongs to it. */
   deleteInstallmentPlan(userId: number, id: number): Promise<boolean>;
+
+  /**
+   * The user's flexible personal debts, oldest first. The tables are added by hand, so the read
+   * asks the catalog first and finds nothing while the tables are missing.
+   */
+  listPersonalDebts(userId: number): Promise<PersonalDebt[]>;
+  getPersonalDebt(userId: number, id: number): Promise<PersonalDebt | null>;
+  insertPersonalDebt(userId: number, debt: NewPersonalDebt): Promise<number>;
+  /** The repayments of the user's debts, oldest first. */
+  listPersonalDebtRepayments(userId: number, debtId?: number): Promise<PersonalDebtRepaymentRow[]>;
+  getPersonalDebtRepayment(userId: number, id: number): Promise<PersonalDebtRepaymentRow | null>;
+  /** The repayment of one expense, or null when the expense does not pay a debt. */
+  getPersonalDebtRepaymentByTransaction(userId: number, transactionId: number): Promise<PersonalDebtRepaymentRow | null>;
+  /** One repayment with the origin it was written with: only the paths that decide an Undo need it. */
+  getPersonalDebtRepaymentWithOrigin(userId: number, id: number): Promise<PersonalDebtRepaymentRow | null>;
+  insertPersonalDebtRepayment(userId: number, repayment: NewPersonalDebtRepayment): Promise<number>;
+  /** Changes a repayment's share, so it follows its expense after an edit. */
+  updatePersonalDebtRepaymentAmount(userId: number, id: number, amount: Piasters): Promise<boolean>;
+  deletePersonalDebtRepayment(userId: number, id: number): Promise<boolean>;
 
   /**
    * True when the column is there. The origin column is added by hand, so the paths that write or

@@ -24,6 +24,11 @@ export type {
   NewInstallmentSettlement,
   NewInstallmentSettlementAllocation,
   NewScheduledInstallment,
+  NewPersonalDebt,
+  NewPersonalDebtRepayment,
+  PersonalDebt,
+  PersonalDebtRepaymentOrigin,
+  PersonalDebtRepaymentRow,
   ScheduledInstallment,
   ScheduledInstallmentRow,
   Goal,
@@ -64,6 +69,10 @@ import type {
   NewInstallmentSettlement,
   NewInstallmentSettlementAllocation,
   NewScheduledInstallment,
+  NewPersonalDebt,
+  NewPersonalDebtRepayment,
+  PersonalDebt,
+  PersonalDebtRepaymentRow,
   ScheduledInstallment,
   ScheduledInstallmentRow,
   Goal,
@@ -435,6 +444,75 @@ export function setScheduledInstallmentsVoided(db: Db, userId: number, planId: n
 
 export function deleteInstallmentPlan(db: Db, userId: number, id: number): Promise<boolean> {
   return db.deleteInstallmentPlan(userId, id);
+}
+
+// ------------------------------------------------------- personal debts
+
+/** The user's flexible personal debts, oldest first. */
+export function listPersonalDebts(db: Db, userId: number): Promise<PersonalDebt[]> {
+  return db.listPersonalDebts(userId);
+}
+
+export function getPersonalDebt(db: Db, userId: number, id: number): Promise<PersonalDebt | null> {
+  return db.getPersonalDebt(userId, id);
+}
+
+export function insertPersonalDebt(db: Db, userId: number, debt: NewPersonalDebt): Promise<number> {
+  return db.insertPersonalDebt(userId, debt);
+}
+
+/** The repayments of the user's debts, oldest first. */
+export function listPersonalDebtRepayments(
+  db: Db,
+  userId: number,
+  debtId?: number,
+): Promise<PersonalDebtRepaymentRow[]> {
+  return db.listPersonalDebtRepayments(userId, debtId);
+}
+
+export function getPersonalDebtRepayment(
+  db: Db,
+  userId: number,
+  id: number,
+): Promise<PersonalDebtRepaymentRow | null> {
+  return db.getPersonalDebtRepayment(userId, id);
+}
+
+export function getPersonalDebtRepaymentByTransaction(
+  db: Db,
+  userId: number,
+  transactionId: number,
+): Promise<PersonalDebtRepaymentRow | null> {
+  return db.getPersonalDebtRepaymentByTransaction(userId, transactionId);
+}
+
+export function getPersonalDebtRepaymentWithOrigin(
+  db: Db,
+  userId: number,
+  id: number,
+): Promise<PersonalDebtRepaymentRow | null> {
+  return db.getPersonalDebtRepaymentWithOrigin(userId, id);
+}
+
+export function insertPersonalDebtRepayment(
+  db: Db,
+  userId: number,
+  repayment: NewPersonalDebtRepayment,
+): Promise<number> {
+  return db.insertPersonalDebtRepayment(userId, repayment);
+}
+
+export function updatePersonalDebtRepaymentAmount(
+  db: Db,
+  userId: number,
+  id: number,
+  amount: number,
+): Promise<boolean> {
+  return db.updatePersonalDebtRepaymentAmount(userId, id, amount);
+}
+
+export function deletePersonalDebtRepayment(db: Db, userId: number, id: number): Promise<boolean> {
+  return db.deletePersonalDebtRepayment(userId, id);
 }
 
 // ---------------------------------------------------------------- goals

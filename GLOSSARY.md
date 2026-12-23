@@ -144,6 +144,14 @@ _Avoid_: Discount, write-off, waiver
 Stopping the tracking of an **Installment Plan**: the unpaid remainders are voided, the current and future reserves are released, and the payments already made stay where they are. The plan waits in the history with its cancellation date and a dated snapshot of the amount unpaid then.
 _Avoid_: Delete, refund, waiver
 
+**Personal Debt**:
+Money owed to a person, with no agreed dates. It keeps the original amount, the actual repayments and what is left; it has no due date, no payment count and no reserve, and a promise or a note is never a payment.
+_Avoid_: Installment Plan, Fixed Cost, scheduled loan
+
+**Debt Repayment**:
+One actual **Ledger** expense that reduces what a **Personal Debt** owes. It is counted once, in the **Pay Cycle** it was made in, and its **Spending Channel** is charged once.
+_Avoid_: Installment Payment, promise, note
+
 **Prior Progress**:
 The count, amount, and last paid date of installments paid before tracking began. A baseline for display, never a source of schedule rows or expenses.
 _Avoid_: Opening balance, backfill

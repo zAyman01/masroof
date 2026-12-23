@@ -1,4 +1,5 @@
 import { daysRemaining, monthsBetween } from "./cycle";
+import { debtImpact, linkedDebtTxnIds } from "./debts";
 import { installmentImpact, linkedInstallmentTxnIds } from "./installments";
 import { divRoundHalfUp } from "./money";
 import type { CycleData, LedgerSnapshot } from "./snapshot";
@@ -16,6 +17,8 @@ export type SafeToSpend = {
   variable: Piasters;
   /** Installment actual payments plus unpaid dues in this cycle. */
   installment: Piasters;
+  /** Debt repayments made in this cycle. A flexible debt reserves nothing. */
+  debt: Piasters;
   available: Piasters;
   daysRemaining: number;
   safePerDay: Piasters;
@@ -84,10 +87,13 @@ export function fixedTotal(s: LedgerSnapshot, txns: Txn[] = s.current.txns, cycl
   // A linked installment payment is budgeted by the schedule, not by its category: counting it
   // here as well would reserve the same money twice (ADR 0023).
   const linked = linkedInstallmentTxnIds(s.installments);
+  // A debt repayment is budgeted by the debt, not by its category: the money it takes is the
+  // money that was owed, whatever category it was paid from.
+  const debtLinked = linkedDebtTxnIds(s.debts);
   const actual = new Map<number, Piasters>();
   const paid = new Map<number, Piasters>();
   for (const t of txns) {
-    if (t.type !== "expense" || linked.has(t.id)) continue;
+    if (t.type !== "expense" || linked.has(t.id) || debtLinked.has(t.id)) continue;
     if (t.nature === "fixed") actual.set(t.categoryId, (actual.get(t.categoryId) ?? 0) + t.amount);
     if (expected.has(t.categoryId)) paid.set(t.categoryId, (paid.get(t.categoryId) ?? 0) + t.amount);
   }
@@ -122,13 +128,23 @@ export function safeToSpend(s: LedgerSnapshot): SafeToSpend {
     s.fixedItems.filter((f) => costReservesInCycle(f, s.current.cycle)).map((f) => f.categoryId),
   );
   const linked = linkedInstallmentTxnIds(s.installments);
+  const debtLinked = linkedDebtTxnIds(s.debts);
   const variable = sum(
     txns
-      .filter((t) => t.type === "expense" && t.nature === "variable" && !reserved.has(t.categoryId) && !linked.has(t.id))
+      .filter(
+        (t) =>
+          t.type === "expense" &&
+          t.nature === "variable" &&
+          !reserved.has(t.categoryId) &&
+          !linked.has(t.id) &&
+          !debtLinked.has(t.id),
+      )
       .map((t) => t.amount),
   );
   const installment = installmentImpact(s.installments, s.current.cycle, s.today).total;
-  const available = income - fixed - goal - variable - installment;
+  // A flexible debt reserves nothing, so only the repayments that actually happened count here.
+  const debt = debtImpact(s.debts, s.current.cycle).total;
+  const available = income - fixed - goal - variable - installment - debt;
   const days = daysRemaining(s.today, s.current.cycle);
   return {
     income,
@@ -136,6 +152,7 @@ export function safeToSpend(s: LedgerSnapshot): SafeToSpend {
     goal,
     variable,
     installment,
+    debt,
     available,
     daysRemaining: days,
     safePerDay: perDay(available, days),

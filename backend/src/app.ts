@@ -17,6 +17,7 @@ import { agentRoute } from "./routes/agent/route";
 import { categoriesRoute } from "./routes/categories/route";
 import { channelTransfersRoute } from "./routes/channel-transfers/route";
 import { dashboardRoute } from "./routes/dashboard/route";
+import { debtsRoute } from "./routes/debts/route";
 import { entriesRoute } from "./routes/entries/route";
 import { evidenceRoute } from "./routes/evidence/route";
 import { transcribeRoute } from "./routes/transcribe/route";
@@ -191,6 +192,7 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/api/parse", parseRoute);
   app.route("/api/goals", goalsRoute);
   app.route("/api/installments", installmentsRoute);
+  app.route("/api/debts", debtsRoute);
   app.route("/api/targets", targetsRoute);
   app.route("/api/findings", findingsRoute);
   app.route("/api/entries", entriesRoute);

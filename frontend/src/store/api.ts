@@ -8,6 +8,13 @@ import { encodeCursor } from "@/lib/link-expense";
 import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import type { GoalView } from "@/services/goals";
 import type {
+  CreateDebtBody,
+  DebtsDto,
+  DebtPaymentPreviewDto,
+  DebtRepaymentResultDto,
+  LinkableDebtExpensesDto,
+} from "@/services/debts";
+import type {
   CancellationPreviewDto,
   CreateInstallmentPlanBody,
   DaftarDto,
@@ -182,7 +189,7 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
 export const apiSlice = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence", "Installments"],
+  tagTypes: ["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence", "Installments", "Debts"],
   endpoints: (builder) => ({
     // ---- reads -------------------------------------------------------------
     profile: builder.query<{ profile: ProfileDto | null }, void>({
@@ -237,6 +244,43 @@ export const apiSlice = createApi({
     installments: builder.query<DaftarDto, { today: string }>({
       query: ({ today }) => ({ url: "installments", params: { today } }),
       providesTags: ["Installments"],
+    }),
+    /** The flexible personal debts: what they were owed for, what was repaid and what is left. */
+    debts: builder.query<DebtsDto, { today: string }>({
+      query: ({ today }) => ({ url: "debts", params: { today } }),
+      providesTags: ["Debts"],
+    }),
+    /** The same picker, read on demand: the pages after the first one. */
+    lazyLinkableDebtExpenses: builder.query<
+      LinkableDebtExpensesDto,
+      { debtId: number; search?: string; categoryId?: number; channelId?: number | "unassigned"; cursor?: LinkableCursor }
+    >({
+      query: ({ debtId, search, categoryId, channelId, cursor }) => ({
+        url: `debts/${debtId}/linkable`,
+        params: {
+          search: search === undefined || search === "" ? undefined : search,
+          categoryId: categoryId === undefined ? undefined : String(categoryId),
+          channelId: channelId === undefined ? undefined : channelId === "unassigned" ? "unassigned" : String(channelId),
+          cursor: cursor === undefined ? undefined : encodeCursor(cursor),
+        },
+      }),
+      providesTags: ["Debts"],
+    }),
+    /** The expenses the user can repay a debt with: unlinked, live, and their own. */
+    linkableDebtExpenses: builder.query<
+      LinkableDebtExpensesDto,
+      { debtId: number; search?: string; categoryId?: number; channelId?: number | "unassigned"; cursor?: LinkableCursor }
+    >({
+      query: ({ debtId, search, categoryId, channelId, cursor }) => ({
+        url: `debts/${debtId}/linkable`,
+        params: {
+          search: search === undefined || search === "" ? undefined : search,
+          categoryId: categoryId === undefined ? undefined : String(categoryId),
+          channelId: channelId === undefined ? undefined : channelId === "unassigned" ? "unassigned" : String(channelId),
+          cursor: cursor === undefined ? undefined : encodeCursor(cursor),
+        },
+      }),
+      providesTags: ["Debts"],
     }),
     /** The expenses the user can link to a row: unlinked, live, and their own. */
     linkableExpenses: builder.query<
@@ -485,13 +529,48 @@ export const apiSlice = createApi({
       }),
       invalidatesTags: ["Installments", "Settings", "Dashboard", "Ledger", "Channels"],
     }),
+    /** Creates a debt. No funds are recorded: only what is owed. */
+    createDebt: builder.mutation<{ debt: unknown }, CreateDebtBody>({
+      query: (body) => ({ url: "debts", method: "POST", body }),
+      invalidatesTags: ["Debts", "Dashboard"],
+    }),
+    /** What a repayment would do. Nothing is written. */
+    previewDebtRepayment: builder.mutation<
+      DebtPaymentPreviewDto,
+      { debtId: number; amount?: string; date: string; categoryId?: number }
+    >({
+      query: ({ debtId, ...body }) => ({ url: `debts/${debtId}/preview`, method: "POST", body }),
+    }),
+    /** Records one repayment: one Ledger expense and one channel debit. */
+    payDebt: builder.mutation<
+      { repayment: DebtRepaymentResultDto },
+      { debtId: number; amount: string; date: string; categoryId: number; spendingChannelId?: number | null; batchId: string }
+    >({
+      query: ({ debtId, ...body }) => ({ url: `debts/${debtId}/repayments`, method: "POST", body }),
+      invalidatesTags: ["Debts", "Dashboard", "Ledger", "Channels"],
+    }),
+    /** Links an expense the user already recorded. The channel is not charged again. */
+    linkDebtExpense: builder.mutation<{ repayment: DebtRepaymentResultDto }, { debtId: number; transactionId: number }>({
+      query: ({ debtId, ...body }) => ({ url: `debts/${debtId}/link`, method: "POST", body }),
+      invalidatesTags: ["Debts", "Dashboard", "Ledger", "Channels"],
+    }),
+    /** Immediate Undo of a repayment: the link goes, and the expense with it when the debt made it. */
+    undoDebtRepayment: builder.mutation<{ id: number }, number>({
+      query: (id) => ({ url: `debts/repayments/${id}/undo`, method: "POST" }),
+      invalidatesTags: ["Debts", "Dashboard", "Ledger", "Channels"],
+    }),
+    /** Removes the link and keeps the expense: it goes back to being ordinary spending. */
+    unlinkDebtRepayment: builder.mutation<{ id: number }, number>({
+      query: (id) => ({ url: `debts/repayments/${id}/unlink`, method: "POST" }),
+      invalidatesTags: ["Debts", "Dashboard", "Ledger", "Channels"],
+    }),
     createChannelTransfer: builder.mutation<unknown, { date: string; amount: number; fromChannelId: number; toChannelId: number; note: string; batchId: string }>({
       query: (body) => ({ url: "channel-transfers", method: "POST", body }),
       invalidatesTags: ["Channels", "Dashboard", "Ledger"],
     }),
     assignEntryChannel: builder.mutation<unknown, { id: number; spendingChannelId: number | null }>({
       query: ({ id, ...body }) => ({ url: `entries/${id}`, method: "PATCH", body }),
-      invalidatesTags: ["Ledger", "Channels", "Installments"],
+      invalidatesTags: ["Ledger", "Channels", "Installments", "Debts"],
     }),
     /** Corrects one expense. The linked installment payments are the ones the Ledger offers. */
     updateEntry: builder.mutation<
@@ -499,15 +578,15 @@ export const apiSlice = createApi({
       { id: number; amount?: string; date?: string; categoryKey?: string }
     >({
       query: ({ id, ...body }) => ({ url: `entries/${id}`, method: "PATCH", body }),
-      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments"],
+      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments", "Debts"],
     }),
     restoreEntry: builder.mutation<unknown, { id: number }>({
       query: ({ id }) => ({ url: `entries/${id}`, method: "PATCH", body: { restore: true } }),
-      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments"],
+      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments", "Debts"],
     }),
     deleteEntry: builder.mutation<unknown, { id: number }>({
       query: ({ id }) => ({ url: `entries/${id}`, method: "DELETE" }),
-      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments"],
+      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments", "Debts"],
     }),
     createEntries: builder.mutation<{ ids: number[] }, unknown>({
       query: (body) => ({ url: "entries", method: "POST", body }),
@@ -515,7 +594,7 @@ export const apiSlice = createApi({
     }),
     undoBatch: builder.mutation<unknown, { ids: number[] }>({
       query: (body) => ({ url: "entries/undo-batch", method: "POST", body }),
-      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments"],
+      invalidatesTags: ["Ledger", "Dashboard", "Channels", "Installments", "Debts"],
     }),
     findingAction: builder.mutation<unknown, { key: string; action: string; target?: unknown }>({
       query: (body) => ({ url: "findings", method: "POST", body }),
@@ -544,6 +623,9 @@ export const {
   useInstallmentsQuery,
   useLinkableExpensesQuery,
   useLazyLinkableExpensesQuery,
+  useDebtsQuery,
+  useLinkableDebtExpensesQuery,
+  useLazyLinkableDebtExpensesQuery,
   useChannelOverviewQuery,
   useChannelCycleQuery,
   useSpendingChannelsQuery,
@@ -590,6 +672,12 @@ export const {
   useDeleteInstallmentPlanMutation,
   usePreviewFixedItemMoveMutation,
   useMoveFixedItemToInstallmentsMutation,
+  useCreateDebtMutation,
+  usePreviewDebtRepaymentMutation,
+  usePayDebtMutation,
+  useLinkDebtExpenseMutation,
+  useUndoDebtRepaymentMutation,
+  useUnlinkDebtRepaymentMutation,
   useCreateChannelTransferMutation,
   useAssignEntryChannelMutation,
   useUpdateEntryMutation,

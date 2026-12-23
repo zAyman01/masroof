@@ -1,3 +1,4 @@
+import type { DebtsState } from "./debts";
 import type { InstallmentsState } from "./installments";
 import type { Category, Cycle, Piasters, Txn } from "./types";
 
@@ -30,6 +31,8 @@ export type LedgerSnapshot = {
   }[];
   /** Scheduled installments and the payments linked to them; absent means none. */
   installments?: InstallmentsState;
+  /** The flexible personal debts and the repayments that reduce them; absent means none. */
+  debts?: DebtsState;
   goals: {
     id: number;
     name: string;

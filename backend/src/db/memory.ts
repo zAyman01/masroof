@@ -29,6 +29,11 @@ import type {
   NewInstallmentSettlementAllocation,
   NewFixedItemRetirement,
   NewScheduledInstallment,
+  NewPersonalDebt,
+  NewPersonalDebtRepayment,
+  PersonalDebt,
+  PersonalDebtRepaymentOrigin,
+  PersonalDebtRepaymentRow,
   ScheduledInstallment,
   ScheduledInstallmentRow,
   Goal,
@@ -86,6 +91,8 @@ type Data = {
   installmentCancellations: (InstallmentCancellation & { userId: number })[];
   installmentSettlements: (Omit<InstallmentSettlement, "date" | "txnDeletedAt"> & { userId: number })[];
   installmentSettlementAllocations: (NewInstallmentSettlementAllocation & { id: number })[];
+  personalDebts: (PersonalDebt & { userId: number })[];
+  personalDebtRepayments: (NewPersonalDebtRepayment & { id: number; createdAt: number })[];
   transactions: TxnRow[];
   spendingChannels: (SpendingChannel & { userId: number })[];
   channelTransfers: (ChannelTransfer & { userId: number })[];
@@ -122,6 +129,8 @@ export class MemoryDb implements Db {
     installmentCancellations: [],
     installmentSettlements: [],
     installmentSettlementAllocations: [],
+    personalDebts: [],
+    personalDebtRepayments: [],
     transactions: [],
     spendingChannels: [],
     channelTransfers: [],
@@ -990,6 +999,8 @@ export class MemoryDb implements Db {
       installment_settlements: ["id", "user_id", "plan_id", "transaction_id", "amount", "created_at"],
       installment_settlement_allocations: ["id", "settlement_id", "schedule_id", "amount"],
       fixed_item_retirements: ["id", "user_id", "fixed_item_id", "name", "category_id", "expected_amount", "retired_at", "retired_from", "plan_id", "request_id", "created_at"],
+      personal_debts: ["id", "user_id", "name", "original_amount", "notes", "created_at"],
+      personal_debt_repayments: ["id", "debt_id", "transaction_id", "amount", "origin", "created_at"],
     };
     return (columns[table] ?? []).includes(column);
   }
@@ -1188,6 +1199,109 @@ export class MemoryDb implements Db {
     this.data.installmentCancellations = this.data.installmentCancellations.filter((row) => row.planId !== id);
     this.data.scheduledInstallments = this.data.scheduledInstallments.filter((row) => row.planId !== id);
     this.data.installmentPlans = this.data.installmentPlans.filter((row) => !(row.userId === userId && row.id === id));
+    return true;
+  }
+
+  private ownedDebtIds(userId: number): Set<number> {
+    return new Set(this.data.personalDebts.filter((debt) => debt.userId === userId).map((debt) => debt.id));
+  }
+
+  async listPersonalDebts(userId: number): Promise<PersonalDebt[]> {
+    const rows = this.data.personalDebts
+      .filter((debt) => debt.userId === userId)
+      .sort((a, b) => a.id - b.id)
+      .map(({ userId: _userId, ...debt }) => debt);
+    return clone(rows);
+  }
+
+  async getPersonalDebt(userId: number, id: number): Promise<PersonalDebt | null> {
+    const debt = this.data.personalDebts.find((row) => row.userId === userId && row.id === id);
+    if (!debt) return null;
+    const { userId: _userId, ...row } = debt;
+    return clone(row);
+  }
+
+  async insertPersonalDebt(userId: number, debt: NewPersonalDebt): Promise<number> {
+    const id = nextId(this.data.personalDebts);
+    this.data.personalDebts.push({ ...clone(debt), userId, id, createdAt: nowSec() });
+    return id;
+  }
+
+  private repaymentRow(
+    userId: number,
+    repayment: { id: number; debtId: number; transactionId: number; amount: number; createdAt: number; origin?: PersonalDebtRepaymentOrigin },
+    withOrigin = false,
+  ): PersonalDebtRepaymentRow | null {
+    if (!this.ownedDebtIds(userId).has(repayment.debtId)) return null;
+    const txn = this.data.transactions.find((row) => row.id === repayment.transactionId && row.userId === userId);
+    if (!txn) return null;
+    return {
+      id: repayment.id,
+      debtId: repayment.debtId,
+      transactionId: repayment.transactionId,
+      amount: repayment.amount,
+      date: txn.date,
+      txnDeletedAt: txn.deletedAt,
+      createdAt: repayment.createdAt,
+      // The ordinary reads leave the origin out: they must work before the column is there.
+      ...(withOrigin ? { origin: repayment.origin ?? "payment" } : {}),
+    };
+  }
+
+  async listPersonalDebtRepayments(userId: number, debtId?: number): Promise<PersonalDebtRepaymentRow[]> {
+    const owned = this.ownedDebtIds(userId);
+    const rows: PersonalDebtRepaymentRow[] = [];
+    for (const repayment of [...this.data.personalDebtRepayments].sort((a, b) => a.id - b.id)) {
+      if (!owned.has(repayment.debtId)) continue;
+      if (debtId !== undefined && repayment.debtId !== debtId) continue;
+      const row = this.repaymentRow(userId, repayment);
+      if (row) rows.push(row);
+    }
+    return clone(rows);
+  }
+
+  async getPersonalDebtRepayment(userId: number, id: number): Promise<PersonalDebtRepaymentRow | null> {
+    const repayment = this.data.personalDebtRepayments.find((row) => row.id === id);
+    return repayment ? clone(this.repaymentRow(userId, repayment)) : null;
+  }
+
+  async getPersonalDebtRepaymentWithOrigin(userId: number, id: number): Promise<PersonalDebtRepaymentRow | null> {
+    const repayment = this.data.personalDebtRepayments.find((row) => row.id === id);
+    return repayment ? clone(this.repaymentRow(userId, repayment, true)) : null;
+  }
+
+  async getPersonalDebtRepaymentByTransaction(
+    userId: number,
+    transactionId: number,
+  ): Promise<PersonalDebtRepaymentRow | null> {
+    const repayment = this.data.personalDebtRepayments.find((row) => row.transactionId === transactionId);
+    return repayment ? clone(this.repaymentRow(userId, repayment)) : null;
+  }
+
+  async insertPersonalDebtRepayment(userId: number, repayment: NewPersonalDebtRepayment): Promise<number> {
+    if (!this.ownedDebtIds(userId).has(repayment.debtId)) throw new Error(`Personal debt not found: ${repayment.debtId}`);
+    if (!this.data.transactions.some((row) => row.id === repayment.transactionId && row.userId === userId)) {
+      throw new Error(`Transaction not found: ${repayment.transactionId}`);
+    }
+    if (this.data.personalDebtRepayments.some((row) => row.transactionId === repayment.transactionId)) {
+      throw Object.assign(new Error("transaction already linked"), { code: "P2002" });
+    }
+    const id = nextId(this.data.personalDebtRepayments);
+    this.data.personalDebtRepayments.push({ ...clone(repayment), origin: repayment.origin ?? "payment", id, createdAt: nowSec() });
+    return id;
+  }
+
+  async updatePersonalDebtRepaymentAmount(userId: number, id: number, amount: number): Promise<boolean> {
+    const repayment = this.data.personalDebtRepayments.find((row) => row.id === id);
+    if (!repayment || !this.ownedDebtIds(userId).has(repayment.debtId)) return false;
+    repayment.amount = amount;
+    return true;
+  }
+
+  async deletePersonalDebtRepayment(userId: number, id: number): Promise<boolean> {
+    const repayment = this.data.personalDebtRepayments.find((row) => row.id === id);
+    if (!repayment || !this.ownedDebtIds(userId).has(repayment.debtId)) return false;
+    this.data.personalDebtRepayments = this.data.personalDebtRepayments.filter((row) => row.id !== id);
     return true;
   }
 

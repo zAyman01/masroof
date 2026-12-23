@@ -1,4 +1,5 @@
 import { addDays, daysElapsed } from "./cycle";
+import { debtImpact, linkedDebtTxnIds } from "./debts";
 import { fixedTotal, safeToSpend } from "./formulas";
 import { installmentImpact, linkedInstallmentTxnIds } from "./installments";
 import type { CycleData, LedgerSnapshot } from "./snapshot";
@@ -15,6 +16,8 @@ export type CyclePoint = {
   fixed: Piasters;
   variable: Piasters;
   installment: Piasters;
+  /** Debt repayments made in this cycle. A flexible debt reserves nothing. */
+  debt: Piasters;
   net: Piasters;
   current: boolean;
 };
@@ -31,7 +34,9 @@ export function runOutDay(s: LedgerSnapshot): number | null {
   const spent = safeToSpend(s);
   const elapsed = daysElapsed(s.today, s.current.cycle);
   if (spent.variable <= 0 || elapsed <= 0) return null;
-  const remaining = spent.income - spent.fixed - spent.goal - spent.variable - spent.installment;
+  // What is left is what Safe-to-Spend says: the debt repayments are part of it, so they shorten
+  // the runway the same way they shorten the cycle's money.
+  const remaining = spent.available;
   const moreDays = remaining > 0 ? Math.floor((remaining * elapsed) / spent.variable) : 0;
   const day = elapsed + moreDays;
   return day >= s.current.cycle.lengthDays ? null : day;
@@ -61,8 +66,14 @@ function pointOf(s: LedgerSnapshot, d: CycleData, current: boolean): CyclePoint 
   const income = sum(d.txns.filter((t) => t.type === "income").map((t) => t.amount));
   const fixed = fixedTotal(s, d.txns, d.cycle);
   const linked = linkedInstallmentTxnIds(s.installments);
-  const variable = sum(d.txns.filter((t) => isVariableExpense(t) && !linked.has(t.id)).map((t) => t.amount));
+  // A debt repayment is budgeted by the debt, not by its category: it is left out of the fixed
+  // envelope and out of the variable sum, and it is counted once, through the debt.
+  const debtLinked = linkedDebtTxnIds(s.debts);
+  const variable = sum(
+    d.txns.filter((t) => isVariableExpense(t) && !linked.has(t.id) && !debtLinked.has(t.id)).map((t) => t.amount),
+  );
   const installment = installmentImpact(s.installments, d.cycle, s.today).total;
+  const debt = debtImpact(s.debts, d.cycle).total;
   return {
     start: d.cycle.start,
     end: d.cycle.end,
@@ -70,7 +81,8 @@ function pointOf(s: LedgerSnapshot, d: CycleData, current: boolean): CyclePoint 
     fixed,
     variable,
     installment,
-    net: income - fixed - variable - installment,
+    debt,
+    net: income - fixed - variable - installment - debt,
     current,
   };
 }

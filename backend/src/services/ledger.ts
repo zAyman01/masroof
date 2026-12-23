@@ -9,6 +9,8 @@ import {
   listInstallmentCancellations,
   listInstallmentPayments,
   listInstallmentSettlementAllocations,
+  listPersonalDebtRepayments,
+  listPersonalDebts,
   listScheduledInstallments,
   listTxns,
   pendingSalary,
@@ -20,6 +22,8 @@ import type { Category, Txn } from "@masroof/domain/types";
 
 import { toInstallmentsState } from "./installment-state";
 import type { InstallmentAttribution } from "./installment-state";
+import { toDebtsState } from "./debt-state";
+import type { DebtAttribution } from "./debt-state";
 
 /**
  * Build the user's ledger snapshot at `today`. Idempotently adds the current cycle's
@@ -34,7 +38,7 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
   const cycles = completedCycles(today, user.payDay, CONFIG.lookbackCycles);
   const rangeStart = cycles.length > 0 ? cycles[cycles.length - 1]!.start : cycle.start;
 
-  const [allTxns, fixedItems, goals, scheduled, installmentPayments, installmentAllocations, installmentCancellations, retirements] = await Promise.all([
+  const [allTxns, fixedItems, goals, scheduled, installmentPayments, installmentAllocations, installmentCancellations, retirements, debts, debtRepayments] = await Promise.all([
     listTxns(db, userId, rangeStart, cycle.end),
     listFixedItems(db, userId),
     listGoals(db, userId),
@@ -43,6 +47,8 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
     listInstallmentSettlementAllocations(db, userId),
     listInstallmentCancellations(db, userId),
     listFixedItemRetirements(db, userId),
+    listPersonalDebts(db, userId),
+    listPersonalDebtRepayments(db, userId),
   ]);
 
   const currentTxns: Txn[] = [];
@@ -88,6 +94,9 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
       allocations: installmentAllocations,
       cancellations: installmentCancellations,
     }),
+    // The flexible debts and the repayments that reduce them: a debt reserves nothing, so only
+    // the repayments that actually happened reach the budget.
+    debts: toDebtsState(debts, debtRepayments),
     goals,
   };
 }
@@ -97,6 +106,7 @@ export function ledgerRows(
   txns: Txn[],
   categories: Record<number, Category>,
   attributions?: Map<number, InstallmentAttribution>,
+  debts?: Map<number, DebtAttribution>,
 ) {
   return [...txns]
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
@@ -116,6 +126,8 @@ export function ledgerRows(
         merchantNorm: t.merchantNorm,
         /** The installment this expense pays, when it is linked to one. */
         installment: attributions?.get(t.id) ?? null,
+        /** The debt this expense repays, when it is linked to one. */
+        debt: debts?.get(t.id) ?? null,
       };
     });
 }

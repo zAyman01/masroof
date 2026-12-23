@@ -1,0 +1,205 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { getCategories } from "@/db/categories";
+import { getDb, migrate, type Db } from "@/db/client";
+import { createUser, updateUser } from "@/db/repo";
+import { buildSnapshot } from "@/services/ledger";
+import {
+  handleGetDebts,
+  handleGetLinkable,
+  handleLinkExpense,
+  handlePayDebt,
+  handlePostDebt,
+  handlePreviewRepayment,
+  handleUndoRepayment,
+  handleUnlinkRepayment,
+  type DebtsDeps,
+} from "./handler";
+
+const TODAY = "2027-01-10";
+let db: Db;
+let userId: number | null;
+let cash: number;
+let categoryId: number;
+const deps = (): DebtsDeps => ({ getDb: () => db, today: () => TODAY });
+
+function request(path: string, body?: unknown): Request {
+  return new Request(`http://localhost/api/debts${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+const debtBody = () => ({ name: "Ahmed", originalAmount: "8,000" });
+
+beforeEach(async () => {
+  db = await getDb(":memory:");
+  await migrate(db);
+  userId = null;
+  const owner = await createUser(db, { name: "Mona", language: "ar", salary: 1_000_000, payDay: 25 });
+  cash = (await db.createSpendingChannel(owner, "Cash", "cash")).id;
+  await updateUser(db, owner, { incomeReceivingChannelId: cash, lastSpendingChannelId: cash });
+  categoryId = (await getCategories(db, owner)).find((category) => category.key === "shopping")!.id;
+  await buildSnapshot(db, owner, TODAY);
+  userId = owner;
+});
+
+describe("/api/debts", () => {
+  it("answers 409 without a profile", async () => {
+    expect((await handleGetDebts(request(""), null, deps())).status).toBe(409);
+    expect((await handlePostDebt(request("", debtBody()), null, deps())).status).toBe(409);
+  });
+
+  it("rejects a malformed today override", async () => {
+    const res = await handleGetDebts(request("?today=2027-02-30"), userId, deps());
+    expect(res.status).toBe(400);
+  });
+
+  it.each([
+    ["missing name", { name: undefined }],
+    ["empty name", { name: "  " }],
+    ["zero amount", { originalAmount: 0 }],
+    ["bad amount", { originalAmount: "abc" }],
+    ["unknown field", { extra: 1 }],
+  ])("rejects %s with 400", async (_label, over) => {
+    const res = await handlePostDebt(request("", { ...debtBody(), ...over }), userId, deps());
+    expect(res.status).toBe(400);
+  });
+
+  it("creates a debt and reads it back", async () => {
+    const created = await handlePostDebt(request("", debtBody()), userId, deps());
+    expect(created.status).toBe(201);
+    const body = (await created.json()) as { debt: { id: number; originalAmount: number; remainingAmount: number } };
+    expect(body.debt.originalAmount).toBe(800_000);
+    expect(body.debt.remainingAmount).toBe(800_000);
+
+    const list = await handleGetDebts(request("?today=2027-01-10"), userId, deps());
+    expect(list.status).toBe(200);
+    const view = (await list.json()) as { debts: unknown[]; reservedThisCycle: number };
+    expect(view.debts).toHaveLength(1);
+    expect(view.reservedThisCycle).toBe(0);
+  });
+
+  it("records a repayment and answers 404 for a debt that is not there", async () => {
+    const created = (await (
+      await handlePostDebt(request("", debtBody()), userId, deps())
+    ).json()) as { debt: { id: number } };
+    const res = await handlePayDebt(
+      request(`/${created.debt.id}/repayments`, {
+        amount: "1,200",
+        date: TODAY,
+        categoryId,
+        spendingChannelId: cash,
+        batchId: "repay-1",
+      }),
+      created.debt.id.toString(),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { repayment: { amount: number } };
+    expect(body.repayment.amount).toBe(120_000);
+
+    const missing = await handlePayDebt(
+      request("/9999/repayments", { amount: "1,200", date: TODAY, categoryId, batchId: "repay-2" }),
+      "9999",
+      userId,
+      deps(),
+    );
+    expect(missing.status).toBe(404);
+  });
+
+  it("answers 400 when the repayment is more than the debt still owes", async () => {
+    const created = (await (
+      await handlePostDebt(request("", debtBody()), userId, deps())
+    ).json()) as { debt: { id: number } };
+    const res = await handlePayDebt(
+      request(`/${created.debt.id}/repayments`, {
+        amount: "9,000",
+        date: TODAY,
+        categoryId,
+        batchId: "repay-3",
+      }),
+      created.debt.id.toString(),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("previews a repayment without writing anything", async () => {
+    const created = (await (
+      await handlePostDebt(request("", debtBody()), userId, deps())
+    ).json()) as { debt: { id: number } };
+    const res = await handlePreviewRepayment(
+      request(`/${created.debt.id}/preview`, { amount: "1,200", date: TODAY, categoryId }),
+      created.debt.id.toString(),
+      userId,
+      deps(),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { remainingBefore: number; remainingAfter: number };
+    expect(body.remainingBefore).toBe(800_000);
+    expect(body.remainingAfter).toBe(680_000);
+  });
+
+  it("offers the expenses to link, and links one of them", async () => {
+    const created = (await (
+      await handlePostDebt(request("", debtBody()), userId, deps())
+    ).json()) as { debt: { id: number } };
+    const [expense] = await db.insertTxns(userId!, "own-expense", [
+      {
+        date: TODAY,
+        amount: 120_000,
+        type: "expense",
+        categoryId,
+        spendingChannelId: cash,
+        merchantNorm: "sibling",
+        note: "",
+        source: "form",
+      },
+    ]);
+
+    const picker = await handleGetLinkable(request(`/${created.debt.id}/linkable`), created.debt.id.toString(), userId, deps());
+    expect(picker.status).toBe(200);
+    const view = (await picker.json()) as { expenses: { id: number }[]; remaining: number };
+    expect(view.expenses.map((expense) => expense.id)).toContain(expense);
+    expect(view.remaining).toBe(800_000);
+
+    const linked = await handleLinkExpense(
+      request(`/${created.debt.id}/link`, { transactionId: expense }),
+      created.debt.id.toString(),
+      userId,
+      deps(),
+    );
+    expect(linked.status).toBe(200);
+    const body = (await linked.json()) as { repayment: { repaymentId: number } };
+    expect(body.repayment.repaymentId).toBeGreaterThan(0);
+
+    const unlinked = await handleUnlinkRepayment(body.repayment.repaymentId.toString(), userId, deps());
+    expect(unlinked.status).toBe(200);
+  });
+
+  it("undoes a repayment and answers 404 for one that is not there", async () => {
+    const created = (await (
+      await handlePostDebt(request("", debtBody()), userId, deps())
+    ).json()) as { debt: { id: number } };
+    const paid = (await (
+      await handlePayDebt(
+        request(`/${created.debt.id}/repayments`, {
+          amount: "1,200",
+          date: TODAY,
+          categoryId,
+          spendingChannelId: cash,
+          batchId: "repay-4",
+        }),
+        created.debt.id.toString(),
+        userId,
+        deps(),
+      )
+    ).json()) as { repayment: { repaymentId: number } };
+
+    expect((await handleUndoRepayment(paid.repayment.repaymentId.toString(), userId, deps())).status).toBe(200);
+    expect((await handleUndoRepayment("9999", userId, deps())).status).toBe(404);
+  });
+});

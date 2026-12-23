@@ -19,9 +19,10 @@ import {
 } from "@/db/repo";
 import { buildSnapshot } from "@/services/ledger";
 import { channelOverview } from "@/services/channel-ledger";
+import { createPersonalDebt, listDebts, payPersonalDebt } from "@/services/debts";
 import { createInstallmentPlan, listDaftar, payInstallment, settleInstallmentPlan } from "@/services/installments";
 import { toInstallmentsState } from "@/services/installment-state";
-import { handleDeleteEntry, handlePatchEntry } from "./[id]/handler";
+import { handleDeleteEntry, handlePatchEntry, type EntryDeps } from "./[id]/handler";
 import { handleEntries, type EntriesDeps } from "./handler";
 
 let db: Db;
@@ -505,8 +506,7 @@ describe("installment payments in the Ledger", () => {
     expect(allocations[0]!.amount).toBe(150_000);
   });
 
-  it("brings a deleted payoff back with every allocation, and refuses one that was replaced", async () => {
-    const { plan, settlement } = await paidOffPlan(TODAY, TODAY, "payoff-restore");
+  it("brings a deleted payoff back with every allocation, and refuses one that was replaced", async () => {    const { plan, settlement } = await paidOffPlan(TODAY, TODAY, "payoff-restore");
     expect((await handleDeleteEntry(String(settlement.transactionId), userId, deps())).status).toBe(200);
     const deleted = await listDaftar(db, userId, TODAY);
     expect(deleted.plans[0]).toMatchObject({ completed: false, remainingAmount: 150_000 });
@@ -531,5 +531,137 @@ describe("installment payments in the Ledger", () => {
     expect(daftar.plans[0]!.remainingAmount).toBe(0);
     expect(await listInstallmentSettlements(db, userId)).toHaveLength(2);
     expect(second.settlementId).not.toBe(settlement.settlementId);
+  });
+});
+
+describe("debt repayments in the Ledger", () => {
+  const TODAY = "2027-01-10";
+  let cash: number;
+
+  beforeEach(async () => {
+    cash = (await db.createSpendingChannel(userId, "Cash", "cash")).id;
+    await updateUser(db, userId, { incomeReceivingChannelId: cash, lastSpendingChannelId: cash });
+    // The salary lands on Cash, so the channel has money to spend.
+    await buildSnapshot(db, userId, TODAY);
+  });
+
+  /** The correction path runs with the server's today, so "the future" is the same everywhere. */
+  const entryDeps = (today: string = TODAY): EntryDeps => ({ getDb: () => db, today: () => today });
+
+  /** A debt of EGP 8,000 with one repayment of EGP 1,200. */
+  async function paidDebt(today: string, batchId: string, over: { amount?: number; date?: string } = {}) {
+    const debt = await createPersonalDebt(db, userId, { name: "Ahmed", originalAmount: 800_000 });
+    const repayment = await payPersonalDebt(
+      db,
+      userId,
+      debt.id,
+      {
+        amount: over.amount ?? 120_000,
+        date: over.date ?? today,
+        categoryId: cat.shopping!,
+        spendingChannelId: cash,
+        batchId,
+      },
+      today,
+    );
+    return { debt, repayment };
+  }
+
+  /** The repayment's expense, as the Ledger holds it. */
+  async function expenseOf(transactionId: number) {
+    return (await listTxns(db, userId, "2026-11-01", "2027-02-28")).find((txn) => txn.id === transactionId);
+  }
+
+  it("follows the repayment when its amount is corrected", async () => {
+    const { repayment } = await paidDebt(TODAY, "debt-amount");
+    // The correction sheet sends the amount in EGP: 600 EGP is 60,000 piastres.
+    const res = await handlePatchEntry(patch({ amount: 600 }), String(repayment.transactionId), userId, entryDeps());
+    expect(res.status).toBe(200);
+
+    expect((await expenseOf(repayment.transactionId))?.amount).toBe(60_000);
+    const view = await listDebts(db, userId, TODAY);
+    expect(view.debts[0]).toMatchObject({ paidAmount: 60_000, remainingAmount: 740_000 });
+  });
+
+  it("rolls back an edit that would pay more than the debt was owed", async () => {
+    const { repayment } = await paidDebt(TODAY, "debt-overpay");
+    const res = await handlePatchEntry(patch({ amount: 9_000 }), String(repayment.transactionId), userId, entryDeps());
+    expect(res.status).toBe(400);
+
+    // Nothing moved: the expense keeps its amount and so does the debt.
+    expect((await expenseOf(repayment.transactionId))?.amount).toBe(120_000);
+    const view = await listDebts(db, userId, TODAY);
+    expect(view.debts[0]).toMatchObject({ paidAmount: 120_000, remainingAmount: 680_000 });
+  });
+
+  it("moves the repayment's cycle when its date is edited, and recomputes both cycles", async () => {
+    const today = "2027-01-26";
+    // The closed cycle has its own salary, so a repayment dated inside it can be paid from it.
+    await ensureSalary(db, userId, cycleFor("2026-12-25", 25), { user: await getUser(db, userId) });
+    await buildSnapshot(db, userId, today);
+    const { repayment } = await paidDebt(today, "debt-cycle", { date: "2027-01-26" });
+    expect((await listDebts(db, userId, today)).paidThisCycle).toBe(120_000);
+
+    // Back-dating the repayment across payday recomputes both cycles.
+    const res = await handlePatchEntry(patch({ date: "2027-01-23" }), String(repayment.transactionId), userId, entryDeps(today));
+    expect(res.status).toBe(200);
+
+    const view = await listDebts(db, userId, today);
+    expect(view.paidThisCycle).toBe(0);
+    expect(view.debts[0]).toMatchObject({ paidAmount: 120_000, remainingAmount: 680_000 });
+    expect(view.debts[0]!.repayments[0]!.date).toBe("2027-01-23");
+  });
+
+  it("refuses to move a debt repayment into the future, and changes nothing", async () => {
+    const { repayment } = await paidDebt(TODAY, "debt-future");
+    const res = await handlePatchEntry(patch({ date: "2027-02-01" }), String(repayment.transactionId), userId, entryDeps());
+    expect(res.status).toBe(400);
+
+    expect((await expenseOf(repayment.transactionId))?.date).toBe(TODAY);
+    expect((await listDebts(db, userId, TODAY)).paidThisCycle).toBe(120_000);
+  });
+
+  it("still lets an ordinary expense and an installment payment be dated ahead", async () => {
+    const [ordinary] = await db.insertTxns(userId, "ordinary-ahead", [
+      {
+        date: TODAY,
+        amount: 10_000,
+        type: "expense",
+        categoryId: cat.groceries!,
+        spendingChannelId: cash,
+        merchantNorm: "shop",
+        note: "",
+        source: "form",
+      },
+    ]);
+    expect((await handlePatchEntry(patch({ date: "2027-01-20" }), String(ordinary), userId, entryDeps())).status).toBe(200);
+
+    const plan = await createInstallmentPlan(db, userId, TODAY, {
+      name: "Phone",
+      categoryId: cat.shopping!,
+      monthlyAmount: 150_000,
+      nextDueDate: "2027-01-24",
+      paymentsRemaining: 1,
+    });
+    const payment = await payInstallment(
+      db,
+      userId,
+      plan.id,
+      { amount: 150_000, date: TODAY, batchId: "ahead", categoryId: cat.shopping!, spendingChannelId: cash },
+      TODAY,
+    );
+    expect((await handlePatchEntry(patch({ date: "2027-01-20" }), String(payment.transactionId), userId, entryDeps())).status).toBe(200);
+  });
+
+  it("keeps a debt repayment an expense", async () => {
+    const { repayment } = await paidDebt(TODAY, "debt-income");
+    const res = await handlePatchEntry(
+      patch({ type: "income", categoryKey: "salary" }),
+      String(repayment.transactionId),
+      userId,
+      entryDeps(),
+    );
+    expect(res.status).toBe(400);
+    expect((await expenseOf(repayment.transactionId))?.type).toBe("expense");
   });
 });

@@ -65,6 +65,7 @@ import {
   runChannelLedgerTransaction,
 } from "./channel-ledger";
 import { buildSnapshot } from "./ledger";
+import { linkedExpenseIds } from "./debt-state";
 import { InstallmentValidationError, linkedRowRoom, toInstallmentsState } from "./installment-state";
 import type { InstallmentAttribution } from "./installment-state";
 
@@ -1128,10 +1129,11 @@ export async function listLinkableExpenses(
     : state.rows.find((row) => row.id === input.rowId && !row.voided) ?? null;
   const unpaid = target ? unpaidPortion(target.plannedAmount, paid.get(target.id) ?? 0) : 0;
 
-  const linked = new Set(state.payments.map((payment) => payment.transactionId));
-  const [txns, lookups] = await Promise.all([
+  const [txns, lookups, linked] = await Promise.all([
     listTxns(db, userId, ALL_DATES.from, ALL_DATES.to),
     ledgerLookups(db, userId),
+    // An expense pays one thing at a time: an installment, a payoff or a debt.
+    linkedExpenseIds(db, userId),
   ]);
   const needle = input.search?.trim().toLowerCase() ?? "";
   const matched = txns
@@ -1237,6 +1239,10 @@ export async function linkInstallmentExpense(
     // One expense pays one plan: an expense that already paid a plan off cannot pay another row.
     if (await tx.getInstallmentSettlementByTransaction(userId, input.transactionId)) {
       throw new InstallmentConflictError("this expense already paid an installment plan off");
+    }
+    // One expense pays one thing: an installment that already pays a debt cannot pay a row too.
+    if (await tx.getPersonalDebtRepaymentByTransaction(userId, input.transactionId)) {
+      throw new InstallmentConflictError("this expense already pays a debt");
     }
     // The room the row has left.
     const payments = await listInstallmentPayments(tx, userId, planId);

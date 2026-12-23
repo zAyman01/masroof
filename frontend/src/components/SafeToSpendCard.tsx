@@ -19,6 +19,7 @@ export function SafeToSpendCard({ s, t, lang }: { s: SafeToSpend; t: Dict; lang:
     { label: t.income, value: s.income, sign: "" },
     { label: t.fixed, value: s.fixed, sign: "−" },
     ...(s.installment > 0 ? [{ label: t.installmentLabel, value: s.installment, sign: "−" as const }] : []),
+    ...(s.debt > 0 ? [{ label: t.debtLabel, value: s.debt, sign: "−" as const }] : []),
     { label: t.goal, value: s.goal, sign: "−" },
     { label: t.variable, value: s.variable, sign: "−" },
   ];

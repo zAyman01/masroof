@@ -34,13 +34,14 @@ function subscribeHash(onChange: () => void): () => void {
 }
 
 /**
- * The sheet that corrects a linked installment payment: its amount, its date and its category.
+ * The sheet that corrects a linked payment: an installment payment or a debt repayment. Its
+ * amount, its date and its category.
  *
- * The correction keeps the link, so the amount cannot pass what the installment still collects, and
- * the date decides the Pay Cycle the payment counts in. The channel stays where the row's own
- * picker put it.
+ * The correction keeps the link, so the amount cannot pass what the installment still collects or
+ * what the debt still owes, and the date decides the Pay Cycle the payment counts in. The channel
+ * stays where the row's own picker put it.
  */
-function InstallmentPaymentSheet({
+function LinkedPaymentSheet({
   row,
   t,
   lang,
@@ -65,6 +66,8 @@ function InstallmentPaymentSheet({
   const [categoryKey, setCategoryKey] = useState(row.categoryKey);
   // A payoff paid a whole plan off: its amount is locked to the remainders it covers.
   const payoff = (row.installment?.allocations?.length ?? 0) > 1;
+  // A debt repayment is corrected for its own debt: the sheet names the debt, not a row.
+  const debt = row.debt ?? null;
 
   useEffect(() => {
     const element = dialog.current;
@@ -91,11 +94,17 @@ function InstallmentPaymentSheet({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="installment-edit-title" className="font-hand text-2xl">
-              {t.ledgerEditTitle}
+              {debt ? t.debtPayTitle : t.ledgerEditTitle}
             </h2>
             <p className="text-sm text-ink-2 wrap-anywhere">
-              {row.installment?.planName} ·{" "}
-              {payoff ? t.daftarPayoff : `${t.ledgerEditRow} ${row.installment?.sequence}`}
+              {debt ? (
+                debt.debtName
+              ) : (
+                <>
+                  {row.installment?.planName} ·{" "}
+                  {payoff ? t.daftarPayoff : `${t.ledgerEditRow} ${row.installment?.sequence}`}
+                </>
+              )}
             </p>
           </div>
           <button
@@ -187,7 +196,7 @@ export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: 
   const [assignEntryChannel] = useAssignEntryChannelMutation();
   const [restoreEntry] = useRestoreEntryMutation();
   const [deleteEntry] = useDeleteEntryMutation();
-  // The linked installment payments get a correction sheet: an ordinary expense keeps the row's
+  // The linked payments get a correction sheet: an ordinary expense keeps the row's
   // channel, delete and undo only.
   const [editing, setEditing] = useState<LedgerRow | null>(null);
   const [editError, setEditError] = useState<DictKey | null>(null);
@@ -275,7 +284,7 @@ export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: 
     }
   }
 
-  /** Corrects a linked installment payment: the amount, the date and the category it carries. */
+  /** Corrects a linked payment: the amount, the date and the category it carries. */
   async function saveInstallment(values: InstallmentEditValues) {
     if (!editing) return;
     const problem = installmentEditProblem(values);
@@ -319,7 +328,7 @@ export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: 
           chatByTxn={chatByTxn}
           action={(r) => (
             <div className="flex items-center">
-              {r.installment && (
+              {(r.installment || r.debt) && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -353,7 +362,7 @@ export function Ledger({ rows, t, lang, title, total = false, userId }: { rows: 
       )}
 
       {editing && (
-        <InstallmentPaymentSheet
+        <LinkedPaymentSheet
           row={editing}
           t={t}
           lang={lang}

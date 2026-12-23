@@ -1,0 +1,299 @@
+import { z } from "zod";
+import { getDb, type Db } from "@/db/client";
+import { isRealDate, resolveToday, todayCairo } from "@/lib/today";
+import { toPiasters } from "@masroof/domain/money";
+import {
+  createPersonalDebt,
+  DebtConflictError,
+  DebtNotFoundError,
+  DebtValidationError,
+  listDebts,
+  listLinkableDebtExpenses,
+  linkDebtExpense,
+  payPersonalDebt,
+  previewDebtRepayment,
+  undoDebtRepayment,
+  unlinkDebtRepayment,
+  type LinkableCursor,
+} from "@/services/debts";
+import { isChannelLedgerConflict } from "@/services/channel-ledger";
+import { channelConflictResponse } from "@/routes/channel-conflict";
+
+export type DebtsDeps = { getDb: () => Db | Promise<Db>; today: () => string };
+
+export const defaultDeps: DebtsDeps = { getDb: () => getDb(), today: () => todayCairo() };
+
+/** EGP as a number or string ("1,250.50", "١٢٥٠") -> piasters. */
+const egp = z.union([z.number(), z.string()]).transform((value, ctx) => {
+  try {
+    return toPiasters(value);
+  } catch {
+    ctx.addIssue({ code: "custom", message: "invalid EGP amount" });
+    return z.NEVER;
+  }
+});
+
+const positiveEgp = egp.refine((piasters) => piasters > 0, "amount must be positive");
+const date = z.string().refine(isRealDate, "date must be a real YYYY-MM-DD date");
+
+/** A new debt: the person it is owed to, the amount it was owed for and an optional note. */
+const createSchema = z.strictObject({
+  name: z.string().trim().min(1).max(60),
+  originalAmount: positiveEgp,
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+/** What a repayment would do: its amount, its date and the category it carries. */
+const previewSchema = z.strictObject({
+  amount: positiveEgp.optional(),
+  date,
+  categoryId: z.number().int().positive().optional(),
+});
+
+/** The repayment itself: the amount, the date, the category, the channel and the batch. */
+const paySchema = z.strictObject({
+  amount: positiveEgp,
+  date,
+  categoryId: z.number().int().positive(),
+  spendingChannelId: z.number().int().positive().nullable().optional(),
+  batchId: z.string().min(1).max(100),
+});
+
+/** Linking an expense the user already recorded: the expense itself. */
+const linkSchema = z.strictObject({
+  transactionId: z.number().int().positive(),
+});
+
+function error(status: number, message: string): Response {
+  return Response.json({ error: message }, { status });
+}
+
+function failure(e: unknown, what: string): Response {
+  if (e instanceof DebtValidationError) return error(400, e.message);
+  if (e instanceof DebtConflictError) return error(409, e.message);
+  if (e instanceof DebtNotFoundError) return error(404, "not found");
+  if (isChannelLedgerConflict(e)) return channelConflictResponse(e);
+  console.error(`debts ${what} failed`, e instanceof Error ? e.name : typeof e);
+  return error(500, `could not ${what} the debt`);
+}
+
+function parseId(raw: string): number | null {
+  return /^\d{1,15}$/.test(raw) ? Number(raw) : null;
+}
+
+/** An optional id in a query string: absent is fine, a broken one is not. */
+function optionalId(raw: string | null): number | null | undefined {
+  if (raw === null || raw === "") return undefined;
+  return parseId(raw);
+}
+
+/** The page cursor: `<date>|<id>`, the rows older than that one. */
+function parseCursor(raw: string | null): LinkableCursor | null {
+  if (!raw) return null;
+  const separator = raw.indexOf("|");
+  if (separator <= 0) return null;
+  const date = raw.slice(0, separator);
+  const id = Number(raw.slice(separator + 1));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return { date, id };
+}
+
+async function jsonBody(req: Request): Promise<unknown | null> {
+  try {
+    return await req.json();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * GET /api/debts?today=YYYY-MM-DD -> the debts: what they were owed for, what was repaid and what
+ * is left.
+ */
+export async function handleGetDebts(req: Request, userId: number | null, deps: DebtsDeps = defaultDeps): Promise<Response> {
+  if (userId === null) return error(409, "no profile");
+  const today = resolveToday(new URL(req.url).searchParams.get("today") ?? undefined);
+  if (today === null) return error(400, "today must be YYYY-MM-DD");
+  try {
+    return Response.json(await listDebts(await deps.getDb(), userId, today));
+  } catch (e) {
+    return failure(e, "read");
+  }
+}
+
+/**
+ * POST /api/debts `{ name, originalAmount (EGP), notes? }` -> 201 `{ debt }`.
+ *
+ * Creating a debt records no funds: no expense, no income and no channel movement.
+ */
+export async function handlePostDebt(req: Request, userId: number | null, deps: DebtsDeps = defaultDeps): Promise<Response> {
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = createSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid debt body");
+  try {
+    const debt = await createPersonalDebt(await deps.getDb(), userId, parsed.data);
+    return Response.json({ debt }, { status: 201 });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+/**
+ * POST /api/debts/:id/preview `{ amount?, date, categoryId? }` -> what the repayment would do:
+ * what the debt still owes before and after, the Pay Cycle it counts in and Safe-to-Spend.
+ */
+export async function handlePreviewRepayment(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = previewSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid preview body");
+  try {
+    return Response.json(await previewDebtRepayment(await deps.getDb(), userId, id, parsed.data, deps.today()));
+  } catch (e) {
+    return failure(e, "preview");
+  }
+}
+
+/**
+ * POST /api/debts/:id/repayments `{ amount (EGP), date, categoryId, spendingChannelId?, batchId }`
+ * -> `{ repayment }`. Saves one Ledger expense and debits the channel once, atomically.
+ * A replayed `batchId` returns the first call's repayment.
+ */
+export async function handlePayDebt(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = paySchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid repayment body");
+  try {
+    const repayment = await payPersonalDebt(await deps.getDb(), userId, id, parsed.data, deps.today());
+    return Response.json({ repayment });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+/**
+ * GET /api/debts/:id/linkable?search&categoryId&channelId
+ * -> the expenses the user can repay the debt with, with what each one is.
+ */
+export async function handleGetLinkable(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const params = new URL(req.url).searchParams;
+  const categoryId = optionalId(params.get("categoryId"));
+  if (categoryId === null) return error(400, "invalid id");
+  const channelRaw = params.get("channelId");
+  let channelId: number | "unassigned" | undefined;
+  if (channelRaw === "unassigned") channelId = "unassigned";
+  else if (channelRaw !== null && channelRaw !== "") {
+    const parsed = parseId(channelRaw);
+    if (parsed === null) return error(400, "invalid id");
+    channelId = parsed;
+  }
+  const search = params.get("search") ?? undefined;
+  const cursor = parseCursor(params.get("cursor"));
+  try {
+    const view = await listLinkableDebtExpenses(await deps.getDb(), userId, id, {
+      categoryId,
+      channelId,
+      search,
+      cursor: cursor ?? undefined,
+    }, deps.today());
+    return Response.json(view);
+  } catch (e) {
+    return failure(e, "read");
+  }
+}
+
+/**
+ * POST /api/debts/:id/link `{ transactionId }` -> `{ repayment }`.
+ * Links a Ledger expense the user already recorded to the debt, in full. The expense keeps its
+ * fields and its channel is not charged again.
+ */
+export async function handleLinkExpense(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = linkSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid link body");
+  try {
+    const repayment = await linkDebtExpense(await deps.getDb(), userId, id, parsed.data, deps.today());
+    return Response.json({ repayment });
+  } catch (e) {
+    return failure(e, "link");
+  }
+}
+
+/**
+ * POST /api/debts/repayments/:repaymentId/undo -> immediate Undo: removes the link, and reverses
+ * the expense when the debt created it.
+ */
+export async function handleUndoRepayment(
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    const ok = await undoDebtRepayment(await deps.getDb(), userId, id, deps.today());
+    if (!ok) return error(404, "not found");
+    return Response.json({ id });
+  } catch (e) {
+    return failure(e, "undo");
+  }
+}
+
+/**
+ * POST /api/debts/repayments/:repaymentId/unlink -> removes the link and keeps the expense:
+ * it goes back to being ordinary spending.
+ */
+export async function handleUnlinkRepayment(
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    const ok = await unlinkDebtRepayment(await deps.getDb(), userId, id);
+    if (!ok) return error(404, "not found");
+    return Response.json({ id });
+  } catch (e) {
+    return failure(e, "unlink");
+  }
+}

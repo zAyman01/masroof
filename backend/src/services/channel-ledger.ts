@@ -15,6 +15,7 @@ import type {
   SpendingChannel,
 } from "../db/types";
 import { todayCairo } from "../lib/today";
+import { assertRestoredDebtRepaymentFits } from "./debt-state";
 import { InstallmentValidationError, linkedRowRoom, settlementFitsRows } from "./installment-state";
 
 export type ChannelConflictReason =
@@ -165,7 +166,7 @@ export async function undoChannelAwareTxns(db: Db, userId: number, idsToDelete: 
     for (const id of restoreIds) {
       const existing = await tx.getTxnChannelState(userId, id);
       if (!existing || existing.deletedAt === null) continue;
-      await assertRestoredPaymentFitsRow(tx, userId, id);
+      await assertRestoredPaymentFits(tx, userId, id);
       await tx.restoreTxn(userId, id);
       affectedDates.push(existing.date);
     }
@@ -179,7 +180,7 @@ export async function restoreChannelAwareTxn(db: Db, userId: number, id: number)
     const existing = await tx.getTxnChannelState(userId, id);
     if (!existing) return false;
     if (existing.deletedAt === null) return true;
-    await assertRestoredPaymentFitsRow(tx, userId, id);
+    await assertRestoredPaymentFits(tx, userId, id);
     await tx.restoreTxn(userId, id);
     await validateAffectedPayCycles(tx, userId, [existing.date]);
     return true;
@@ -187,16 +188,18 @@ export async function restoreChannelAwareTxn(db: Db, userId: number, id: number)
 }
 
 /**
- * A restored installment payment counts again: it must fit the row it pays, or the row would
- * collect more than it plans and the channel would be debited a second time. The check runs inside
- * the transaction, so a refused restore leaves the expense deleted and the channel untouched.
+ * A restored payment counts again: it must fit the installment it pays or the debt it repays, or
+ * the row would collect more than it plans, the debt more than it was owed, and the channel would
+ * be debited a second time. The check runs inside the transaction, so a refused restore leaves the
+ * expense deleted and the channel untouched.
  */
-async function assertRestoredPaymentFitsRow(tx: Db, userId: number, transactionId: number): Promise<void> {
+async function assertRestoredPaymentFits(tx: Db, userId: number, transactionId: number): Promise<void> {
   // A payoff is one expense spread over several rows: every row it covers is checked before the
   // expense comes back, so the restore is all-or-none.
   if (!(await settlementFitsRows(tx, userId, transactionId))) {
     throw new InstallmentValidationError("this payment is more than the installment it pays");
   }
+  await assertRestoredDebtRepaymentFits(tx, userId, transactionId);
   const room = await linkedRowRoom(tx, userId, transactionId);
   if (!room) return;
   if (room.paid + room.amount > room.plannedAmount) {

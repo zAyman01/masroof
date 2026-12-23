@@ -11,8 +11,6 @@ import {
   insertInstallmentPlan,
   insertScheduledInstallments,
   listFixedItems,
-  listInstallmentPayments,
-  listInstallmentSettlements,
   listScheduledInstallments,
   listTxns,
   type FixedItem,
@@ -35,6 +33,7 @@ import {
   runChannelLedgerTransaction,
 } from "./channel-ledger";
 import { buildSnapshot } from "./ledger";
+import { linkedExpenseIds } from "./debt-state";
 import {
   InstallmentConflictError,
   InstallmentNotFoundError,
@@ -316,6 +315,9 @@ async function resolvePayment(
     if (await db.getInstallmentPaymentByTransaction(userId, expense.id)) {
       throw new InstallmentConflictError("this expense already pays an installment");
     }
+    if (await db.getPersonalDebtRepaymentByTransaction(userId, expense.id)) {
+      throw new InstallmentConflictError("this expense already pays a debt");
+    }
     if (expense.amount > unpaid) {
       throw new InstallmentValidationError("this expense is more than the installment's unpaid amount");
     }
@@ -512,11 +514,10 @@ async function linkableExpenses(
     listTxns(db, userId, cycle.start, cycle.end),
     getCategories(db, userId),
     db.listSpendingChannels(userId, true),
-    listInstallmentPayments(db, userId),
+    // An expense pays one thing at a time: an installment, a payoff or a debt.
+    linkedExpenseIds(db, userId),
   ]);
-  const linked = new Set(links.map((link) => link.transactionId));
-  const settlements = await listInstallmentSettlements(db, userId);
-  for (const settlement of settlements) linked.add(settlement.transactionId);
+  const linked = links;
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const channelById = new Map(channels.map((channel) => [channel.id, channel.kindName]));
   return txns

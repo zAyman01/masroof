@@ -48,6 +48,10 @@ import type {
   NewInstallmentSettlementAllocation,
   NewFixedItemRetirement,
   NewScheduledInstallment,
+  NewPersonalDebt,
+  NewPersonalDebtRepayment,
+  PersonalDebt,
+  PersonalDebtRepaymentRow,
   ScheduledInstallment,
   ScheduledInstallmentRow,
   Goal,
@@ -89,6 +93,9 @@ const SETTLEMENT_TABLE = "installment_settlements";
 const ALLOCATION_TABLE = "installment_settlement_allocations";
 /** The table the Fixed Costs moved into installment plans are recorded in. */
 const RETIREMENT_TABLE = "fixed_item_retirements";
+/** The tables the flexible personal debts added by hand. */
+const DEBT_TABLE = "personal_debts";
+const DEBT_REPAYMENT_TABLE = "personal_debt_repayments";
 
 /** PostgreSQL implementation of the repository seam, backed by generated Prisma Client. */
 type TxnRow = {
@@ -139,6 +146,65 @@ const INSTALLMENT_PAYMENT_SELECT_WITH_ORIGIN = {
   ...INSTALLMENT_PAYMENT_SELECT,
   origin: true,
 } as const;
+
+/**
+ * The columns of a debt repayment, without the origin.
+ *
+ * The origin column is added by hand (ADR 0015), so the ordinary reads name the columns they
+ * need: a query that leaves the origin out still runs on a database where the column is not there
+ * yet.
+ */
+const DEBT_REPAYMENT_SELECT = {
+  id: true,
+  debtId: true,
+  transactionId: true,
+  amount: true,
+  createdAt: true,
+  transaction: { select: { date: true, deletedAt: true } },
+} as const;
+
+const DEBT_REPAYMENT_SELECT_WITH_ORIGIN = {
+  ...DEBT_REPAYMENT_SELECT,
+  origin: true,
+} as const;
+
+function toPersonalDebt(row: {
+  id: number;
+  name: string;
+  originalAmount: number;
+  notes: string | null;
+  createdAt: number;
+}): PersonalDebt {
+  return {
+    id: row.id,
+    name: row.name,
+    originalAmount: row.originalAmount,
+    notes: row.notes,
+    createdAt: row.createdAt,
+  };
+}
+
+function toPersonalDebtRepayment(row: {
+  id: number;
+  debtId: number;
+  transactionId: number;
+  amount: number;
+  createdAt: number;
+  origin?: string;
+  transaction: { date: string; deletedAt: number | null };
+}): PersonalDebtRepaymentRow {
+  return {
+    id: row.id,
+    debtId: row.debtId,
+    transactionId: row.transactionId,
+    amount: row.amount,
+    date: row.transaction.date,
+    txnDeletedAt: row.transaction.deletedAt,
+    createdAt: row.createdAt,
+    // Only the origin-aware read fills it in; the ordinary reads leave it out.
+    ...(row.origin === undefined ? {} : { origin: row.origin === "link" ? ("link" as const) : ("payment" as const) }),
+  };
+}
 
 function toTxn(t: TxnRow): Txn {
   return {
@@ -1468,6 +1534,124 @@ export class PrismaDb implements Db {
     const settlements = plan.settlements?.length ?? 0;
     if (links > 0 || allocations > 0 || settlements > 0) return false;
     const result = await this.client.installmentPlan.deleteMany({ where: { id, userId } });
+    return result.count > 0;
+  }
+
+  /**
+   * The user's flexible personal debts.
+   *
+   * The tables are added by hand, so the read asks the catalog instead of querying a table that is
+   * not there: before the migration no debt was ever created, so the list is empty.
+   */
+  async listPersonalDebts(userId: number): Promise<PersonalDebt[]> {
+    if (!(await this.optionalRelationExists(DEBT_TABLE, "original_amount"))) return [];
+    const rows = await this.client.personalDebt.findMany({ where: { userId }, orderBy: { id: "asc" } });
+    return rows.map(toPersonalDebt);
+  }
+
+  async getPersonalDebt(userId: number, id: number): Promise<PersonalDebt | null> {
+    if (!(await this.optionalRelationExists(DEBT_TABLE, "original_amount"))) return null;
+    const row = await this.client.personalDebt.findFirst({ where: { id, userId } });
+    return row ? toPersonalDebt(row) : null;
+  }
+
+  async insertPersonalDebt(userId: number, debt: NewPersonalDebt): Promise<number> {
+    const row = await this.client.personalDebt.create({
+      data: {
+        userId,
+        name: debt.name,
+        originalAmount: debt.originalAmount,
+        notes: debt.notes,
+        createdAt: nowSec(),
+      },
+      select: { id: true },
+    });
+    return row.id;
+  }
+
+  /**
+   * The repayments of the user's debts.
+   *
+   * The table is added by hand, so the read asks the catalog first: before the migration no
+   * repayment was ever recorded, so the list is empty.
+   */
+  async listPersonalDebtRepayments(userId: number, debtId?: number): Promise<PersonalDebtRepaymentRow[]> {
+    if (!(await this.optionalRelationExists(DEBT_REPAYMENT_TABLE, "amount"))) return [];
+    const rows = await this.client.personalDebtRepayment.findMany({
+      where: { debt: { userId, ...(debtId === undefined ? {} : { id: debtId }) } },
+      orderBy: { id: "asc" },
+      select: DEBT_REPAYMENT_SELECT,
+    });
+    return rows.map(toPersonalDebtRepayment);
+  }
+
+  async getPersonalDebtRepayment(userId: number, id: number): Promise<PersonalDebtRepaymentRow | null> {
+    if (!(await this.optionalRelationExists(DEBT_REPAYMENT_TABLE, "amount"))) return null;
+    const row = await this.client.personalDebtRepayment.findFirst({
+      where: { id, debt: { userId } },
+      select: DEBT_REPAYMENT_SELECT,
+    });
+    return row ? toPersonalDebtRepayment(row) : null;
+  }
+
+  async getPersonalDebtRepaymentByTransaction(
+    userId: number,
+    transactionId: number,
+  ): Promise<PersonalDebtRepaymentRow | null> {
+    if (!(await this.optionalRelationExists(DEBT_REPAYMENT_TABLE, "amount"))) return null;
+    const row = await this.client.personalDebtRepayment.findFirst({
+      where: { transactionId, transaction: { userId } },
+      select: DEBT_REPAYMENT_SELECT,
+    });
+    return row ? toPersonalDebtRepayment(row) : null;
+  }
+
+  async getPersonalDebtRepaymentWithOrigin(userId: number, id: number): Promise<PersonalDebtRepaymentRow | null> {
+    if (!(await this.optionalRelationExists(DEBT_REPAYMENT_TABLE, "amount"))) return null;
+    const row = await this.client.personalDebtRepayment.findFirst({
+      where: { id, debt: { userId } },
+      select: DEBT_REPAYMENT_SELECT_WITH_ORIGIN,
+    });
+    return row ? toPersonalDebtRepayment(row) : null;
+  }
+
+  async insertPersonalDebtRepayment(userId: number, repayment: NewPersonalDebtRepayment): Promise<number> {
+    const [debt, transaction] = await Promise.all([
+      this.client.personalDebt.findFirst({ where: { id: repayment.debtId, userId }, select: { id: true } }),
+      this.client.transaction.findFirst({ where: { id: repayment.transactionId, userId }, select: { id: true } }),
+    ]);
+    if (!debt) throw new Error(`Personal debt not found: ${repayment.debtId}`);
+    if (!transaction) throw new Error(`Transaction not found: ${repayment.transactionId}`);
+    try {
+      const row = await this.client.personalDebtRepayment.create({
+        data: {
+          debtId: repayment.debtId,
+          transactionId: repayment.transactionId,
+          amount: repayment.amount,
+          origin: repayment.origin ?? "payment",
+          createdAt: nowSec(),
+        },
+        select: { id: true },
+      });
+      return row.id;
+    } catch (e) {
+      if (pgUniqueViolation(e)) throw Object.assign(new Error("transaction already linked"), { code: "P2002" });
+      throw e;
+    }
+  }
+
+  async updatePersonalDebtRepaymentAmount(userId: number, id: number, amount: Piasters): Promise<boolean> {
+    const result = await this.client.personalDebtRepayment.updateMany({
+      where: { id, debt: { userId } },
+      data: { amount },
+    });
+    return result.count > 0;
+  }
+
+  async deletePersonalDebtRepayment(userId: number, id: number): Promise<boolean> {
+    const result = await this.client.personalDebtRepayment.deleteMany({
+      where: { id, debt: { userId } },
+    });
     return result.count > 0;
   }
 

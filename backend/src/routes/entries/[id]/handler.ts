@@ -4,7 +4,7 @@ import { getDb, type Db } from "@/db/client";
 import { getTxn, listTxns, setMerchantMemory } from "@/db/repo";
 import { toPiasters } from "@masroof/domain/money";
 import { normalizeMerchant } from "@masroof/domain/text";
-import { isRealDate } from "@/lib/today";
+import { isRealDate, todayCairo } from "@/lib/today";
 import {
   deleteChannelAwareTxn,
   deleteChannelAwareTxns,
@@ -15,11 +15,12 @@ import {
   type ChannelAwareTxnPatch,
 } from "@/services/channel-ledger";
 import { InstallmentValidationError, syncInstallmentPaymentAmount } from "@/services/installments";
+import { DebtValidationError, syncDebtRepaymentAmount } from "@/services/debt-state";
 import { channelConflictResponse } from "@/routes/channel-conflict";
 
-export type EntryDeps = { getDb: () => Db | Promise<Db> };
+export type EntryDeps = { getDb: () => Db | Promise<Db>; today?: () => string };
 
-export const defaultDeps: EntryDeps = { getDb: () => getDb() };
+export const defaultDeps: EntryDeps = { getDb: () => getDb(), today: () => todayCairo() };
 
 const positiveEgp = z.union([z.number(), z.string()]).transform((v, ctx) => {
   try {
@@ -107,7 +108,7 @@ export async function handlePatchEntry(
     await runChannelLedgerTransaction(db, userId, async (tx) => {
       const existing = await findOwnedTxn(tx, userId, id);
       if (!existing) throw new EntryNotFound();
-      await applyEntryEdit({ tx, userId, id, existing, edit });
+      await applyEntryEdit({ tx, userId, id, existing, edit, today: deps.today?.() ?? todayCairo() });
     });
     return Response.json({ id });
   } catch (e) {
@@ -146,20 +147,40 @@ async function findOwnedTxn(tx: Db, userId: number, id: number): Promise<Existin
   return getTxn(tx, userId, id);
 }
 
-type ApplyEntryEditRequest = { tx: Db; userId: number; id: number; existing: ExistingTxn; edit: Edit };
+type ApplyEntryEditRequest = {
+  tx: Db;
+  userId: number;
+  id: number;
+  existing: ExistingTxn;
+  edit: Edit;
+  /** Today, so a debt repayment cannot be moved into the future. */
+  today: string;
+};
 
 async function applyEntryEdit(request: ApplyEntryEditRequest): Promise<void> {
-  const { tx, userId, id, existing, edit } = request;
+  const { tx, userId, id, existing, edit, today } = request;
   const categories = await getCategories(tx, userId);
   const nextType = edit.type ?? existing.type;
   let nextCategoryId = existing.categoryId;
   // A payoff is one expense spread over several rows: its amount and its allocations are locked,
   // so the amount cannot change and the expense never becomes income.
   const settlement = await tx.getInstallmentSettlementByTransaction(userId, id);
+  // A debt repayment is an expense: it reduces what the debt owes, so it never becomes income.
+  const repayment = await tx.getPersonalDebtRepaymentByTransaction(userId, id);
 
   // An installment payment is an expense: it pays a row of a plan, so it never becomes income.
-  if (edit.type === "income" && (settlement || (await tx.getInstallmentPaymentByTransaction(userId, id)))) {
-    throw new InstallmentValidationError("an installment payment stays an expense");
+  if (
+    edit.type === "income" &&
+    (settlement || repayment || (await tx.getInstallmentPaymentByTransaction(userId, id)))
+  ) {
+    throw new InstallmentValidationError("a linked payment stays an expense");
+  }
+
+  // A debt repayment is money that was already spent: it cannot be moved into the future, or the
+  // debt would stop owing what it owes today. An ordinary expense and an installment payment may
+  // still be dated ahead.
+  if (repayment && edit.date !== undefined && edit.date > today) {
+    throw new DebtValidationError("a debt repayment cannot be dated in the future");
   }
 
   if (edit.categoryKey !== undefined) {
@@ -189,6 +210,9 @@ async function applyEntryEdit(request: ApplyEntryEditRequest): Promise<void> {
       throw new InstallmentValidationError("a payoff amount cannot be changed");
     }
     await syncInstallmentPaymentAmount(tx, userId, id, patch.amount);
+    // A debt repayment follows its expense too: the amount moves with it, and an edit that would
+    // pay more than the debt was owed is refused before the expense changes.
+    await syncDebtRepaymentAmount(tx, userId, id, patch.amount);
   }
   if (!(await updateChannelAwareTxnInTransaction(tx, userId, id, patch))) throw new EntryNotFound();
 
@@ -209,6 +233,7 @@ function isInvalidEntry(error: unknown): boolean {
 function entryFailure(error: unknown, operation: string): Response {
   if (isChannelLedgerConflict(error)) return channelConflictResponse(error);
   if (error instanceof InstallmentValidationError) return error400(error);
+  if (error instanceof DebtValidationError) return error400(error);
   if (isInvalidEntry(error)) return error400(error);
   console.error("entry update failed", operation, error instanceof Error ? error.name : typeof error);
   return error500();

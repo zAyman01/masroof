@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { Ban, Check, CircleCheck, Link2, PencilLine, ReceiptText, RotateCcw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { LinkExpenseSheet } from "@/components/daftar/LinkExpenseSheet";
+import { DebtCard } from "@/components/daftar/DebtCard";
+import { DebtForm } from "@/components/daftar/DebtForm";
+import { DebtLinkSheet } from "@/components/daftar/DebtLinkSheet";
+import { DebtPaymentSheet } from "@/components/daftar/DebtPaymentSheet";
 import { PlanActionsSheet, type PlanAction } from "@/components/daftar/PlanActionsSheet";
 import { PlanForm } from "@/components/daftar/PlanForm";
 import { CategoryPicker } from "@/components/CategoryPicker";
@@ -24,12 +28,14 @@ import { formatMoney } from "@masroof/domain/money";
 import type { InstallmentPlanDto, PaymentPreviewDto } from "@/services/installments";
 import {
   useCategoriesQuery,
+  useDebtsQuery,
   useInstallmentsQuery,
   usePayInstallmentMutation,
   usePreviewInstallmentPaymentMutation,
   useSpendingChannelsQuery,
   useUndoInstallmentPaymentMutation,
   useUndoInstallmentSettlementMutation,
+  useUnlinkDebtRepaymentMutation,
   useUnlinkInstallmentPaymentMutation,
   useUnlinkInstallmentSettlementMutation,
 } from "@/store/api";
@@ -578,17 +584,23 @@ export function DaftarView({ today }: { today: string }) {
   const t = useDict();
   const lang = useLang();
   const daftarQuery = useInstallmentsQuery({ today });
+  const debtsQuery = useDebtsQuery({ today });
   const categoryQuery = useCategoriesQuery();
   const daftar = daftarQuery.currentData;
+  const debts = debtsQuery.currentData;
   const categoryData = categoryQuery.data;
   const [paying, setPaying] = useState<{ planId: number; rowId: number } | null>(null);
   const [linking, setLinking] = useState<{ planId: number; rowId: number } | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [action, setAction] = useState<{ planId: number; action: PlanAction } | null>(null);
+  const [showDebtForm, setShowDebtForm] = useState(false);
+  const [payingDebt, setPayingDebt] = useState<number | null>(null);
+  const [linkingDebt, setLinkingDebt] = useState<number | null>(null);
   const [unlink] = useUnlinkInstallmentPaymentMutation();
   const [unlinkPayoff] = useUnlinkInstallmentSettlementMutation();
   const [undoPayoff] = useUndoInstallmentSettlementMutation();
+  const [unlinkDebt] = useUnlinkDebtRepaymentMutation();
   const categories = categoryData?.categories ?? NO_CATEGORIES;
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const plans = daftar?.plans ?? [];
@@ -599,6 +611,9 @@ export function DaftarView({ today }: { today: string }) {
   const linkingPlan = linking ? plans.find((plan) => plan.id === linking.planId) : undefined;
   const editingPlan = editing === null ? undefined : plans.find((plan) => plan.id === editing);
   const actionPlan = action ? plans.find((plan) => plan.id === action.planId) : undefined;
+  const debtList = debts?.debts ?? [];
+  const payingDebtRow = payingDebt === null ? undefined : debtList.find((debt) => debt.id === payingDebt);
+  const linkingDebtRow = linkingDebt === null ? undefined : debtList.find((debt) => debt.id === linkingDebt);
 
   /** Removes a link and keeps the expense: it goes back to being ordinary spending. */
   async function unlinkPayment(paymentId: number) {
@@ -627,6 +642,16 @@ export function DaftarView({ today }: { today: string }) {
       toast.success(t.daftarPayoffUndone);
     } catch {
       toast.error(t.daftarPayoffFailed);
+    }
+  }
+
+  /** Removes a repayment's link and keeps the expense: it goes back to being ordinary spending. */
+  async function unlinkDebtRepayment(repaymentId: number) {
+    try {
+      await unlinkDebt(repaymentId).unwrap();
+      toast.success(t.debtUnlinked);
+    } catch {
+      toast.error(t.debtUnlinkFailed);
     }
   }
 
@@ -798,6 +823,91 @@ export function DaftarView({ today }: { today: string }) {
           lang={lang}
           categories={categories}
           onClose={() => setAction(null)}
+        />
+      )}
+
+      <section aria-labelledby="daftar-debts" className="mt-10">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pb-1">
+          <span id="daftar-debts" className="relative font-hand text-xl">
+            {t.debtSection}
+            <svg aria-hidden viewBox="0 0 100 10" preserveAspectRatio="none" className="absolute -bottom-1 start-0 h-2 w-full text-margin">
+              <path d="M2 7Q41 -1 98 4Q63 4 21 9" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+            </svg>
+          </span>
+          <button
+            type="button"
+            className="ms-auto min-h-11 font-hand text-lg text-blue"
+            onClick={() => setShowDebtForm((value) => !value)}
+          >
+            {t.debtNew}
+          </button>
+        </div>
+        <p className="mt-2 max-w-prose text-sm text-ink-2">{t.debtSectionIntro}</p>
+
+        {showDebtForm && (
+          <DebtForm t={t} onDone={() => setShowDebtForm(false)} />
+        )}
+
+        {debtsQuery.isError ? (
+          <p role="alert" className="py-6 text-sm text-ink-2">
+            {t.debtLoadFailed}{" "}
+            <Button onClick={() => void debtsQuery.refetch()}>{t.retry}</Button>
+          </p>
+        ) : debtList.length === 0 ? (
+          <div className="py-10">
+            <h3 className="font-hand text-2xl text-green">{t.debtEmptyTitle}</h3>
+            <p className="mt-2 max-w-prose text-ink-2">{t.debtEmptyBody}</p>
+          </div>
+        ) : (
+          <>
+            {debts && debts.totalOwed > 0 && (
+              <p className="mt-2 text-sm text-ink-2">
+                {t.debtTotalOwed} <Money value={debts.totalOwed} lang={lang} />
+                {debts.paidThisCycle > 0 && (
+                  <>
+                    {" · "}
+                    {t.debtThisCycle} <Money value={debts.paidThisCycle} lang={lang} />
+                  </>
+                )}
+              </p>
+            )}
+            {debtList.map((debt) => (
+              <DebtCard
+                key={debt.id}
+                debt={debt}
+                t={t}
+                lang={lang}
+                onPay={(debtId) => setPayingDebt(debtId)}
+                onLink={(debtId) => setLinkingDebt(debtId)}
+                onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
+              />
+            ))}
+          </>
+        )}
+      </section>
+
+      {payingDebtRow && (
+        <DebtPaymentSheet
+          debt={payingDebtRow}
+          date={today}
+          t={t}
+          lang={lang}
+          categories={categories}
+          onLink={(debtId) => {
+            setPayingDebt(null);
+            setLinkingDebt(debtId);
+          }}
+          onClose={() => setPayingDebt(null)}
+        />
+      )}
+
+      {linkingDebtRow && (
+        <DebtLinkSheet
+          debt={linkingDebtRow}
+          t={t}
+          lang={lang}
+          categories={categories}
+          onClose={() => setLinkingDebt(null)}
         />
       )}
     </div>

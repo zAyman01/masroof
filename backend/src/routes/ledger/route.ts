@@ -6,6 +6,7 @@ import { cycleFor } from "@masroof/domain/cycle";
 import { resolveToday } from "../../lib/today";
 import { ledgerRows } from "../../services/ledger";
 import { installmentAttributions } from "../../services/installments";
+import { debtAttributions } from "../../services/debts";
 import type { TxnCursor } from "../../db/types";
 
 export const ledgerRoute = new Hono<AppEnv>();
@@ -99,8 +100,9 @@ ledgerRoute.get("/", async (c) => {
     const page = await listTxnsPage(db, userId, parsed.window.from, parsed.window.to, { limit, cursor, categoryId });
     const catMap = Object.fromEntries(categories.map((cat) => [cat.id, cat]));
     const attributions = await installmentAttributions(db, userId);
+    const debts = await debtAttributions(db, userId);
     return c.json({
-      rows: ledgerRows(page.rows, catMap, attributions),
+      rows: ledgerRows(page.rows, catMap, attributions, debts),
       nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
     });
   } catch (e) {

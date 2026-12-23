@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cycleFor } from "./cycle";
+import type { DebtsState } from "./debts";
 import { safeToSpend } from "./formulas";
 import { cycleHistory, dailySeries, runOutDay } from "./series";
 import type { CycleData, LedgerSnapshot } from "./snapshot";
@@ -30,7 +31,7 @@ function txn(categoryId: number, amount: number, date: string): Txn {
 }
 
 /** payDay 1: cycle 2026-11-01..2026-11-30 (30 days). */
-function snap(today: string, current: Txn[], past: CycleData[] = []): LedgerSnapshot {
+function snap(today: string, current: Txn[], past: CycleData[] = [], debts?: DebtsState): LedgerSnapshot {
   return {
     today,
     salary: 2_000_000,
@@ -38,6 +39,7 @@ function snap(today: string, current: Txn[], past: CycleData[] = []): LedgerSnap
     past,
     categories: CAT,
     fixedItems: [],
+    debts,
     goals: [],
   };
 }
@@ -121,5 +123,73 @@ describe("cycleHistory", () => {
     const h = cycleHistory(snap("2026-11-21", []));
     expect(h).toHaveLength(1);
     expect(h[0]).toMatchObject({ current: true, income: 0, fixed: 0, variable: 0, net: 0 });
+  });
+});
+
+describe("a debt in the cycle history", () => {
+  const today = "2026-11-21";
+  const oct = cycleFor("2026-10-15", 1);
+
+  /** A debt of EGP 8,000 with one repayment of EGP 1,200 made on `date`. */
+  const debts = (date: string, transactionId: number): DebtsState => ({
+    debts: [{ id: 1, originalAmount: 800_000 }],
+    repayments: [{ debtId: 1, transactionId, amount: 120_000, date }],
+  });
+
+  it("counts a repayment once in a fixed-nature category", () => {
+    // The rent is fixed-nature: the repayment is neither in the fixed envelope nor in the
+    // variable sum, it is counted through the debt.
+    const repayment = { ...txn(2, 120_000, "2026-11-10"), id: 50 };
+    const s = snap(today, [...salaryAndRent("2026-11-01"), repayment], [], debts("2026-11-10", 50));
+
+    const point = cycleHistory(s)[0]!;
+    expect(point.fixed).toBe(800_000);
+    expect(point.variable).toBe(0);
+    expect(point.debt).toBe(120_000);
+    expect(point.net).toBe(2_000_000 - 800_000 - 0 - 0 - 120_000);
+  });
+
+  it("counts a repayment once in a variable category", () => {
+    const repayment = { ...txn(3, 120_000, "2026-11-10"), id: 51 };
+    const s = snap(today, [...salaryAndRent("2026-11-01"), txn(3, 300_000, "2026-11-05"), repayment], [], debts("2026-11-10", 51));
+
+    const point = cycleHistory(s)[0]!;
+    expect(point.variable).toBe(300_000);
+    expect(point.debt).toBe(120_000);
+    expect(point.net).toBe(2_000_000 - 800_000 - 300_000 - 0 - 120_000);
+  });
+
+  it("counts the repayment in the closed cycle it was made in", () => {
+    const repayment = { ...txn(3, 120_000, "2026-10-05"), id: 52 };
+    const s = snap(
+      today,
+      salaryAndRent("2026-11-01"),
+      [{ cycle: oct, txns: [...salaryAndRent("2026-10-01"), repayment] }],
+      debts("2026-10-05", 52),
+    );
+
+    const history = cycleHistory(s);
+    const closed = history[0]!;
+    const current = history[history.length - 1]!;
+    expect(closed.debt).toBe(120_000);
+    expect(closed.net).toBe(2_000_000 - 800_000 - 0 - 0 - 120_000);
+    expect(current.debt).toBe(0);
+    expect(current.net).toBe(2_000_000 - 800_000);
+  });
+
+  it("shortens the runway with the money the repayments took", () => {
+    const withoutDebt = snap(today, [...salaryAndRent("2026-11-01"), txn(3, 1_100_000, "2026-11-05")]);
+    const repayment = { ...txn(3, 120_000, "2026-11-10"), id: 53 };
+    const withDebt = snap(
+      today,
+      [...salaryAndRent("2026-11-01"), txn(3, 1_100_000, "2026-11-05"), repayment],
+      [],
+      debts("2026-11-10", 53),
+    );
+
+    expect(runOutDay(withoutDebt)).toBe(22);
+    // The repayment is money that is gone: the runway is shorter than it looks.
+    expect(runOutDay(withDebt)).toBeLessThan(runOutDay(withoutDebt)!);
+    expect(safeToSpend(withDebt).available).toBe(safeToSpend(withoutDebt).available - 120_000);
   });
 });

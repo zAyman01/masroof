@@ -16,6 +16,12 @@ export type InstallmentAttribution = {
   allocations?: { rowId: number; sequence: number; amount: number }[];
 };
 
+/** Which debt a linked expense repays: the debt it reduces. */
+export type DebtAttribution = {
+  debtId: number;
+  debtName: string;
+};
+
 export type LedgerRow = {
   id: number;
   date: string;
@@ -30,6 +36,8 @@ export type LedgerRow = {
   merchantNorm: string;
   /** The installment this expense pays, when it is linked to one. */
   installment?: InstallmentAttribution | null;
+  /** The debt this expense repays, when it is linked to one. */
+  debt?: DebtAttribution | null;
 };
 
 /** Ledger rows, newest first: date descending, then id descending. */
@@ -51,6 +59,7 @@ export function ledgerRows(txns: Txn[], categories: Record<number, Category>): L
         note: t.note,
         merchantNorm: t.merchantNorm,
         installment: null,
+        debt: null,
       };
     });
 }
