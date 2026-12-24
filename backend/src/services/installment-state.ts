@@ -139,6 +139,12 @@ export type InstallmentAttribution = {
   allocations?: { rowId: number; sequence: number; amount: Piasters }[];
 };
 
+export async function pendingStatementAmount(db: Db, userId: number, rowId: number): Promise<number> {
+  const bills = await db.listStatements(userId);
+  return bills.flatMap(bill => bill.payment ? [] : bill.matches)
+    .reduce((sum, match) => sum + (match.rowId === rowId ? match.amount : 0), 0);
+}
+
 /**
  * The room a linked payment has in the row it pays: the row's planned amount, what the row's other
  * live links already paid, and this link's own share. Null when the expense is not an installment
@@ -162,7 +168,7 @@ export async function linkedRowRoom(db: Db, userId: number, transactionId: numbe
   const paidByPayoffs = allocations
     .filter((allocation) => allocation.scheduleId === payment.scheduleId && allocation.txnDeletedAt === null)
     .reduce((sum, allocation) => sum + allocation.amount, 0);
-  return { id: payment.id, plannedAmount: row.plannedAmount, paid: paid + paidByPayoffs, amount: payment.amount };
+  return { id: payment.id, plannedAmount: row.plannedAmount, paid: paid + paidByPayoffs + await pendingStatementAmount(db, userId, row.id), amount: payment.amount };
 }
 
 /**
@@ -201,7 +207,7 @@ export async function settlementFitsRows(db: Db, userId: number, transactionId: 
           candidate.txnDeletedAt === null,
       )
       .reduce((sum, candidate) => sum + candidate.amount, 0);
-    if (paid + paidByOtherPayoffs + allocation.amount > row.plannedAmount) return false;
+    if (paid + paidByOtherPayoffs + allocation.amount + await pendingStatementAmount(db, userId, row.id) > row.plannedAmount) return false;
   }
   return true;
 }

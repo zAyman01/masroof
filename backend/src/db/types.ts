@@ -599,12 +599,37 @@ export type GameyaPayout = {
   requestId: string;
 };
 
+export type Statement = {
+  id: number;
+  amount: number;
+  dueDate: string;
+  matches: { rowId: number; amount: number }[];
+  recorded: number;
+  debited: number;
+  fresh: number;
+  requestId: string;
+  payment: null | {
+    date: string;
+    channelId: number | null;
+    transactionId: number | null;
+    requestId: string;
+    linked: boolean;
+  };
+};
+
 /**
  * Storage seam used by every repository function. The memory implementation powers the
  * deterministic offline tests; the Prisma implementation talks to PostgreSQL in the server.
  * All reads/writes are async so the same domain code works against a remote database.
  */
 export interface Db {
+  statementRequestUsed(userId: number, requestId: string): Promise<boolean>;
+  rememberStatementRequest(userId: number, requestId: string, transactionId: number | null): Promise<void>;
+  isStatementExpense(userId: number, transactionId: number): Promise<boolean>;
+  listStatements(userId: number): Promise<Statement[]>;
+  insertStatement(userId: number, data: Omit<Statement, "id">): Promise<number>;
+  updateStatement(userId: number, data: Statement): Promise<void>;
+  deleteStatement(userId: number, id: number): Promise<void>;
   listGameyas(userId: number): Promise<Gameya[]>;
   insertGameya(userId: number, data: Gameya): Promise<void>;
   updateGameya(userId: number, planId: number, patch: Partial<Pick<Gameya, "expectedGross" | "completedGross">>): Promise<void>;

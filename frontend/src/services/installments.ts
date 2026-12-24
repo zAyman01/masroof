@@ -3,6 +3,8 @@ import type { SafeToSpend } from "@masroof/domain/formulas";
 
 /** A row of a plan's schedule, as `/api/installments` returns it. */
 export type InstallmentRowDto = {
+  /** Unsettled amount reserved by a statement, calculated by the Daftar. */
+  matchedAmount?: number;
   id: number;
   sequence: number;
   dueDate: string;
@@ -115,6 +117,7 @@ export type GameyaDto = {
 };
 
 export type InstallmentPlanDto = {
+  hasStatement?: boolean;
   gameya?: GameyaDto | null;
   id: number;
   name: string;

@@ -29,6 +29,12 @@ export type InstallmentPaymentState = {
 };
 
 export type InstallmentsState = {
+  statements?: {
+    dueDate: string;
+    fresh: number;
+    matches: { rowId: number; amount: number }[];
+    payment: { date: string; transactionId: number | null } | null;
+  }[];
   rows: ScheduledInstallmentState[];
   payments: InstallmentPaymentState[];
   /**
@@ -251,7 +257,11 @@ export function finishLine(rows: ScheduledInstallmentState[]): string | null {
 
 /** Transaction ids of every linked payment, for keeping them out of ordinary deductions. */
 export function linkedInstallmentTxnIds(installments: InstallmentsState | undefined): Set<number> {
-  return new Set((installments?.payments ?? []).map((payment) => payment.transactionId));
+  const ids = new Set((installments?.payments ?? []).map((payment) => payment.transactionId));
+  for (const bill of installments?.statements ?? []) {
+    if (bill.payment?.transactionId != null) ids.add(bill.payment.transactionId);
+  }
+  return ids;
 }
 
 /**
@@ -293,6 +303,16 @@ export function installmentImpact(
   for (const amount of actualByTransaction.values()) actual += amount;
 
   let reserve = 0;
+  // Paid matches are already in allocations. Until then, move only their share to the bill date.
+  for (const bill of installments?.statements ?? []) {
+    if (bill.payment && bill.payment.date >= cycle.start && bill.payment.date <= cycle.end) actual += bill.fresh;
+    if (bill.payment && bill.payment.date <= cutoff) continue;
+    if (bill.dueDate <= cycle.end) reserve += bill.fresh;
+    for (const match of bill.matches) {
+      paidByCutoff.set(match.rowId, (paidByCutoff.get(match.rowId) ?? 0) + match.amount);
+      if (bill.dueDate <= cycle.end) reserve += match.amount;
+    }
+  }
   for (const row of rows) {
     if (row.dueDate > cycle.end) continue;
     // A cancelled plan reserves nothing from the day it was cancelled, and a restore does not

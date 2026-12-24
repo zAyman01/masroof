@@ -93,10 +93,13 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
         retiredFrom: r.retiredFrom,
       })),
     ],
-    installments: toInstallmentsState(scheduled, installmentPayments, {
-      allocations: installmentAllocations,
-      cancellations: installmentCancellations,
-    }),
+    installments: {
+      ...toInstallmentsState(scheduled, installmentPayments, {
+        allocations: installmentAllocations,
+        cancellations: installmentCancellations,
+      }),
+      statements: await db.listStatements(userId),
+    },
     // The personal debts and the repayments that reduce them: a flexible debt reserves nothing,
     // and a scheduled one reserves the dues that are due by the cycle's end.
     debts: toDebtsState(debts, debtRepayments, debtSchedules, debtScheduleRows),

@@ -1,3 +1,4 @@
+import type { StatementList, StatementInput } from "@/services/statements";
 import { createApi, fetchBaseQuery, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
 import { API_URL } from "@/lib/api-url";
 import { isPublicPath } from "@/lib/public-paths";
@@ -198,7 +199,7 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
 export const apiSlice = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence", "Installments", "Debts"],
+  tagTypes: ["Statements", "Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence", "Installments", "Debts"],
   endpoints: (builder) => ({
     // ---- reads -------------------------------------------------------------
     profile: builder.query<{ profile: ProfileDto | null }, void>({
@@ -431,6 +432,22 @@ export const apiSlice = createApi({
     contributeGoal: builder.mutation<{ claimed: number; transferred: number }, { id: number; amount: number }>({
       query: ({ id, amount }) => ({ url: `goals/${id}/contribute`, method: "POST", body: { amount } }),
       invalidatesTags: ["Goals", "Dashboard", "Channels", "Ledger"],
+    }),
+    statements: builder.query<StatementList, void>({
+      query: () => "statements",
+      providesTags: ["Statements", "Installments", "Ledger"],
+    }),
+    saveStatement: builder.mutation<{ ok: true }, StatementInput & { id?: number }>({
+      query: ({ id, ...body }) => ({
+        url: id ? `statements/${id}` : "statements",
+        method: id ? "PUT" : "POST",
+        body,
+      }),
+      invalidatesTags: ["Statements", "Installments", "Dashboard"],
+    }),
+    removeStatement: builder.mutation<{ ok: true }, number>({
+      query: (id) => ({ url: `statements/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Statements", "Installments", "Dashboard"],
     }),
     createGameya: builder.mutation<{ plan: InstallmentPlanDto }, GameyaBody>({
       query: (body) => ({ url: "installments/gameya", method: "POST", body }),
@@ -729,6 +746,9 @@ export const {
   useDeleteRecurringSplitMutation,
   useCreateGoalMutation,
   useContributeGoalMutation,
+  useStatementsQuery,
+  useSaveStatementMutation,
+  useRemoveStatementMutation,
   useCreateGameyaMutation,
   useRecordGameyaPayoutMutation,
   useCompleteGameyaPayoutMutation,

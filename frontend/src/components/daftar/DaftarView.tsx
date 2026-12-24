@@ -13,6 +13,8 @@ import { DebtReceiptSheet } from "@/components/daftar/DebtReceiptSheet";
 import { DebtScheduleForm } from "@/components/daftar/DebtScheduleForm";
 import { DebtWaiveSheet } from "@/components/daftar/DebtWaiveSheet";
 import { PlanActionsSheet, type PlanAction } from "@/components/daftar/PlanActionsSheet";
+import { StatementSection } from "./StatementSection";
+import { availablePlans, nextPlanDue, nextStatement } from "@/services/statements";
 import { GameyaSection } from "@/components/daftar/GameyaSection";
 import { PlanForm } from "@/components/daftar/PlanForm";
 import { CategoryPicker } from "@/components/CategoryPicker";
@@ -37,6 +39,7 @@ import {
   useConvertDebtReceiptMutation,
   useDeleteDebtReceiptMutation,
   useDebtsQuery,
+  useStatementsQuery,
   useInstallmentsQuery,
   usePayInstallmentMutation,
   usePreviewInstallmentPaymentMutation,
@@ -68,7 +71,7 @@ function ProgressMarks({ plan, t, lang, onSelect }: { plan: InstallmentPlanDto; 
           const settled = row.status === "settled";
           const content = settled ? <Check className="size-4" strokeWidth={3} aria-hidden /> : long ? <small aria-hidden>{index + 1}</small> : null;
           const style = cn(box, "min-w-6", settled ? "text-green" : "text-ink-2", index === nextIndex && "border-blue text-blue");
-          return settled ? (
+          return settled || (row.matchedAmount ?? 0) >= row.plannedAmount - row.paidAmount ? (
             <span key={row.id} className={style} aria-hidden>
               {content}
             </span>
@@ -180,6 +183,18 @@ export function PlanCard({
         </p>
       )}
 
+      {plan.rows.map((row) => {
+        if (!row.matchedAmount) return null;
+        const remaining = rowUnpaid(plan, row.id);
+        return (
+          <p key={row.id} className="mt-2 text-sm">
+            <a href="#statements" className="text-blue underline">{t.statementOnly} · <Money value={row.matchedAmount} lang={lang} /></a>
+            {remaining > 0 && <> · {t.statementUnmatched} <Money value={remaining} lang={lang} /></>}
+            {" "}· <bdi>{namedDate(row.dueDate, lang)}</bdi>
+          </p>
+        );
+      })}
+
       <ProgressMarks plan={plan} t={t} lang={lang} onSelect={onPay} />
 
       {linkedPayments.length > 0 && (
@@ -262,7 +277,7 @@ export function PlanCard({
             {plan.overdue && <span className="stamp px-1.5 py-0.5 text-xs">{t.daftarOverdue}</span>}
           </p>
         ) : (
-          <span className="stamp">{cancelled ? t.daftarCancelled : t.daftarSettled}</span>
+          <span className="stamp">{cancelled ? t.daftarCancelled : plan.remainingAmount ? t.statementOnly : t.daftarSettled}</span>
         )}
         {plan.nextDue && !cancelled && (
           <Button variant="outline" className="h-11" onClick={() => onPay(plan.nextDue!.rowId)}>
@@ -276,13 +291,13 @@ export function PlanCard({
             {t.daftarLink}
           </Button>
         )}
-        {!plan.completed && !cancelled && (
+        {!plan.hasStatement && !plan.completed && !cancelled && (
           <Button variant="ghost" className="h-11" onClick={() => onEdit(plan.id)}>
             <PencilLine aria-hidden />
             {t.daftarEdit}
           </Button>
         )}
-        {cancelled ? (
+        {plan.hasStatement ? null : cancelled ? (
           <Button variant="outline" className="h-11" onClick={() => onAction(plan.id, "restore")}>
             <RotateCcw aria-hidden />
             {t.daftarRestore}
@@ -349,7 +364,7 @@ function PaymentPreview({ preview, t, lang, contribution }: { contribution: bool
 /** What the row still owes: its planned amount minus what its linked payments paid. */
 function rowUnpaid(plan: InstallmentPlanDto, rowId: number): number {
   const row = plan.rows.find((item) => item.id === rowId);
-  return row ? Math.max(0, row.plannedAmount - row.paidAmount) : 0;
+  return row ? Math.max(0, row.plannedAmount - row.paidAmount - (row.matchedAmount ?? 0)) : 0;
 }
 
 /**
@@ -396,7 +411,7 @@ function PaymentSheet({
   const channels = channelData?.spendingChannels ?? [];
   const effectiveCategoryKey = categoryKey || categories.find((category) => category.id === plan.categoryId)?.key || "";
   const categoryId = categories.find((category) => category.key === effectiveCategoryKey)?.id;
-  const unpaidRows = plan.rows.filter((item) => !item.voided && item.status !== "settled");
+  const unpaidRows = plan.rows.filter((item) => !item.voided && item.plannedAmount > item.paidAmount + (item.matchedAmount ?? 0));
   const unpaid = rowUnpaid(plan, rowId);
   const typed = paymentAmount(amountText, unpaid);
   const amount = typed.piasters;
@@ -622,7 +637,9 @@ export function DaftarView({ today }: { today: string }) {
   const [restoreReceipt] = useRestoreDebtReceiptMutation();
   const categories = categoryData?.categories ?? NO_CATEGORIES;
   const categoryById = new Map(categories.map((category) => [category.id, category]));
-  const plans = daftar?.plans ?? [];
+  const statementsQuery = useStatementsQuery();
+  const statements = statementsQuery.data?.statements ?? [];
+  const plans = availablePlans(daftar?.plans ?? [], statements);
   // A cancelled plan waits in the history: it is inactive and takes no new payment.
   const gameyas = plans.filter((plan) => plan.gameya);
   const installments = plans.filter((plan) => !plan.gameya);
@@ -643,10 +660,13 @@ export function DaftarView({ today }: { today: string }) {
   const scheduledDebts = debtList.filter((debt) => debt.schedule && !debt.schedule.flexible);
   const flexibleDebts = debtList.filter((debt) => !debt.schedule || debt.schedule.flexible);
   /** The next due of the whole Daftar: the plan's or the debt's, whichever comes first. */
-  const planNext = daftar?.nextDue ?? null;
+  const planNext = nextPlanDue(plans);
   const debtNext = debts?.nextDue ?? null;
   const nextPlan = planNext && (!debtNext || planNext.dueDate <= debtNext.dueDate) ? planNext : null;
   const nextDebt = nextPlan ? null : debtNext;
+  const nextBill = nextStatement(statements);
+  const dueDate = nextPlan?.dueDate ?? nextDebt?.dueDate;
+  const billFirst = nextBill && (!dueDate || nextBill.dueDate <= dueDate);
 
   /** Removes a link and keeps the expense: it goes back to being ordinary spending. */
   async function unlinkPayment(paymentId: number) {
@@ -717,9 +737,9 @@ export function DaftarView({ today }: { today: string }) {
     }
   }
 
-  if (!daftar || !categoryData) {
-    if (daftarQuery.isError || categoryQuery.isError) {
-      return <div role="alert">{t.daftarLoadFailed} <Button onClick={() => { void daftarQuery.refetch(); void categoryQuery.refetch(); }}>{t.retry}</Button></div>;
+  if (!daftar || !categoryData || !statementsQuery.data) {
+    if (daftarQuery.isError || categoryQuery.isError || statementsQuery.isError) {
+      return <div role="alert">{t.daftarLoadFailed} <Button onClick={() => { void daftarQuery.refetch(); void categoryQuery.refetch(); void statementsQuery.refetch(); }}>{t.retry}</Button></div>;
     }
     return <p role="status">{t.daftarLoading}</p>;
   }
@@ -741,7 +761,12 @@ export function DaftarView({ today }: { today: string }) {
             <Money value={(daftar?.reservedThisCycle ?? 0) + (debts?.reservedThisCycle ?? 0)} lang={lang} />
           </strong>
         </div>
-        {nextPlan || nextDebt ? (
+        {billFirst ? (
+          <a href="#statements" className="paper-stock-2 block w-full max-w-xs px-4 py-3 text-start shadow-[var(--shadow-1)]">
+            <span className="kicker block">{t.statementNext}</span>
+            <Money value={nextBill.amount} lang={lang} /> · <bdi>{namedDate(nextBill.dueDate, lang)}</bdi>
+          </a>
+        ) : nextPlan || nextDebt ? (
           <button
             type="button"
             onClick={() => {
@@ -852,6 +877,10 @@ export function DaftarView({ today }: { today: string }) {
             </section>
           )}
         </>
+      )}
+
+      {statementsQuery.data && (
+        <StatementSection plans={plans} today={today} lang={lang} t={t} data={statementsQuery.data} />
       )}
 
       <GameyaSection

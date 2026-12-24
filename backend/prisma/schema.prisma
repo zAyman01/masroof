@@ -115,6 +115,8 @@ enum InstallmentFrequency {
 }
 
 model User {
+  statementRequests StatementRequest[]
+  statements CardStatement[]
   gameyas Gameya[]
   gameyaPayouts GameyaPayout[]
   id              Int               @id @default(autoincrement())
@@ -850,4 +852,29 @@ model GameyaPayout {
   requestId String @map("request_id")
   @@unique([userId, requestId])
   @@map("gameya_payouts")
+}
+
+model CardStatement {
+  id Int @id @default(autoincrement())
+  userId Int @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amount Int
+  dueDate String @map("due_date")
+  matches Json
+  recorded Int
+  debited Int
+  fresh Int
+  requestId String @map("request_id")
+  payment Json?
+  @@unique([userId, requestId])
+  @@map("card_statements")
+}
+
+model StatementRequest {
+  userId Int @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requestId String @map("request_id")
+  transactionId Int? @unique @map("transaction_id")
+  @@id([userId, requestId])
+  @@map("statement_requests")
 }

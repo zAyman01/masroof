@@ -7,6 +7,8 @@ import { ScheduleReview } from "@/components/daftar/ScheduleReview";
 import { Provider } from "react-redux";
 import { makeStore } from "@/store";
 import { GameyaSection } from "./GameyaSection";
+import { StatementSection } from "./StatementSection";
+import { availablePlans, nextPlanDue, nextStatement, statementTotals, type Statement } from "@/services/statements";
 import { dict } from "@/lib/i18n";
 import { applyDraftChange, equalDrafts } from "@/lib/installments";
 import type { InstallmentPlanDto } from "@/services/installments";
@@ -321,5 +323,22 @@ describe("Gam’eya contributions and payout", () => {
     expect(pending).toContain(t.gameyaPay);
     expect(pending).toContain(t.gameyaPayout);
     expect(t.gameyaPay).not.toBe(t.gameyaPayout);
+  });
+});
+
+describe("card statements", () => {
+  const installments = [{ ...plan, rows: plan.rows.map((row) => row.id === 2 ? { ...row, status: "settled" as const, paidAmount: row.plannedAmount } : row) }];
+  const bill: Statement = {
+    id: 1, amount: 500_000, dueDate: "2027-04-05", recorded: 200_000, debited: 50_000, fresh: 150_000,
+    matches: [{ rowId: 3, amount: 100_000 }, { rowId: 4, amount: 50_000 }], requestId: "bill", payment: null,
+  };
+
+  it("leaves the unmatched portion on the plan and restores the original date on removal", () => {
+    const adjusted = availablePlans(installments, [bill]);
+    expect(statementTotals(bill)).toMatchObject({ matched: 150_000, unknown: 0, debit: 450_000, spending: 300_000 });
+    expect(nextPlanDue(adjusted)).toMatchObject({ amount: 50_000, dueDate: "2027-04-30" });
+    expect(adjusted[0]?.rows[0]?.matchedAmount).toBe(0);
+    expect(nextStatement([bill])?.dueDate).toBe("2027-04-05");
+    expect(nextPlanDue(availablePlans(installments, []))).toMatchObject({ amount: 100_000, dueDate: "2027-03-31" });
   });
 });

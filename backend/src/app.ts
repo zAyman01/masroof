@@ -23,6 +23,7 @@ import { evidenceRoute } from "./routes/evidence/route";
 import { transcribeRoute } from "./routes/transcribe/route";
 import { findingsRoute } from "./routes/findings/route";
 import { goalsRoute } from "./routes/goals/route";
+import { statementsRoute } from "./routes/statements/route";
 import { affordability } from "./services/affordability";
 import { resolveToday } from "./lib/today";
 import { installmentsRoute } from "./routes/installments/route";
@@ -200,6 +201,7 @@ export function createApp(opts: AppOptions = {}) {
     return c.json(await affordability(c.var.db, c.var.userId, date));
   });
   app.route("/api/installments", installmentsRoute);
+  app.route("/api/statements", statementsRoute);
   app.route("/api/debts", debtsRoute);
   app.route("/api/targets", targetsRoute);
   app.route("/api/findings", findingsRoute);
