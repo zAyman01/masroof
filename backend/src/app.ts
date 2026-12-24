@@ -23,6 +23,8 @@ import { evidenceRoute } from "./routes/evidence/route";
 import { transcribeRoute } from "./routes/transcribe/route";
 import { findingsRoute } from "./routes/findings/route";
 import { goalsRoute } from "./routes/goals/route";
+import { affordability } from "./services/affordability";
+import { resolveToday } from "./lib/today";
 import { installmentsRoute } from "./routes/installments/route";
 import { insightsRoute } from "./routes/insights/route";
 import { ledgerRoute } from "./routes/ledger/route";
@@ -191,6 +193,12 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/api/telegram", telegramApiRoute);
   app.route("/api/parse", parseRoute);
   app.route("/api/goals", goalsRoute);
+  app.get("/api/installments/affordability", async (c) => {
+    if (c.var.userId == null) return c.json({ error: "Unauthorized" }, 401);
+    const date = resolveToday(c.req.query("today"));
+    if (!date) return c.json({ error: "Invalid date" }, 400);
+    return c.json(await affordability(c.var.db, c.var.userId, date));
+  });
   app.route("/api/installments", installmentsRoute);
   app.route("/api/debts", debtsRoute);
   app.route("/api/targets", targetsRoute);

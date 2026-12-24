@@ -4,6 +4,7 @@ import { useCallback, useId, useMemo, useState } from "react";
 import { PlusIcon, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 import { CategoryPicker } from "@/components/CategoryPicker";
+import { Affordability } from "./Affordability";
 import { ScheduleEditor } from "@/components/daftar/ScheduleEditor";
 import { ScheduleReview, type ReviewRow } from "@/components/daftar/ScheduleReview";
 import { Button } from "@/components/ui/button";
@@ -510,6 +511,11 @@ export function PlanForm({
             </div>
           </div>
         </details>
+
+        {!plan && rows.length > 0 && !scheduleInvalid && (
+          <Affordability rows={rows} today={today} lang={lang} t={t}
+            down={{ amount: egpTextToPiasters(downPaymentText) ?? 0, dueDate: downPaymentDate }} />
+        )}
 
         {(failed || conflict) && (
           <p role="alert" className="text-sm font-medium text-margin sm:col-span-2">
