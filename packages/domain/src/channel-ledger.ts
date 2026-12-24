@@ -32,7 +32,7 @@ export type ChannelOpeningBalance = {
  * an expense, so it never changes income or expense totals, the Income Split or Safe-to-Spend.
  */
 export type ChannelBorrowedInflow = {
-  kind?: "gameya";
+  kind?: "gameya" | "statementDebit";
   id: number;
   channelId: number;
   amount: number;
@@ -47,6 +47,7 @@ export type ChannelProjection = {
   /** Borrowed money received on this channel: not income, not an expense. */
   borrowedIn: number;
   gameyaIn?: number;
+  statementDebit?: number;
   expenses: number;
   remaining: number;
 };
@@ -92,7 +93,7 @@ function finishChannel(channel: ChannelProjection): ChannelProjection {
       channel.incomeReceived +
       channel.openingBalance +
       channel.transfersIn +
-      channel.borrowedIn + (channel.gameyaIn ?? 0) -
+      channel.borrowedIn + (channel.gameyaIn ?? 0) - (channel.statementDebit ?? 0) -
       channel.transfersOut -
       channel.expenses,
   };
@@ -153,6 +154,7 @@ export function projectChannelCycle(
     const channel = channels.get(inflow.channelId);
     if (!channel) throw new Error(`Unknown spending channel borrowed inflow: ${inflow.id}`);
     if (inflow.kind === "gameya") channel.gameyaIn = (channel.gameyaIn ?? 0) + inflow.amount;
+    else if (inflow.kind === "statementDebit") channel.statementDebit = (channel.statementDebit ?? 0) + inflow.amount;
     else channel.borrowedIn += inflow.amount;
   }
 
@@ -162,7 +164,7 @@ export function projectChannelCycle(
   const channelExpenses = sum(projectedChannels.map((c) => c.expenses));
   const totalIncome = channelIncome + unassigned.income;
   const totalExpenses = channelExpenses + unassigned.expenses;
-  const totalBorrowed = sum(projectedChannels.map((c) => c.borrowedIn + (c.gameyaIn ?? 0)));
+  const totalBorrowed = sum(projectedChannels.map((c) => c.borrowedIn + (c.gameyaIn ?? 0) - (c.statementDebit ?? 0)));
 
   return {
     channels: projectedChannels,

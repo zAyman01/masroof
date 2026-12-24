@@ -440,8 +440,19 @@ export function deleteInstallmentSettlement(db: Db, userId: number, id: number):
   return db.deleteInstallmentSettlement(userId, id);
 }
 
-export function listInstallmentSettlementAllocations(db: Db, userId: number, settlementId?: number): Promise<InstallmentSettlementAllocation[]> {
-  return db.listInstallmentSettlementAllocations(userId, settlementId);
+export async function listInstallmentSettlementAllocations(db: Db, userId: number, settlementId?: number): Promise<InstallmentSettlementAllocation[]> {
+  const rows = await db.listInstallmentSettlementAllocations(userId, settlementId);
+  if (settlementId !== undefined) return rows;
+  // A paid statement allocates its one Ledger payment across the matched rows.
+  for (const bill of await db.listStatements(userId)) {
+    const payment = bill.payment;
+    if (!payment || payment.transactionId == null) continue;
+    for (const match of bill.matches) rows.push({
+      id: -match.rowId, settlementId: -bill.id, scheduleId: match.rowId, amount: match.amount,
+      transactionId: payment.transactionId, date: payment.date, txnDeletedAt: null,
+    });
+  }
+  return rows;
 }
 
 export function insertInstallmentSettlementAllocations(db: Db, userId: number, rows: NewInstallmentSettlementAllocation[]): Promise<void> {

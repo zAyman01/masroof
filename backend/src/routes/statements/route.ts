@@ -7,7 +7,9 @@ import {
   StatementError,
   deleteStatement,
   listStatements,
+  payStatement,
   saveStatement,
+  undoStatement,
 } from "../../services/statements";
 import { channelConflictResponse } from "../channel-conflict";
 
@@ -45,5 +47,16 @@ statementsRoute.put("/:id", async (c) => {
 
 statementsRoute.delete("/:id", async (c) => {
   await deleteStatement(c.var.db, profileId(c), statementId(c));
+  return c.json({ ok: true });
+});
+
+statementsRoute.post("/:id/pay", async (c) => {
+  await payStatement(c.var.db, profileId(c), statementId(c), await c.req.json().catch(() => null), todayCairo());
+  return c.json({ ok: true });
+});
+
+statementsRoute.post("/:id/undo", async (c) => {
+  const body = await c.req.json<{ requestId?: unknown }>().catch(() => null);
+  await undoStatement(c.var.db, profileId(c), statementId(c), todayCairo(), body?.requestId);
   return c.json({ ok: true });
 });

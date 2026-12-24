@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Money } from "@/components/Money";
+import { SpendingChannelPicker } from "@/components/SpendingChannelPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -12,7 +13,10 @@ import type { InstallmentPlanDto } from "@/services/installments";
 import { statementTotals, type Statement, type StatementList } from "@/services/statements";
 import {
   useSaveStatementMutation,
+  usePayStatementMutation,
   useRemoveStatementMutation,
+  useUndoStatementMutation,
+  useSpendingChannelsQuery,
 } from "@/store/api";
 
 type Context = {
@@ -122,10 +126,92 @@ function StatementEditor({ t, lang, plans, bill, close }: Context & { bill?: Sta
   );
 }
 
+function StatementPaymentForm({ bill, data, t, lang, today, close }: Context & { bill: Statement; close: () => void }) {
+  const { data: channels } = useSpendingChannelsQuery({});
+  const [pay, result] = usePayStatementMutation();
+  const [requestId] = useState(newRequest);
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState("");
+  const [channel, setChannel] = useState<number | null>(null);
+  const [link, setLink] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const eligible = data.eligible.filter((item) => item.amount === bill.amount);
+  const chosen = eligible.find((item) => item.id === selected);
+  const totals = statementTotals(bill);
+  const validChannel = totals.debit === 0 || !channels?.spendingChannels.some((item) => !item.archived) ||
+    channels.spendingChannels.some((item) => !item.archived && item.id === channel);
+  const canSave = totals.unknown === 0 && channels && !result.isLoading &&
+    (link ? !!chosen : egpTextToPiasters(amount) === bill.amount && date && date <= today && validChannel);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!canSave) return;
+    const response = await pay({
+      id: bill.id,
+      amount: bill.amount,
+      date: link && chosen ? chosen.date : date,
+      channelId: link && chosen ? chosen.spendingChannelId : totals.debit ? channel : null,
+      transactionId: link ? chosen?.id : undefined,
+      requestId,
+    });
+    if (response.data) close();
+  }
+
+  return (
+    <form className="space-y-3 border-s-2 border-blue ps-3 text-sm" onSubmit={submit}>
+      <NativeSelect aria-label={t.statementPay} value={link ? "link" : "new"} onChange={(event) => setLink(event.target.value === "link")}>
+        <option value="new">{t.statementPay}</option>
+        <option value="link">{t.statementLink}</option>
+      </NativeSelect>
+      {link ? (
+        <fieldset className="max-h-[40dvh] overflow-y-auto">
+          <legend>{t.statementExisting}</legend>
+          {!eligible.length && <p>{t.statementEmpty}</p>}
+          {eligible.map((item) => (
+            <label className="flex min-h-11 items-center gap-2 border-b border-rule py-2" key={item.id}>
+              <input type="radio" name="transaction" checked={chosen?.id === item.id} onChange={() => setSelected(item.id)} />
+              <span>
+                <Money value={item.amount} lang={lang} /> · <bdi>{namedDate(item.date, lang)}</bdi> ·{" "}
+                {channels?.spendingChannels.find((entry) => entry.id === item.spendingChannelId)?.kindName ?? t.unassigned}
+                <bdi className="block">{item.merchantNorm} {item.note}</bdi>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <>
+          <AmountField label={t.daftarPayAmount} value={amount} onChange={setAmount} required />
+          {amount && egpTextToPiasters(amount) !== bill.amount && <p role="alert">{t.statementPay} · <Money value={bill.amount} lang={lang} /></p>}
+          <label className="block">{t.daftarPayDate}<Input type="date" required value={date} max={today} onChange={(e) => setDate(e.target.value)} /></label>
+          {totals.debit > 0 && (
+            <SpendingChannelPicker
+              id={`statement-channel-${bill.id}`}
+              label={t.daftarPayChannel}
+              unassignedLabel={channels?.spendingChannels.some((entry) => !entry.archived) ? t.daftarPayChannel : t.unassigned}
+              value={channel}
+              channels={channels?.spendingChannels ?? []}
+              onChange={setChannel}
+            />
+          )}
+          <p>{t.statementCash} · <Money value={totals.debit} lang={lang} /></p>
+          <p>{t.statementOut} · <Money value={totals.spending} lang={lang} /></p>
+        </>
+      )}
+      {result.isError && <p role="alert" className="text-margin">{t.statementFailed}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button className="h-11" variant="ghost" type="button" onClick={close}>{t.cancel}</Button>
+        <Button className="h-11" type="submit" disabled={!canSave}>{link ? t.statementLink : t.statementPay}</Button>
+      </div>
+    </form>
+  );
+}
+
 function StatementCard({ bill, context }: { bill: Statement; context: Context }) {
   const { t, lang, plans } = context;
   const [mode, setMode] = useState<"edit" | "pay" | "undo" | "remove" | null>(null);
+  const [undoKey, setUndoKey] = useState<string | null>(null);
   const [remove, removing] = useRemoveStatementMutation();
+  const [undo, undoing] = useUndoStatementMutation();
   const close = () => setMode(null);
   const totals = statementTotals(bill);
 
@@ -156,13 +242,19 @@ function StatementCard({ bill, context }: { bill: Statement; context: Context })
       )}
       {mode === "edit" && !bill.payment ? (
         <StatementEditor {...context} bill={bill} close={close} />
+      ) : mode === "pay" && !bill.payment ? (
+        <StatementPaymentForm {...context} bill={bill} close={close} />
       ) : mode === "remove" || mode === "undo" ? (
         <div className="flex flex-wrap gap-2">
           <Button variant="ghost" className="h-11" onClick={close}>{t.cancel}</Button>
           <Button
             className="h-11"
-            disabled={removing.isLoading || !!bill.payment}
+            disabled={undoing.isLoading || removing.isLoading || (mode === "undo" ? undoKey !== bill.payment?.requestId : !!bill.payment)}
             onClick={async () => {
+              if (mode === "undo" && undoKey && undoKey === bill.payment?.requestId) {
+                if ((await undo({ id: bill.id, requestId: undoKey })).data) close();
+                return;
+              }
               if (mode !== "remove" || bill.payment) return;
               const response = await remove(bill.id);
               if (response.data) close();
@@ -170,12 +262,15 @@ function StatementCard({ bill, context }: { bill: Statement; context: Context })
           >
             {mode === "remove" ? t.statementDelete : t.statementUndo} · {t.confirm}
           </Button>
-          {(removing.isError) && <p role="alert" className="text-margin">{t.statementFailed}</p>}
+          {(undoing.isError || removing.isError) && <p role="alert" className="text-margin">{t.statementFailed}</p>}
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {!bill.payment && (
+          {bill.payment ? (
+            <Button className="h-11" variant="outline" onClick={() => { setUndoKey(bill.payment?.requestId ?? null); setMode("undo"); }}>{t.statementUndo}</Button>
+          ) : (
             <>
+              {totals.unknown === 0 && <Button className="h-11" onClick={() => setMode("pay")}>{t.statementPay}</Button>}
               <Button className="h-11" variant="outline" onClick={() => setMode("edit")}>{t.statementEdit}</Button>
               <Button className="h-11" variant="ghost" onClick={() => setMode("remove")}>{t.statementDelete}</Button>
             </>

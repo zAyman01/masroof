@@ -674,6 +674,9 @@ export async function linkDebtExpense(
       throw new DebtValidationError("this expense is dated in the future; it is not a payment yet");
     }
     // One expense pays one thing: an installment, a payoff or a debt.
+    if ((await tx.listStatements(userId)).some(bill => bill.payment?.transactionId === expense.id)) {
+      throw new DebtConflictError("expense already pays a statement");
+    }
     if (await tx.getInstallmentPaymentByTransaction(userId, expense.id)) {
       throw new DebtConflictError("this expense already pays an installment");
     }

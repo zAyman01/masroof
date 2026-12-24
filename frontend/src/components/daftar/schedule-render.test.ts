@@ -341,4 +341,24 @@ describe("card statements", () => {
     expect(nextStatement([bill])?.dueDate).toBe("2027-04-05");
     expect(nextPlanDue(availablePlans(installments, []))).toMatchObject({ amount: 100_000, dueDate: "2027-03-31" });
   });
+
+  it.each(["en", "ar"] as const)("requires a classified bill and an undo before changing paid matches in %s", (lang) => {
+    const t = dict(lang);
+    const providerProps = { store: makeStore(), children: null };
+    function render(statement: Statement) {
+      return renderToStaticMarkup(
+        createElement(Provider, providerProps, createElement(StatementSection, {
+          today: "2027-03-01", lang, t, plans: [plan], data: { statements: [statement], eligible: [] },
+        })),
+      );
+    }
+    const unknown = render({ ...bill, fresh: 0 });
+    expect(unknown).toContain(t.statementUnknown);
+    expect(unknown).not.toContain(t.statementPay);
+    expect(render(bill)).toContain(t.statementPay);
+    const paid = render({ ...bill, payment: { linked: true, channelId: 2, transactionId: 18, requestId: "paid", date: "2027-04-02" } });
+    expect(paid).toContain(t.statementUndo);
+    expect(paid).not.toContain(t.statementEdit);
+    expect(paid).not.toContain(t.statementDelete);
+  });
 });

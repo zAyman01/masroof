@@ -1,4 +1,4 @@
-import type { StatementList, StatementInput } from "@/services/statements";
+import type { StatementList, StatementInput, StatementPayment } from "@/services/statements";
 import { createApi, fetchBaseQuery, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
 import { API_URL } from "@/lib/api-url";
 import { isPublicPath } from "@/lib/public-paths";
@@ -449,6 +449,14 @@ export const apiSlice = createApi({
       query: (id) => ({ url: `statements/${id}`, method: "DELETE" }),
       invalidatesTags: ["Statements", "Installments", "Dashboard"],
     }),
+    payStatement: builder.mutation<{ ok: true }, StatementPayment & { id: number }>({
+      query: ({ id, ...body }) => ({ url: `statements/${id}/pay`, method: "POST", body }),
+      invalidatesTags: ["Statements", "Installments", "Dashboard", "Channels", "Ledger", "Insights"],
+    }),
+    undoStatement: builder.mutation<{ ok: true }, { id: number; requestId: string }>({
+      query: ({ id, requestId }) => ({ url: `statements/${id}/undo`, method: "POST", body: { requestId } }),
+      invalidatesTags: ["Statements", "Installments", "Dashboard", "Channels", "Ledger", "Insights"],
+    }),
     createGameya: builder.mutation<{ plan: InstallmentPlanDto }, GameyaBody>({
       query: (body) => ({ url: "installments/gameya", method: "POST", body }),
       invalidatesTags: ["Installments", "Dashboard"],
@@ -749,6 +757,8 @@ export const {
   useStatementsQuery,
   useSaveStatementMutation,
   useRemoveStatementMutation,
+  usePayStatementMutation,
+  useUndoStatementMutation,
   useCreateGameyaMutation,
   useRecordGameyaPayoutMutation,
   useCompleteGameyaPayoutMutation,

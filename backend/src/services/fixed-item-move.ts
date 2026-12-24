@@ -309,6 +309,9 @@ async function resolvePayment(
     if (expense.date < cycle.start || expense.date > today) {
       throw new InstallmentValidationError("this expense is not from the current Pay Cycle");
     }
+    if ((await db.listStatements(userId)).some(bill => bill.payment?.transactionId === expense.id)) {
+      throw new InstallmentConflictError("this expense already pays a statement");
+    }
     if (await db.getInstallmentSettlementByTransaction(userId, expense.id)) {
       throw new InstallmentConflictError("this expense already paid an installment plan off");
     }

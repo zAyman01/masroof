@@ -13,6 +13,7 @@ export type ChannelOverviewRow = {
   /** Borrowed money received on this channel: recorded money, but not income. */
   borrowedIn: number;
   gameyaIn?: number;
+  statementDebit?: number;
   expenses: number;
   remaining: number;
   /** What the Income Split asked for this channel this cycle. */
