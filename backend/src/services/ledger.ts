@@ -8,7 +8,6 @@ import {
   listGoals,
   listInstallmentCancellations,
   listInstallmentPayments,
-  listInstallmentSettlementAllocations,
   listPersonalDebtRepayments,
   listPersonalDebtScheduleRows,
   listPersonalDebtSchedules,
@@ -22,7 +21,7 @@ import { completedCycles, cycleFor } from "@masroof/domain/cycle";
 import type { CycleData, LedgerSnapshot } from "@masroof/domain/snapshot";
 import type { Category, Txn } from "@masroof/domain/types";
 
-import { toInstallmentsState } from "./installment-state";
+import { listContributionAllocations, toInstallmentsState } from "./installment-state";
 import type { InstallmentAttribution } from "./installment-state";
 import { toDebtsState } from "./debt-state";
 import type { DebtAttribution } from "./debt-state";
@@ -46,7 +45,7 @@ export async function buildSnapshot(db: Db, userId: number, today: string, optio
     listGoals(db, userId),
     listScheduledInstallments(db, userId),
     listInstallmentPayments(db, userId),
-    listInstallmentSettlementAllocations(db, userId),
+    listContributionAllocations(db, userId),
     listInstallmentCancellations(db, userId),
     listFixedItemRetirements(db, userId),
     listPersonalDebts(db, userId),

@@ -5,6 +5,7 @@ import {
   handleCancelPlan,
   handleDeletePlan,
   handleGetDaftar,
+  handleGameya,
   handleGetLinkable,
   handleLinkExpense,
   handleMoveFixedItem,
@@ -25,6 +26,8 @@ import {
 } from "./handler";
 
 export const installmentsRoute = new Hono<AppEnv>();
+
+installmentsRoute.post("/gameya", (c) => handleGameya(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
 
 installmentsRoute.get("/", (c) => handleGetDaftar(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
 installmentsRoute.post("/", (c) => handlePostPlan(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));

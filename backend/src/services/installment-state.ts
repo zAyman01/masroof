@@ -20,6 +20,28 @@ export class InstallmentValidationError extends Error {
   }
 }
 
+/** Withheld contributions settle rows without creating a Ledger expense. Negative IDs
+ * keep this budget-only projection disjoint from real transaction and payoff IDs. */
+export async function listContributionAllocations(db: Db, userId: number): Promise<InstallmentSettlementAllocation[]> {
+  const [allocations, payouts] = await Promise.all([
+    listInstallmentSettlementAllocations(db, userId),
+    db.listGameyaPayouts(userId),
+  ]);
+  for (const payout of payouts) {
+    if (payout.withheldRowId === null) continue;
+    allocations.push({
+      id: -payout.id,
+      settlementId: -payout.id,
+      transactionId: -payout.id,
+      scheduleId: payout.withheldRowId,
+      amount: payout.withheldAmount,
+      date: payout.date,
+      txnDeletedAt: null,
+    });
+  }
+  return allocations;
+}
+
 /**
  * The domain view of a user's schedule: every row (voided rows keep their flag) and the links whose
  * expense still exists. A soft-deleted expense keeps its link in storage but stops counting toward
@@ -79,7 +101,7 @@ export async function loadInstallmentsState(db: Db, userId: number, planId?: num
   const [rows, payments, allocations, cancellations] = await Promise.all([
     listScheduledInstallments(db, userId, planId),
     listInstallmentPayments(db, userId, planId),
-    listInstallmentSettlementAllocations(db, userId),
+    listContributionAllocations(db, userId),
     listInstallmentCancellations(db, userId, planId),
   ]);
   // The allocations of one plan only cover that plan's rows.
@@ -136,7 +158,7 @@ export async function linkedRowRoom(db: Db, userId: number, transactionId: numbe
     .filter((link) => link.scheduleId === payment.scheduleId && link.id !== payment.id && link.txnDeletedAt === null)
     .reduce((sum, link) => sum + link.amount, 0);
   // The payoffs that cover the row count too: the room is what the row has left, whoever paid it.
-  const allocations = await listInstallmentSettlementAllocations(db, userId);
+  const allocations = await listContributionAllocations(db, userId);
   const paidByPayoffs = allocations
     .filter((allocation) => allocation.scheduleId === payment.scheduleId && allocation.txnDeletedAt === null)
     .reduce((sum, allocation) => sum + allocation.amount, 0);
@@ -159,7 +181,7 @@ export async function settlementFitsRows(db: Db, userId: number, transactionId: 
     listInstallmentSettlementAllocations(db, userId, settlement.id),
     listScheduledInstallments(db, userId),
     listInstallmentPayments(db, userId),
-    listInstallmentSettlementAllocations(db, userId),
+    listContributionAllocations(db, userId),
   ]);
   // A payoff whose allocations do not add up to what it paid is broken: it does not come back.
   const covered = allocations.reduce((sum, allocation) => sum + allocation.amount, 0);

@@ -7,6 +7,7 @@ import {
   handleCancelPlan,
   handleDeletePlan,
   handleGetDaftar,
+  handleGameya,
   handleGetLinkable,
   handleLinkExpense,
   handlePayInstallment,
@@ -63,6 +64,22 @@ beforeEach(async () => {
 });
 
 describe("/api/installments", () => {
+  it("carries overdue contributions and records an actual contribution", async () => {
+    const created = await handleGameya(post({
+      name: "Friends", frequency: "weekly", regularAmount: 100, remainingCount: 2,
+      nextDueDate: "2026-12-23", requestId: "friends", expectedGross: 500,
+    }), userId, deps());
+    const { plan } = await created.json();
+    expect(plan.rows.map((row: { dueDate: string }) => row.dueDate)).toEqual(["2026-12-23", "2026-12-30"]);
+    const daftar = async () => (await handleGetDaftar(new Request("http://localhost/?today=" + TODAY), userId, deps())).json();
+    expect((await daftar()).reservedThisCycle).toBe(20000);
+    const id = String(plan.id);
+    const payment = await handlePayInstallment(post({
+      rowId: plan.rows[0].id, amount: 100, date: TODAY, spendingChannelId: cash, batchId: "contribution",
+    }), id, userId, deps());
+    expect(payment.status).toBe(200);
+    expect(await daftar()).toMatchObject({ reservedThisCycle: 10000, paidThisCycle: 10000 });
+  });
   it("answers 409 without a profile", async () => {
     expect((await handleGetDaftar(new Request("http://localhost/api/installments"), null, deps())).status).toBe(409);
     expect((await handlePostPlan(post(planBody()), null, deps())).status).toBe(409);

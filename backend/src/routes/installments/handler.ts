@@ -5,6 +5,7 @@ import { toPiasters } from "@masroof/domain/money";
 import {
   cancelInstallmentPlan,
   createInstallmentPlan,
+  createGameya,
   deleteInstallmentPlan,
   InstallmentConflictError,
   InstallmentNotFoundError,
@@ -46,6 +47,31 @@ const egp = z.union([z.number(), z.string()]).transform((value, ctx) => {
 
 const positiveEgp = egp.refine((piasters) => piasters > 0, "amount must be positive");
 const date = z.string().refine(isRealDate, "date must be a real YYYY-MM-DD date");
+
+const requestKey = z.string().trim().min(1).max(100);
+const gameyaSchema = z.strictObject({
+  name: z.string().trim().min(1).max(60),
+  categoryId: z.number().int().positive().optional(),
+  frequency: z.enum(["monthly", "weekly"]),
+  regularAmount: positiveEgp,
+  nextDueDate: date,
+  remainingCount: z.number().int().min(1).max(600),
+  expectedGross: positiveEgp.nullish().default(null),
+  turnDate: date.nullish().default(null),
+  requestId: requestKey,
+});
+export async function handleGameya(req: Request, userId: number | null, deps: InstallmentsDeps) {
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  try {
+      const parsed = gameyaSchema.safeParse(body);
+      if (!parsed.success) return error(400, "invalid contribution schedule");
+      const plan = await createGameya(await deps.getDb(), userId, deps.today(), parsed.data);
+      return Response.json({ plan }, { status: 201 });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
 
 const createSchema = z.strictObject({
   name: z.string().trim().min(1).max(60),

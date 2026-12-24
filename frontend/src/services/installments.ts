@@ -75,7 +75,47 @@ export type PlanCancellationDto = {
 };
 
 /** One plan with its derived progress. Money is in piasters. */
+export type GameyaBody = {
+  name: string;
+  categoryId?: number;
+  regularAmount: string;
+  nextDueDate: string;
+  remainingCount: number;
+  frequency: "weekly" | "monthly";
+  expectedGross?: string;
+  turnDate?: string;
+  requestId: string;
+};
+
+export type PayoutBody = {
+  amount: string;
+  date: string;
+  spendingChannelId?: number;
+  withheldRowId?: number;
+  withheldAmount?: string;
+  requestId: string;
+};
+
+export type GameyaDto = {
+  planId: number;
+  frequency: GameyaBody["frequency"];
+  expectedGross: number | null;
+  turnDate: string | null;
+  completedGross: number | null;
+  grossReceived: number;
+  received: boolean;
+  payouts: {
+    id: number;
+    date: string;
+    amount: number;
+    spendingChannelId: number | null;
+    withheldRowId: number | null;
+    withheldAmount: number;
+  }[];
+};
+
 export type InstallmentPlanDto = {
+  gameya?: GameyaDto | null;
   id: number;
   name: string;
   categoryId: number;

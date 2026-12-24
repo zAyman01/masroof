@@ -13,6 +13,7 @@ import { DebtReceiptSheet } from "@/components/daftar/DebtReceiptSheet";
 import { DebtScheduleForm } from "@/components/daftar/DebtScheduleForm";
 import { DebtWaiveSheet } from "@/components/daftar/DebtWaiveSheet";
 import { PlanActionsSheet, type PlanAction } from "@/components/daftar/PlanActionsSheet";
+import { GameyaSection } from "@/components/daftar/GameyaSection";
 import { PlanForm } from "@/components/daftar/PlanForm";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { Money } from "@/components/Money";
@@ -76,7 +77,7 @@ function ProgressMarks({ plan, t, lang, onSelect }: { plan: InstallmentPlanDto; 
               key={row.id}
               type="button"
               onClick={() => onSelect(row.id)}
-              aria-label={`${t.daftarPayRow} · ${namedDate(row.dueDate, lang)}`}
+              aria-label={`${plan.gameya ? t.gameyaDue : t.daftarPayRow} · ${namedDate(row.dueDate, lang)}`}
               className={cn(style, "cursor-pointer hover:bg-paper-2")}
             >
               {content}
@@ -320,7 +321,7 @@ function PreviewLine({ label, children }: { label: string; children: React.React
   );
 }
 
-function PaymentPreview({ preview, t, lang }: { preview: PaymentPreviewDto | null; t: Dict; lang: Lang }) {
+function PaymentPreview({ preview, t, lang, contribution }: { contribution: boolean; preview: PaymentPreviewDto | null; t: Dict; lang: Lang }) {
   const beforeAfter = (before: number, after: number) => (
     <>
       <Money value={after} lang={lang} />{" "}
@@ -335,7 +336,7 @@ function PaymentPreview({ preview, t, lang }: { preview: PaymentPreviewDto | nul
         {preview ? <><bdi>{namedDate(preview.cycle.start, lang)}</bdi> – <bdi>{namedDate(preview.cycle.end, lang)}</bdi></> : "…"}
       </PreviewLine>
       <PreviewLine label={t.daftarPayRowAfter}>{preview ? t[rowStatusKey(preview.rowStatusAfter)] : "…"}</PreviewLine>
-      <PreviewLine label={t.daftarPayRowLeft}>{preview ? beforeAfter(preview.unpaidBefore, preview.unpaidAfter) : "…"}</PreviewLine>
+      <PreviewLine label={contribution ? t.gameyaRowLeft : t.daftarPayRowLeft}>{preview ? beforeAfter(preview.unpaidBefore, preview.unpaidAfter) : "…"}</PreviewLine>
       <PreviewLine label={t.daftarPayRemainingAfter}>{preview ? <Money value={preview.remainingAmountAfter} lang={lang} /> : "…"}</PreviewLine>
       <PreviewLine label={t.daftarPayReserve}>{preview ? beforeAfter(preview.reserveBefore, preview.reserveAfter) : "…"}</PreviewLine>
       <PreviewLine label={t.daftarPaySafe}>
@@ -474,10 +475,10 @@ function PaymentSheet({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="payment-sheet-title" className="font-hand text-2xl">
-              {t.daftarPaymentTitle}
+              {plan.gameya ? t.gameyaPay : t.daftarPaymentTitle}
             </h2>
             <p className="text-sm text-ink-2 wrap-anywhere">{plan.name}</p>
-            {row && <p>{t.daftarPayRow} {row.sequence} · <bdi>{namedDate(row.dueDate, lang)}</bdi></p>}
+            {row && <p>{plan.gameya ? t.gameyaDue : t.daftarPayRow} {row.sequence} · <bdi>{namedDate(row.dueDate, lang)}</bdi></p>}
           </div>
           <button
             type="button"
@@ -492,11 +493,11 @@ function PaymentSheet({
         <div className="grid gap-4 sm:grid-cols-2">
           {unpaidRows.length > 1 && (
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="payment-row">{t.daftarPayChooseRow}</Label>
+              <Label htmlFor="payment-row">{plan.gameya ? t.gameyaChooseRow : t.daftarPayChooseRow}</Label>
               <NativeSelect id="payment-row" value={rowId} onChange={(event) => chooseRow(Number(event.target.value))}>
                 {unpaidRows.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {t.daftarPayRow} {item.sequence} · {namedDate(item.dueDate, lang)} · {formatMoney(rowUnpaid(plan, item.id), lang)}
+                    {plan.gameya ? t.gameyaDue : t.daftarPayRow} {item.sequence} · {namedDate(item.dueDate, lang)} · {formatMoney(rowUnpaid(plan, item.id), lang)}
                   </option>
                 ))}
               </NativeSelect>
@@ -547,7 +548,7 @@ function PaymentSheet({
           </div>
         </div>
 
-        <PaymentPreview preview={preview} t={t} lang={lang} />
+        <PaymentPreview contribution={Boolean(plan.gameya)} preview={preview} t={t} lang={lang} />
 
         {(amountError || error || result.isError || channelError || date > today) && (
           <p role="alert" className="text-sm font-medium text-margin">
@@ -579,7 +580,7 @@ function PaymentSheet({
           </Button>
           <Button type="submit" className="h-11" disabled={!canConfirm} aria-busy={isLoading}>
             <PencilLine aria-hidden />
-            {isLoading ? t.daftarPaySaving : t.daftarPayConfirm}
+            {isLoading ? t.daftarPaySaving : plan.gameya ? t.gameyaPay : t.daftarPayConfirm}
           </Button>
         </div>
       </form>
@@ -623,8 +624,10 @@ export function DaftarView({ today }: { today: string }) {
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const plans = daftar?.plans ?? [];
   // A cancelled plan waits in the history: it is inactive and takes no new payment.
-  const activePlans = plans.filter((plan) => plan.cancelled !== true);
-  const cancelledPlans = plans.filter((plan) => plan.cancelled === true);
+  const gameyas = plans.filter((plan) => plan.gameya);
+  const installments = plans.filter((plan) => !plan.gameya);
+  const activePlans = installments.filter((plan) => plan.cancelled !== true);
+  const cancelledPlans = installments.filter((plan) => plan.cancelled === true);
   const payingPlan = paying ? plans.find((plan) => plan.id === paying.planId) : undefined;
   const linkingPlan = linking ? plans.find((plan) => plan.id === linking.planId) : undefined;
   const editingPlan = editing === null ? undefined : plans.find((plan) => plan.id === editing);
@@ -748,7 +751,7 @@ export function DaftarView({ today }: { today: string }) {
             className="paper-stock-2 relative w-full max-w-xs rotate-1 px-4 py-3 text-start shadow-[var(--shadow-1)]"
           >
             <span aria-hidden className="tape -top-2 start-6 -rotate-3" />
-            <span className="kicker block text-sm">{t.daftarNextUp}</span>
+            <span className="kicker block text-sm">{nextPlan && gameyas.some((plan) => plan.id === nextPlan.planId) ? t.gameyaDue : t.daftarNextUp}</span>
             <b className="font-hand text-xl">{nextPlan ? nextPlan.planName : nextDebt!.debtName}</b>
             <span className="mt-1 flex flex-wrap gap-x-2 text-sm">
               <Money value={nextPlan ? nextPlan.amount : nextDebt!.amount} lang={lang} />
@@ -788,7 +791,7 @@ export function DaftarView({ today }: { today: string }) {
         />
       )}
 
-      {plans.length === 0 ? (
+      {installments.length === 0 ? (
         <section className="py-10">
           <h2 className="font-hand text-3xl text-green">{t.daftarEmptyTitle}</h2>
           <p className="mt-2 max-w-prose text-ink-2">{t.daftarEmptyBody}</p>
@@ -850,6 +853,14 @@ export function DaftarView({ today }: { today: string }) {
           )}
         </>
       )}
+
+      <GameyaSection
+        plans={gameyas}
+        today={today}
+        t={t}
+        lang={lang}
+        onPay={(planId, rowId) => setPaying({ planId, rowId })}
+      />
 
       {paying && payingPlan && (
         <PaymentSheet

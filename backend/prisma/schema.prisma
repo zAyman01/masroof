@@ -115,6 +115,8 @@ enum InstallmentFrequency {
 }
 
 model User {
+  gameyas Gameya[]
+  gameyaPayouts GameyaPayout[]
   id              Int               @id @default(autoincrement())
   name            String
   language        Language
@@ -178,6 +180,7 @@ model ChannelLink {
 }
 
 model SpendingChannel {
+  payouts GameyaPayout[]
   id                 Int      @id @default(autoincrement())
   userId             Int      @map("user_id")
   user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -342,6 +345,7 @@ model InstallmentPlan {
   priorLastPaidDate String?  @map("prior_last_paid_date")
   notes             String?
   createdAt         Int      @default(0) @map("created_at")
+  gameya            Gameya?
   schedule          ScheduledInstallment[]
   cancellations     InstallmentCancellation[]
   settlements       InstallmentSettlement[]
@@ -361,6 +365,7 @@ model ScheduledInstallment {
   plannedAmount Int      @map("planned_amount")
   voidedAt      Int?     @map("voided_at")
   payments      InstallmentPayment[]
+  withholding   GameyaPayout?
   allocations   InstallmentSettlementAllocation[]
 
   @@unique([planId, sequence], name: "scheduled_installments_plan_sequence_uq", map: "scheduled_installments_plan_sequence_uq")
@@ -812,4 +817,37 @@ model TelegramUpdate {
   processedAt Int @default(0) @map("processed_at")
 
   @@map("telegram_updates")
+}
+
+model Gameya {
+  planId Int @id @map("plan_id")
+  plan InstallmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  userId Int @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  frequency String
+  expectedGross Int? @map("expected_gross")
+  turnDate String? @map("turn_date")
+  completedGross Int? @map("completed_gross")
+  requestId String @map("request_id")
+  payouts GameyaPayout[]
+  @@unique([userId, requestId])
+  @@map("gameyas")
+}
+
+model GameyaPayout {
+  id Int @id @default(autoincrement())
+  planId Int @map("plan_id")
+  gameya Gameya @relation(fields: [planId], references: [planId], onDelete: Restrict)
+  userId Int @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date String
+  amount Int
+  spendingChannelId Int? @map("spending_channel_id")
+  channel SpendingChannel? @relation(fields: [spendingChannelId], references: [id], onDelete: Restrict)
+  withheldRowId Int? @unique @map("withheld_row_id")
+  row ScheduledInstallment? @relation(fields: [withheldRowId], references: [id], onDelete: Restrict)
+  withheldAmount Int @map("withheld_amount")
+  requestId String @map("request_id")
+  @@unique([userId, requestId])
+  @@map("gameya_payouts")
 }

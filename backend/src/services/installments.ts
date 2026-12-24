@@ -39,7 +39,8 @@ import {
   type InstallmentSettlementAllocation,
   type ScheduledInstallment,
 } from "../db/repo";
-import { cycleFor } from "@masroof/domain/cycle";
+import { addDays, cycleFor } from "@masroof/domain/cycle";
+import type { Gameya, GameyaPayout } from "../db/types";
 import { safeToSpend, type SafeToSpend } from "@masroof/domain/formulas";
 import {
   equalSchedule,
@@ -66,7 +67,7 @@ import {
 } from "./channel-ledger";
 import { buildSnapshot } from "./ledger";
 import { linkedExpenseIds } from "./debt-state";
-import { InstallmentValidationError, linkedRowRoom, toInstallmentsState } from "./installment-state";
+import { listContributionAllocations, InstallmentValidationError, linkedRowRoom, toInstallmentsState } from "./installment-state";
 import type { InstallmentAttribution } from "./installment-state";
 
 export { InstallmentValidationError };
@@ -161,6 +162,7 @@ export type InstallmentCancellationView = {
 };
 
 export type InstallmentPlanView = InstallmentPlan & {
+  gameya?: Gameya & { grossReceived: number; received: boolean; payouts: GameyaPayout[] };
   remainingAmount: Piasters;
   remainingCount: number;
   /** Non-voided rows. */
@@ -433,7 +435,7 @@ async function settlementViews(
   if (settlements.length === 0) return [];
   const names = lookups ?? (await ledgerLookups(db, userId));
   const sequenceByRow = new Map(rows.map((row) => [row.id, row.sequence]));
-  const allocations = await listInstallmentSettlementAllocations(db, userId);
+  const allocations = await listContributionAllocations(db, userId);
   const bySettlement = new Map<number, typeof allocations>();
   for (const allocation of allocations) {
     const list = bySettlement.get(allocation.settlementId) ?? [];
@@ -484,15 +486,17 @@ function sortPlans(plans: InstallmentPlanView[]): InstallmentPlanView[] {
 
 /** Everything the Daftar and Home summary need at `today`. */
 export async function listDaftar(db: Db, userId: number, today: string): Promise<DaftarView> {
-  const [user, plans, rows, payments, lookups, cancellations, settlements, allocations] = await Promise.all([
+  const [user, plans, gameyas, payouts, rows, payments, lookups, cancellations, settlements, allocations] = await Promise.all([
     getUser(db, userId),
     listInstallmentPlans(db, userId),
+    db.listGameyas(userId),
+    db.listGameyaPayouts(userId),
     listScheduledInstallments(db, userId),
     listInstallmentPayments(db, userId),
     ledgerLookups(db, userId),
     listInstallmentCancellations(db, userId),
     listInstallmentSettlements(db, userId),
-    listInstallmentSettlementAllocations(db, userId),
+    listContributionAllocations(db, userId),
   ]);
   const cycle = cycleFor(today, user.payDay);
   const impact = installmentImpact(toInstallmentsState(rows, payments, { allocations, cancellations }), cycle, today);
@@ -528,7 +532,13 @@ export async function listDaftar(db: Db, userId: number, today: string): Promise
         const planAllocations = allocations.filter((allocation) =>
           planRows.some((row) => row.id === allocation.scheduleId),
         );
-        return planView(plan, planRows, planPayments, today, linked, planCancellations, payoffs, planAllocations);
+        const view = planView(plan, planRows, planPayments, today, linked, planCancellations, payoffs, planAllocations);
+        const circle = gameyas.find((item) => item.planId === plan.id);
+        if (circle) {
+          view.gameya = gameyaProgress(circle, payouts.filter((item) => item.planId === plan.id));
+          view.completed = view.completed && view.gameya.received;
+        }
+        return view;
       }),
     ),
   );
@@ -578,45 +588,112 @@ export async function createInstallmentPlan(
   if (!isRealDate(input.nextDueDate)) {
     throw new InstallmentValidationError("next due date must be a real date");
   }
-  const category = await expenseCategory(db, userId, input.categoryId);
+  return db.transaction((tx) => savePlan(tx, userId, today, input));
+}
+
+async function savePlan(tx: Db, userId: number, today: string, input: NewInstallmentPlanInput) {
+  const category = await expenseCategory(tx, userId, input.categoryId);
   const schedule = planSchedule(input);
   const anchorDay = Number(input.nextDueDate.slice(8, 10));
 
-  return db.transaction(async (tx) => {
-    const planId = await insertInstallmentPlan(tx, userId, {
-      name: input.name.trim(),
-      categoryId: category.id,
-      monthlyAmount: input.monthlyAmount,
-      frequency: "monthly",
-      anchorDay,
-      nextDueDate: input.nextDueDate,
-      provider: optionalText(input.provider, MAX_PROVIDER) ?? null,
-      purchaseDate: optionalDate(input.purchaseDate) ?? null,
-      cashPrice: optionalAmount(input.cashPrice) ?? null,
-      financedAmount: optionalAmount(input.financedAmount) ?? null,
-      downPaymentAmount: optionalAmount(input.downPaymentAmount) ?? null,
-      downPaymentDate: optionalDate(input.downPaymentDate) ?? null,
-      priorCount: optionalCount(input.priorCount) ?? null,
-      priorAmount: optionalAmount(input.priorAmount) ?? null,
-      priorLastPaidDate: optionalDate(input.priorLastPaidDate) ?? null,
-      notes: optionalText(input.notes, MAX_NOTES) ?? null,
-    });
-    await insertScheduledInstallments(
-      tx,
-      userId,
-      planId,
-      schedule.map((row, index) => ({
-        planId,
-        sequence: index + 1,
-        dueDate: row.dueDate,
-        plannedAmount: row.plannedAmount,
-        voidedAt: null,
-      })),
-    );
-    const plan = await getInstallmentPlan(tx, userId, planId);
-    if (!plan) throw new InstallmentNotFoundError();
-    return planView(plan, await listScheduledInstallments(tx, userId, planId), [], today, [], [], []);
+  const planId = await insertInstallmentPlan(tx, userId, {
+    name: input.name.trim(),
+    categoryId: category.id,
+    monthlyAmount: input.monthlyAmount,
+    frequency: "monthly",
+    anchorDay,
+    nextDueDate: input.nextDueDate,
+    provider: optionalText(input.provider, MAX_PROVIDER) ?? null,
+    purchaseDate: optionalDate(input.purchaseDate) ?? null,
+    cashPrice: optionalAmount(input.cashPrice) ?? null,
+    financedAmount: optionalAmount(input.financedAmount) ?? null,
+    downPaymentAmount: optionalAmount(input.downPaymentAmount) ?? null,
+    downPaymentDate: optionalDate(input.downPaymentDate) ?? null,
+    priorCount: optionalCount(input.priorCount) ?? null,
+    priorAmount: optionalAmount(input.priorAmount) ?? null,
+    priorLastPaidDate: optionalDate(input.priorLastPaidDate) ?? null,
+    notes: optionalText(input.notes, MAX_NOTES) ?? null,
   });
+  await insertScheduledInstallments(
+    tx,
+    userId,
+    planId,
+    schedule.map((row, index) => ({
+      planId,
+      sequence: index + 1,
+      dueDate: row.dueDate,
+      plannedAmount: row.plannedAmount,
+      voidedAt: null,
+    })),
+  );
+  const plan = await getInstallmentPlan(tx, userId, planId);
+  if (!plan) throw new InstallmentNotFoundError();
+  return planView(plan, await listScheduledInstallments(tx, userId, planId), [], today, [], [], []);
+}
+
+function gameyaProgress(circle: Gameya, payouts: GameyaPayout[]) {
+  const grossReceived = payouts.reduce((sum, item) => sum + item.amount + item.withheldAmount, 0);
+  const received = circle.completedGross !== null || (circle.expectedGross !== null && grossReceived >= circle.expectedGross);
+  return { ...circle, payouts, grossReceived, received };
+}
+
+type GameyaInput = Pick<Gameya, "requestId" | "frequency" | "expectedGross" | "turnDate"> & {
+  name: string;
+  categoryId?: number;
+  regularAmount: number;
+  nextDueDate: string;
+  remainingCount: number;
+};
+
+async function circleView(db: Db, userId: number, planId: number, today: string) {
+  const view = (await listDaftar(db, userId, today)).plans.find((plan) => plan.id === planId);
+  if (!view?.gameya) throw new InstallmentNotFoundError();
+  return view;
+}
+
+export async function createGameya(db: Db, userId: number, today: string, input: GameyaInput) {
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    const existing = (await tx.listGameyas(userId)).find((item) => item.requestId === input.requestId);
+    if (existing) {
+      const view = await circleView(tx, userId, existing.planId, today);
+      if (view.name !== input.name || view.monthlyAmount !== input.regularAmount || view.totalCount !== input.remainingCount ||
+          view.rows[0]?.dueDate !== input.nextDueDate || existing.frequency !== input.frequency ||
+          existing.turnDate !== input.turnDate || (input.categoryId !== undefined && view.categoryId !== input.categoryId)) {
+        throw new InstallmentConflictError("participation request already used");
+      }
+      return view;
+    }
+    const schedule = input.frequency === "weekly"
+      ? Array.from({ length: input.remainingCount }, (_, i) => ({
+          dueDate: addDays(input.nextDueDate, 7 * i),
+          plannedAmount: input.regularAmount,
+        }))
+      : undefined;
+    const plan = await savePlan(tx, userId, today, {
+      name: input.name,
+      categoryId: input.categoryId,
+      nextDueDate: input.nextDueDate,
+      monthlyAmount: input.regularAmount,
+      paymentsRemaining: input.remainingCount,
+      schedule,
+    });
+    const circle: Gameya = {
+      planId: plan.id,
+      frequency: input.frequency,
+      expectedGross: input.expectedGross,
+      turnDate: input.turnDate,
+      completedGross: null,
+      requestId: input.requestId,
+    };
+    await tx.insertGameya(userId, circle);
+    return { ...plan, gameya: gameyaProgress(circle, []) };
+  });
+}
+
+async function requireOrdinaryPlan(db: Db, userId: number, planId: number) {
+  if ((await db.listGameyas(userId)).some((item) => item.planId === planId)) {
+    throw new InstallmentValidationError("use contribution and payout actions for a savings circle");
+  }
 }
 
 /** One unpaid payment in a forward edit: its terms, and the stored row it keeps when it has one. */
@@ -662,6 +739,7 @@ export async function updateInstallmentPlan(
   today: string,
 ): Promise<InstallmentPlanView> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
+    await requireOrdinaryPlan(tx, userId, planId);
     const plan = await getInstallmentPlan(tx, userId, planId);
     if (!plan) throw new InstallmentNotFoundError();
     const rows = await listScheduledInstallments(tx, userId, planId);
@@ -839,7 +917,7 @@ async function loadPlanState(db: Db, userId: number, plan: InstallmentPlan, rowI
   const [rows, payments, allocations] = await Promise.all([
     listScheduledInstallments(db, userId, plan.id),
     listInstallmentPayments(db, userId, plan.id),
-    listInstallmentSettlementAllocations(db, userId),
+    listContributionAllocations(db, userId),
   ]);
   const rowIds = new Set(rows.map((row) => row.id));
   // The payoffs count as payments: a row a payoff settled takes no second payment.
@@ -925,6 +1003,7 @@ export async function previewInstallmentPayment(
   // Linked expenses enter the budget only through installmentImpact.
   const all = snapshot.installments ?? loaded.state;
   const afterState: InstallmentsState = {
+    ...all,
     rows: all.rows,
     payments: [
       ...all.payments,
@@ -1316,7 +1395,7 @@ export async function installmentAttributions(db: Db, userId: number): Promise<M
     listScheduledInstallments(db, userId),
     listInstallmentPayments(db, userId),
     listInstallmentSettlements(db, userId),
-    listInstallmentSettlementAllocations(db, userId),
+    listContributionAllocations(db, userId),
   ]);
   const planById = new Map(plans.map((plan) => [plan.id, plan]));
   const rowById = new Map(rows.map((row) => [row.id, row]));
@@ -1451,7 +1530,7 @@ async function loadPlanBundle(db: Db, userId: number, planId: number): Promise<P
   const [rows, payments, allocations, cancellations, settlements] = await Promise.all([
     listScheduledInstallments(db, userId, planId),
     listInstallmentPayments(db, userId, planId),
-    listInstallmentSettlementAllocations(db, userId),
+    listContributionAllocations(db, userId),
     listInstallmentCancellations(db, userId, planId),
     listInstallmentSettlements(db, userId, planId),
   ]);
@@ -1476,7 +1555,7 @@ async function planAllocations(
 ): Promise<InstallmentSettlementAllocation[]> {
   const list = rows ?? (await listScheduledInstallments(db, userId, planId));
   const rowIds = new Set(list.map((row) => row.id));
-  return (await listInstallmentSettlementAllocations(db, userId)).filter((allocation) => rowIds.has(allocation.scheduleId));
+  return (await listContributionAllocations(db, userId)).filter((allocation) => rowIds.has(allocation.scheduleId));
 }
 
 /** The cancellation the plan is in now, or null when the plan is tracked. */
@@ -1595,6 +1674,7 @@ export async function previewInstallmentSettlement(
   input: { date: string; categoryId?: number },
   today: string,
 ): Promise<SettlePreview> {
+  await requireOrdinaryPlan(db, userId, planId);
   const plan = await getInstallmentPlan(db, userId, planId);
   if (!plan) throw new InstallmentNotFoundError();
   if (await currentCancellation(db, userId, planId)) {
@@ -1611,6 +1691,7 @@ export async function previewInstallmentSettlement(
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
   const all = snapshot.installments ?? bundle.state;
   const afterState: InstallmentsState = {
+    ...all,
     rows: all.rows,
     payments: [
       ...all.payments,
@@ -1680,6 +1761,7 @@ export async function settleInstallmentPlan(
   today: string,
 ): Promise<SettleResult> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
+    await requireOrdinaryPlan(tx, userId, planId);
     if (!(await tx.columnExists(SETTLEMENT_TABLE, SETTLEMENT_COLUMN))) {
       throw new InstallmentValidationError("paying a plan off is not available yet");
     }
@@ -1822,6 +1904,7 @@ export async function previewInstallmentCancellation(
   planId: number,
   today: string,
 ): Promise<CancellationPreview> {
+  await requireOrdinaryPlan(db, userId, planId);
   const plan = await getInstallmentPlan(db, userId, planId);
   if (!plan) throw new InstallmentNotFoundError();
   if (await currentCancellation(db, userId, planId)) {
@@ -1836,6 +1919,7 @@ export async function previewInstallmentCancellation(
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
   const all = snapshot.installments ?? bundle.state;
   const afterState: InstallmentsState = {
+    ...all,
     rows: all.rows.map((row) => (row.planId === planId ? { ...row, voided: true } : row)),
     payments: all.payments,
     cancellations: [
@@ -1883,6 +1967,7 @@ export async function cancelInstallmentPlan(
   today: string,
 ): Promise<InstallmentPlanView> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
+    await requireOrdinaryPlan(tx, userId, planId);
     if (!(await tx.columnExists(CANCELLATION_TABLE, CANCELLATION_COLUMN))) {
       throw new InstallmentValidationError("cancelling a plan is not available yet");
     }
@@ -1978,6 +2063,7 @@ export async function previewInstallmentRestore(
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
   const all = snapshot.installments ?? bundle.state;
   const afterState: InstallmentsState = {
+    ...all,
     rows: all.rows.map((row) => (row.planId === planId ? { ...row, voided: false } : row)),
     payments: all.payments,
     cancellations: (all.cancellations ?? []).map((period) =>
@@ -2062,6 +2148,7 @@ export async function restoreInstallmentPlan(
  */
 export async function deleteInstallmentPlan(db: Db, userId: number, planId: number): Promise<boolean> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
+    await requireOrdinaryPlan(tx, userId, planId);
     const plan = await getInstallmentPlan(tx, userId, planId);
     if (!plan) return false;
     const bundle = await loadPlanBundle(tx, userId, planId);

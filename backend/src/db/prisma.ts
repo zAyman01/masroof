@@ -48,6 +48,8 @@ import type {
   NewInstallmentSettlementAllocation,
   NewFixedItemRetirement,
   NewScheduledInstallment,
+  Gameya,
+  GameyaPayout,
   NewBorrowedMoneyReceipt,
   BorrowedMoneyReceipt,
   BorrowedMoneyReceiptPatch,
@@ -798,7 +800,8 @@ export class PrismaDb implements Db {
       this.client.user.count({ where: { id: userId, lastSpendingChannelId: id } }),
       withReceipts ? this.client.borrowedMoneyReceipt.count({ where: { userId, channelId: id } }) : 0,
     ]);
-    return incomeReceiving + transactions + transfers + recurringSources + recurringDestinations + allocations + openings + goals + lastUsed + receipts;
+    return incomeReceiving + transactions + transfers + recurringSources + recurringDestinations + allocations + openings + goals + lastUsed + receipts +
+      (await this.optionalRelationExists("gameya_payouts", "amount") ? await this.client.gameyaPayout.count({ where: { userId, spendingChannelId: id } }) : 0);
   }
 
   async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
@@ -1162,6 +1165,30 @@ export class PrismaDb implements Db {
       select: { id: true },
     });
     return created.id;
+  }
+
+  async listGameyas(userId: number): Promise<Gameya[]> {
+    if (!(await this.optionalRelationExists("gameyas", "plan_id"))) return [];
+    const rows = await this.client.gameya.findMany({ where: { userId }, omit: { userId: true } });
+    return rows.map(row => ({ ...row, frequency: row.frequency === "weekly" ? "weekly" : "monthly" }));
+  }
+
+  async insertGameya(userId: number, data: Gameya) {
+    await this.client.gameya.create({ data: { ...data, userId } });
+  }
+
+  async updateGameya(userId: number, planId: number, patch: Partial<Pick<Gameya, "expectedGross" | "completedGross">>) {
+    await this.client.gameya.update({ where: { planId, userId }, data: patch });
+  }
+
+  async listGameyaPayouts(userId: number, planId?: number): Promise<GameyaPayout[]> {
+    if (!(await this.optionalRelationExists("gameya_payouts", "amount"))) return [];
+    return this.client.gameyaPayout.findMany({ where: { userId, planId }, omit: { userId: true }, orderBy: { id: "asc" } });
+  }
+
+  async insertGameyaPayout(userId: number, data: Omit<GameyaPayout, "id">) {
+    const row = await this.client.gameyaPayout.create({ data: { ...data, userId } });
+    return row.id;
   }
 
   async listInstallmentPlans(userId: number): Promise<InstallmentPlan[]> {

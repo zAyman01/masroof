@@ -29,6 +29,8 @@ import type {
   NewInstallmentSettlementAllocation,
   NewFixedItemRetirement,
   NewScheduledInstallment,
+  Gameya,
+  GameyaPayout,
   NewBorrowedMoneyReceipt,
   BorrowedMoneyReceipt,
   BorrowedMoneyReceiptPatch,
@@ -92,6 +94,8 @@ type Data = {
   categories: CategoryRow[];
   fixedItems: (FixedItem & { userId: number })[];
   fixedItemRetirements: (NewFixedItemRetirement & { id: number; userId: number; createdAt: number })[];
+  gameyas: (Gameya & { userId: number })[];
+  payouts: (GameyaPayout & { userId: number })[];
   borrowedMoneyReceipts: (NewBorrowedMoneyReceipt & { id: number; userId: number; createdAt: number })[];
   installmentPlans: (InstallmentPlan & { userId: number })[];
   scheduledInstallments: ScheduledInstallment[];
@@ -133,6 +137,8 @@ export class MemoryDb implements Db {
     categories: [],
     fixedItems: [],
     fixedItemRetirements: [],
+    gameyas: [],
+    payouts: [],
     borrowedMoneyReceipts: [],
     installmentPlans: [],
     scheduledInstallments: [],
@@ -550,7 +556,8 @@ export class MemoryDb implements Db {
     const goalReferences = this.data.goals.filter((goal) => goal.userId === userId && goal.savingsChannelId === id).length;
     const openingReferences = this.data.channelOpenings.filter((entry) => entry.userId === userId && entry.channelId === id).length;
     const receiptReferences = this.data.borrowedMoneyReceipts.filter((receipt) => receipt.userId === userId && receipt.channelId === id).length;
-    return incomeReceivingReferences + transactionReferences + transferReferences + recurringReferences + allocationReferences + goalReferences + openingReferences + receiptReferences;
+    return incomeReceivingReferences + transactionReferences + transferReferences + recurringReferences + allocationReferences + goalReferences + openingReferences + receiptReferences +
+      this.data.payouts.filter(p => p.userId === userId && p.spendingChannelId === id).length;
   }
 
   async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
@@ -872,6 +879,34 @@ export class MemoryDb implements Db {
     }
     const id = nextId(this.data.fixedItemRetirements);
     this.data.fixedItemRetirements.push({ ...clone(row), id, userId, createdAt: nowSec() });
+    return id;
+  }
+
+  async listGameyas(userId: number): Promise<Gameya[]> {
+    return this.data.gameyas.filter(g => g.userId === userId).map(({ userId: _userId, ...g }) => g);
+  }
+
+  async insertGameya(userId: number, data: Gameya) {
+    if (this.data.gameyas.some(g => g.planId === data.planId || (g.userId === userId && g.requestId === data.requestId))) throw new Error("Duplicate participation");
+    this.data.gameyas.push({ ...data, userId });
+  }
+
+  async updateGameya(userId: number, planId: number, patch: Partial<Pick<Gameya, "expectedGross" | "completedGross">>) {
+    const row = this.data.gameyas.find(g => g.userId === userId && g.planId === planId);
+    if (!row) throw new Error("Unknown participation");
+    Object.assign(row, patch);
+  }
+
+  async listGameyaPayouts(userId: number, planId?: number) {
+    return this.data.payouts.filter(p => p.userId === userId && (planId === undefined || p.planId === planId))
+      .map(({ userId: _userId, ...p }) => p);
+  }
+
+  async insertGameyaPayout(userId: number, data: Omit<GameyaPayout, "id">) {
+    if (this.data.payouts.some(p => p.userId === userId && (p.requestId === data.requestId ||
+        (data.withheldRowId !== null && p.withheldRowId === data.withheldRowId)))) throw new Error("Duplicate payout");
+    const id = nextId(this.data.payouts);
+    this.data.payouts.push({ ...data, userId, id });
     return id;
   }
 

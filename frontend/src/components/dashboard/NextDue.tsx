@@ -23,6 +23,7 @@ export function NextDue({ today, t, lang }: { today: string; t: Dict; lang: Lang
         ? { name: debt.debtName, dueDate: debt.dueDate, amount: debt.amount }
         : null;
   if (!next) return null;
+  const contribution = plan && (!debt || plan.dueDate <= debt.dueDate) && data?.plans?.find(item => item.id === plan.planId)?.gameya;
   return (
     <Link
       href="/daftar"
@@ -31,7 +32,7 @@ export function NextDue({ today, t, lang }: { today: string; t: Dict; lang: Lang
       <span aria-hidden className="tape -top-2 start-8 -rotate-3" />
       <span className="kicker flex items-center gap-1.5 text-sm">
         <BookOpenIcon className="size-4" aria-hidden />
-        {t.daftarNextOnHome}
+        {contribution ? t.gameyaDue : t.daftarNextOnHome}
       </span>
       <b className="font-hand text-xl">{next.name}</b>
       <span className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm">

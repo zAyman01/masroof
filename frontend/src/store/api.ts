@@ -24,6 +24,7 @@ import type {
 import type {
   CancellationPreviewDto,
   CreateInstallmentPlanBody,
+  GameyaBody,
   DaftarDto,
   InstallmentPlanDto,
   LinkableCursor,
@@ -430,6 +431,10 @@ export const apiSlice = createApi({
       query: ({ id, amount }) => ({ url: `goals/${id}/contribute`, method: "POST", body: { amount } }),
       invalidatesTags: ["Goals", "Dashboard", "Channels", "Ledger"],
     }),
+    createGameya: builder.mutation<{ plan: InstallmentPlanDto }, GameyaBody>({
+      query: (body) => ({ url: "installments/gameya", method: "POST", body }),
+      invalidatesTags: ["Installments", "Dashboard"],
+    }),
     createInstallmentPlan: builder.mutation<{ plan: InstallmentPlanDto }, CreateInstallmentPlanBody>({
       query: (body) => ({ url: "installments", method: "POST", body }),
       invalidatesTags: ["Installments", "Dashboard"],
@@ -712,6 +717,7 @@ export const {
   useDeleteRecurringSplitMutation,
   useCreateGoalMutation,
   useContributeGoalMutation,
+  useCreateGameyaMutation,
   useCreateInstallmentPlanMutation,
   useUpdateInstallmentPlanMutation,
   usePreviewInstallmentPaymentMutation,

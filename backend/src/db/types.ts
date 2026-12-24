@@ -579,12 +579,37 @@ export type NewAuthToken = {
   createdAt: number;
 };
 
+export type Gameya = {
+  planId: number;
+  frequency: "monthly" | "weekly";
+  expectedGross: number | null;
+  turnDate: string | null;
+  completedGross: number | null;
+  requestId: string;
+};
+
+export type GameyaPayout = {
+  id: number;
+  planId: number;
+  date: string;
+  amount: number;
+  spendingChannelId: number | null;
+  withheldRowId: number | null;
+  withheldAmount: number;
+  requestId: string;
+};
+
 /**
  * Storage seam used by every repository function. The memory implementation powers the
  * deterministic offline tests; the Prisma implementation talks to PostgreSQL in the server.
  * All reads/writes are async so the same domain code works against a remote database.
  */
 export interface Db {
+  listGameyas(userId: number): Promise<Gameya[]>;
+  insertGameya(userId: number, data: Gameya): Promise<void>;
+  updateGameya(userId: number, planId: number, patch: Partial<Pick<Gameya, "expectedGross" | "completedGross">>): Promise<void>;
+  listGameyaPayouts(userId: number, planId?: number): Promise<GameyaPayout[]>;
+  insertGameyaPayout(userId: number, data: Omit<GameyaPayout, "id">): Promise<number>;
   readonly telegramStore: TelegramStore;
   transaction<T>(fn: (tx: Db) => Promise<T> | T): Promise<T>;
   /** Serializes channel-ledger mutations across processes; total-only callers don't need it. */
