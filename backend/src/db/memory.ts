@@ -280,6 +280,7 @@ export class MemoryDb implements Db {
           name: row.name,
           language: row.language,
           salary: row.salary,
+          ...(row.incomePlan && { incomePlan: row.incomePlan }),
           payDay: row.payDay,
           incomeReceivingChannelId: row.incomeReceivingChannelId ?? null,
           lastSpendingChannelId: row.lastSpendingChannelId ?? null,

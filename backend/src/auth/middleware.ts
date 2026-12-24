@@ -6,8 +6,9 @@ import { userIdByAuthAccountId } from "../db/repo";
 import { isAllowedOrigin } from "./origins";
 import { extractClientIp } from "./rate-limit";
 import { clearRecoveryCookie, parseRecoveryCookie, readRecoveryTokens, RECOVERY_COOKIE } from "./recovery";
-import { clearSessionCookies, needsRefresh, readSessionTokens, setSessionCookies } from "./session";
+import { clearSessionCookies, needsRefresh, readSessionTokens, setSessionCookies, type SessionTokens } from "./session";
 import { rotateSession, sessionByRefreshToken } from "./sessions";
+import { hashToken } from "./tokens";
 import { AuthUnavailableError, type VerifyToken } from "./verify";
 
 /** Hono context variables set by the /api middleware chain. */
@@ -20,7 +21,7 @@ export type AppEnv = {
     userId: number | null;
   };
 };
-export type RefreshSession = (refreshToken: string) => Promise<{ accessToken: string; refreshToken: string } | null>;
+export type RefreshSession = (refreshToken: string) => Promise<SessionTokens | null>;
 
 /** Sets `c.var.db` for every /api route. */
 export function provideDb(getDb: () => Promise<Db>) {
@@ -87,6 +88,21 @@ async function recoveryInProgress(c: Context<AppEnv>, getVerify: () => VerifyTok
  * auth infrastructure unreachable -> 503. Identity comes only from this header.
  */
 export function requireAuth(getVerify: () => VerifyToken, refreshSession?: RefreshSession, allowedOrigins?: string[]) {
+  // Parallel page requests present the same cookie. Share only the in-flight rotation so a
+  // later replay still reaches the database and revokes the family.
+  const rotations = new Map<string, Promise<SessionTokens | null>>();
+  function refreshOnce(c: Context<AppEnv>, refreshToken: string) {
+    const key = hashToken(refreshToken);
+    const pending = rotations.get(key);
+    if (pending) return pending;
+    const rotation = refreshSession
+      ? refreshSession(refreshToken)
+      : rotateSession(c.var.db, refreshToken, { userAgent: c.req.header("user-agent"), ip: clientIp(c) });
+    const shared = rotation.finally(() => rotations.delete(key));
+    rotations.set(key, shared);
+    return shared;
+  }
+
   return createMiddleware<AppEnv>(async (c, next) => {
     const match = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "");
     if (match) {
@@ -125,16 +141,13 @@ export function requireAuth(getVerify: () => VerifyToken, refreshSession?: Refre
     if (await recoveryInProgress(c, getVerify)) return c.json({ error: "password reset required" }, 403);
 
     let accessToken = tokens.accessToken;
-    if (needsRefresh(accessToken)) {
-      const refresh =
-        refreshSession ??
-        ((refreshToken: string) =>
-          rotateSession(c.var.db, refreshToken, { userAgent: c.req.header("user-agent"), ip: clientIp(c) }));
-      let refreshed: { accessToken: string; refreshToken: string } | null = null;
+    if (!accessToken || needsRefresh(accessToken)) {
+      let refreshed: SessionTokens | null;
       try {
-        refreshed = await refresh(tokens.refreshToken);
+        refreshed = await refreshOnce(c, tokens.refreshToken);
       } catch (e) {
         console.error("session refresh failed", e instanceof Error ? e.name : typeof e);
+        return c.json({ error: "auth unavailable" }, 503);
       }
       if (!refreshed) {
         clearSessionCookies(c);

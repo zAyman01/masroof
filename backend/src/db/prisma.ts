@@ -1,4 +1,5 @@
 import { PrismaPg } from "@prisma/adapter-pg";
+import { incomePlanSchema } from "./income-plan";
 import {
   Prisma,
   PrismaClient,
@@ -466,13 +467,15 @@ export class PrismaDb implements Db {
   }
 
   async getUser(id: number): Promise<User | null> {
-    const row = await this.client.user.findUnique({ where: { id } });
+    const hasIncomePlan = await this.optionalRelationExists("users", "income_plan");
+    const row = await this.client.user.findUnique({ where: { id }, omit: { incomePlan: !hasIncomePlan } });
     return row
       ? {
           id: row.id,
           name: row.name,
           language: row.language,
           salary: row.salary,
+          ...(row.incomePlan != null && { incomePlan: incomePlanSchema.parse(row.incomePlan) }),
           payDay: row.payDay,
           incomeReceivingChannelId: row.incomeReceivingChannelId,
           lastSpendingChannelId: row.lastSpendingChannelId,
@@ -1225,7 +1228,23 @@ export class PrismaDb implements Db {
     return row.id;
   }
 
+  private async hasInstallmentTables(): Promise<boolean> {
+    // All three tables arrive together. A partial migration must still surface a query error.
+    const key = "installment_plans";
+    if (this.presentRelations.has(key)) return true;
+    const [catalog] = await this.client.$queryRaw<{ count: number }[]>`
+      SELECT COUNT(*)::integer AS "count" FROM pg_catalog.pg_tables
+      WHERE schemaname = current_schema()
+        AND tablename IN ('installment_plans', 'scheduled_installments', 'installment_payments')
+    `;
+    if (catalog.count === 0) return false;
+    if (catalog.count !== 3) throw new Error("Incomplete installment schema: check the installment_plans migration");
+    this.presentRelations.add(key);
+    return true;
+  }
+
   async listInstallmentPlans(userId: number): Promise<InstallmentPlan[]> {
+    if (!(await this.hasInstallmentTables())) return [];
     const rows = await this.client.installmentPlan.findMany({ where: { userId }, orderBy: { id: "asc" } });
     return rows.map(toInstallmentPlan);
   }
@@ -1263,6 +1282,7 @@ export class PrismaDb implements Db {
   }
 
   async listScheduledInstallments(userId: number, planId?: number): Promise<ScheduledInstallment[]> {
+    if (!(await this.hasInstallmentTables())) return [];
     const rows = await this.client.scheduledInstallment.findMany({
       where: { plan: { userId }, ...(planId === undefined ? {} : { planId }) },
       orderBy: [{ planId: "asc" }, { sequence: "asc" }],
@@ -1343,6 +1363,7 @@ export class PrismaDb implements Db {
   }
 
   async listInstallmentPayments(userId: number, planId?: number): Promise<InstallmentPaymentRow[]> {
+    if (!(await this.hasInstallmentTables())) return [];
     const rows = await this.client.installmentPayment.findMany({
       where: { schedule: { plan: { userId, ...(planId === undefined ? {} : { id: planId }) } } },
       orderBy: { id: "asc" },

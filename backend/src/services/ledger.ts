@@ -17,7 +17,7 @@ import {
   pendingSalary,
 } from "../db/repo";
 import { CONFIG } from "@masroof/domain/config";
-import { completedCycles, cycleFor } from "@masroof/domain/cycle";
+import { previousCycles, userCycle } from "@/db/income-plan";
 import type { CycleData, LedgerSnapshot } from "@masroof/domain/snapshot";
 import type { Category, Txn } from "@masroof/domain/types";
 
@@ -33,10 +33,10 @@ import type { DebtAttribution } from "./debt-state";
  */
 export async function buildSnapshot(db: Db, userId: number, today: string, options: { readOnly?: boolean } = {}): Promise<LedgerSnapshot> {
   const [user, categoryList] = await Promise.all([getUser(db, userId), getCategories(db, userId)]);
-  const cycle = cycleFor(today, user.payDay);
+  const cycle = userCycle(today, user);
   const prefetched = { user, categories: categoryList };
   if (!options.readOnly) await ensureSalary(db, userId, cycle, prefetched);
-  const cycles = completedCycles(today, user.payDay, CONFIG.lookbackCycles);
+  const cycles = previousCycles(today, user, CONFIG.lookbackCycles);
   const rangeStart = cycles.length > 0 ? cycles[cycles.length - 1]!.start : cycle.start;
 
   const [allTxns, fixedItems, goals, scheduled, installmentPayments, installmentAllocations, installmentCancellations, retirements, debts, debtRepayments, debtSchedules, debtScheduleRows] = await Promise.all([

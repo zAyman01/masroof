@@ -11,6 +11,7 @@ export type User = {
   name: string;
   language: Language;
   salary: Piasters;
+  incomePlan?: import("./income-plan").IncomePlan;
   payDay: number;
   incomeReceivingChannelId: number | null;
   lastSpendingChannelId: number | null;

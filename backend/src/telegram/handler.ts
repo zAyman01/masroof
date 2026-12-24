@@ -19,6 +19,7 @@ import {
   discardPendingDraft,
   categoryKeyboard,
   confirmPendingDraft,
+  DuplicateSalaryError,
   draftKeyboard,
   editKeyboard,
   PENDING_DRAFT_TTL_SEC,
@@ -321,6 +322,11 @@ async function confirmDraft(
       inline_keyboard: [[{ text: tgButtons(replyLocale).undo, callback_data: "undo" }]],
     });
   } catch (error) {
+    if (error instanceof DuplicateSalaryError) {
+      return deps.telegram.sendMessage(chatId, locale === "ar"
+        ? "الدخل مسجّل بالفعل. صحّحه من القنوات ← إدارة، أو غيّر التصنيف إلى دخل آخر ثم أكّد."
+        : "Regular income is already recorded. Correct it in Channels → Manage, or change the category to Other income and confirm.");
+    }
     console.error("telegram confirmation failed", error instanceof Error ? `${error.name}: ${error.message}` : typeof error);
     return deps.telegram.sendMessage(chatId, tgCopy.saveFailed(locale));
   }

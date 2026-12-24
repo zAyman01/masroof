@@ -19,6 +19,7 @@ import { GameyaSection } from "@/components/daftar/GameyaSection";
 import { PlanForm } from "@/components/daftar/PlanForm";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { Money } from "@/components/Money";
+import { QueryStatus } from "@/components/QueryStatus";
 import { SpendingChannelPicker } from "@/components/SpendingChannelPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -612,7 +613,7 @@ export function DaftarView({ today }: { today: string }) {
   const categoryQuery = useCategoriesQuery();
   const daftar = daftarQuery.currentData;
   const debts = debtsQuery.currentData;
-  const categoryData = categoryQuery.data;
+  const categoryData = categoryQuery.currentData;
   const [paying, setPaying] = useState<{ planId: number; rowId: number } | null>(null);
   const [linking, setLinking] = useState<{ planId: number; rowId: number } | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -638,7 +639,7 @@ export function DaftarView({ today }: { today: string }) {
   const categories = categoryData?.categories ?? NO_CATEGORIES;
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const statementsQuery = useStatementsQuery();
-  const statements = statementsQuery.data?.statements ?? [];
+  const statements = statementsQuery.currentData?.statements ?? [];
   const plans = availablePlans(daftar?.plans ?? [], statements);
   // A cancelled plan waits in the history: it is inactive and takes no new payment.
   const gameyas = plans.filter((plan) => plan.gameya);
@@ -737,11 +738,13 @@ export function DaftarView({ today }: { today: string }) {
     }
   }
 
-  if (!daftar || !categoryData || !statementsQuery.data) {
-    if (daftarQuery.isError || categoryQuery.isError || statementsQuery.isError) {
-      return <div role="alert">{t.daftarLoadFailed} <Button onClick={() => { void daftarQuery.refetch(); void categoryQuery.refetch(); void statementsQuery.refetch(); }}>{t.retry}</Button></div>;
-    }
-    return <p role="status">{t.daftarLoading}</p>;
+  const required = [
+    [t.daftarSection, daftarQuery],
+    [t.categoryFilterLabel, categoryQuery],
+    [t.statementTitle, statementsQuery],
+  ] as const;
+  if (!daftar || !categoryData || !statementsQuery.currentData || required.some(([, query]) => query.isError)) {
+    return <QueryStatus lang={lang} requests={required} />;
   }
 
   return (
@@ -754,11 +757,11 @@ export function DaftarView({ today }: { today: string }) {
         <p className="mt-1 max-w-prose font-hand text-lg text-blue">{t.daftarIntro}</p>
       </header>
 
-      <section className="mt-5 flex flex-wrap items-start justify-between gap-4" aria-live="polite">
+      {debts && !debtsQuery.isError && <section className="mt-5 flex flex-wrap items-start justify-between gap-4" aria-live="polite">
         <div>
           <p className="kicker">{t.daftarDueBeforePayday}</p>
           <strong className="font-display text-3xl">
-            <Money value={(daftar?.reservedThisCycle ?? 0) + (debts?.reservedThisCycle ?? 0)} lang={lang} />
+            <Money value={daftar.reservedThisCycle + debts.reservedThisCycle} lang={lang} />
           </strong>
         </div>
         {billFirst ? (
@@ -786,7 +789,7 @@ export function DaftarView({ today }: { today: string }) {
         ) : (
           <span className="stamp">{t.daftarNothingDue}</span>
         )}
-      </section>
+      </section>}
 
       <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pb-1">
         <span className="relative font-hand text-xl">
@@ -879,9 +882,7 @@ export function DaftarView({ today }: { today: string }) {
         </>
       )}
 
-      {statementsQuery.data && (
-        <StatementSection plans={plans} today={today} lang={lang} t={t} data={statementsQuery.data} />
-      )}
+      <StatementSection plans={plans} today={today} lang={lang} t={t} data={statementsQuery.currentData} />
 
       <GameyaSection
         plans={gameyas}
@@ -963,11 +964,8 @@ export function DaftarView({ today }: { today: string }) {
           />
         )}
 
-        {debtsQuery.isError ? (
-          <p role="alert" className="py-6 text-sm text-ink-2">
-            {t.debtLoadFailed}{" "}
-            <Button onClick={() => void debtsQuery.refetch()}>{t.retry}</Button>
-          </p>
+        {!debts || debtsQuery.isError ? (
+          <QueryStatus lang={lang} requests={[[t.debtSection, debtsQuery]]} />
         ) : debtList.length === 0 ? (
           <div className="py-10">
             <h3 className="font-hand text-2xl text-green">{t.debtEmptyTitle}</h3>

@@ -142,6 +142,7 @@ describe("sign-in", () => {
       expect(raw).toMatch(/Path=\//i);
       expect(raw).not.toMatch(/Domain=/i);
     }
+    expect(sessionRaw).toMatch(/Max-Age=2592000/i);
     expect(refreshRaw).toMatch(/Max-Age=2592000/i);
     expect(setCookieValue(cookies, SESSION_COOKIE)).not.toBe(setCookieValue(cookies, REFRESH_COOKIE));
   });
@@ -629,6 +630,14 @@ describe("sign-out", () => {
     expect(await sessionByRefreshToken(db, refresh)).toBeNull();
   });
 
+  it("revokes a refresh cookie even after the old access cookie expired", async () => {
+    await createVerifiedAccount();
+    const refresh = setCookieValue(await signIn(), REFRESH_COOKIE)!;
+    const cookie = `${REFRESH_COOKIE}=${refresh}`;
+    expect((await post("/api/auth/signout", {}, { cookie })).status).toBe(200);
+    expect(await sessionByRefreshToken(db, refresh)).toBeNull();
+  });
+
   it("is a quiet no-op without a session", async () => {
     const res = await post("/api/auth/signout", {});
     expect(res.status).toBe(200);
@@ -666,6 +675,32 @@ describe("cookie-authenticated api requests", () => {
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ profile: null });
+  });
+
+  it("renews an idle browser with only a refresh cookie once for concurrent requests", async () => {
+    const accountId = await createVerifiedAccount();
+    const nowSec = Math.floor(Date.now() / 1000) - 29 * 24 * 60 * 60;
+    const idle = await createSession(db, accountId, { nowSec });
+    const headers = { cookie: `${REFRESH_COOKIE}=${idle.refreshToken}`, origin: ORIGIN };
+    const requests = await Promise.all([get("/api/auth/session", headers), get("/api/profile", headers)]);
+    const cookies = requests.map((response) => response.headers.getSetCookie());
+    expect(requests.map((response) => response.status)).toEqual([200, 200]);
+    const successor = setCookieValue(cookies[0], REFRESH_COOKIE);
+    expect(successor).toBeTruthy();
+    expect(successor).not.toBe(idle.refreshToken);
+    expect(setCookieValue(cookies[1], REFRESH_COOKIE)).toBe(successor);
+    expect((await get("/api/profile", { ...headers, cookie: activeCookies(cookies[0]) })).status).toBe(200);
+  });
+
+  it("preserves idle cookies on a temporary refresh failure", async () => {
+    await createVerifiedAccount();
+    const refresh = setCookieValue(await signIn(), REFRESH_COOKIE)!;
+    const headers = { cookie: `${REFRESH_COOKIE}=${refresh}`, origin: ORIGIN };
+    vi.spyOn(db, "getAuthSessionByTokenHash").mockRejectedValueOnce(new Error("unavailable"));
+    const unavailable = await get("/api/auth/session", headers);
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.getSetCookie()).toEqual([]);
+    expect((await get("/api/auth/session", headers)).status).toBe(200);
   });
 
   it("rotates an expiring access token and detects refresh-token reuse", async () => {

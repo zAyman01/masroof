@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
 import { deleteTarget, getUser, insertTarget } from "@/db/repo";
-import { cycleFor } from "@masroof/domain/cycle";
+import { userCycle } from "@/db/income-plan";
 import { toPiasters } from "@masroof/domain/money";
 import { todayCairo } from "@/lib/today";
 
@@ -65,7 +65,7 @@ export async function handlePostTarget(req: Request, userId: number | null, deps
     }
     const today = deps.today();
     const user = await getUser(db, userId);
-    const fromCycle = cycleFor(today, user.payDay).start;
+    const fromCycle = userCycle(today, user).start;
     const findingKey = `assistant:${kind}:${categoryKey ?? "all"}:${today}`;
     const id = await insertTarget(db, userId, {
       findingKey,

@@ -5,24 +5,17 @@ import { toast } from "sonner";
 import { FieldError } from "@/components/FieldError";
 import { LanguageField } from "@/components/LanguageField";
 import { LoadCard, LoadErrorCard } from "@/components/LoadCard";
-import { NumInput } from "@/components/NumInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import { applyLang, writeLangCookie } from "@/lib/lang-client";
 import type { Dict, Lang } from "@/lib/i18n";
-import { normalizeDigits } from "@masroof/domain/text";
 import { setLang, useAppDispatch } from "@/store";
 import { useSettingsQuery, useUpdateProfileLanguageMutation, useUpdateProfileMutation } from "@/store/api";
 
-type Errors = Partial<Record<"name" | "salary" | "payDay" | "form", string>>;
+type Errors = Partial<Record<"name" | "form", string>>;
 
-/**
- * Name, salary and pay day. The editable fields are mounted only once the saved
- * settings have arrived, so a slow read can never present empty inputs over real data.
- */
-export function ProfileSettings({ t, lang }: { t: Dict; lang: Lang }) {
+export function ProfileSettings({ t }: { t: Dict }) {
   const { data, isError, isFetching, refetch } = useSettingsQuery();
 
   if (!data) {
@@ -33,24 +26,20 @@ export function ProfileSettings({ t, lang }: { t: Dict; lang: Lang }) {
     );
   }
 
-  return <ProfileForm key={`${data.name}|${data.salary}|${data.payDay}`} t={t} lang={lang} saved={data} />;
+  return <ProfileForm key={data.name} t={t} saved={data} />;
 }
 
 function ProfileForm({
   t,
-  lang,
   saved,
 }: {
   t: Dict;
-  lang: Lang;
-  saved: { name: string; language: Lang; salary: number; payDay: number };
+  saved: { name: string; language: Lang };
 }) {
   const ids = useId();
   const dispatch = useAppDispatch();
   const [name, setName] = useState(saved.name);
   const [language, setLanguage] = useState<Lang>(saved.language);
-  const [salary, setSalary] = useState(piastersToEgpText(saved.salary));
-  const [payDay, setPayDay] = useState(String(saved.payDay));
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
   const [updateProfile] = useUpdateProfileMutation();
@@ -73,19 +62,12 @@ function ProfileForm({
     event.preventDefault();
     const next: Errors = {};
     if (!name.trim()) next.name = t.errName;
-    if (egpTextToPiasters(salary) === null) next.salary = t.errSalary;
-    const day = Number(normalizeDigits(payDay.trim()));
-    if (!Number.isInteger(day) || day < 1 || day > 31) next.payDay = t.errPayDay;
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
     setBusy(true);
     try {
-      await updateProfile({
-        name: name.trim(),
-        salary: salary.replace(/\s+/g, ""),
-        payDay: Number(normalizeDigits(payDay.trim())),
-      }).unwrap();
+      await updateProfile({ name: name.trim() }).unwrap();
       setErrors({});
       toast.success(t.profileSaved);
     } catch {
@@ -119,41 +101,6 @@ function ProfileForm({
             aria-describedby={errors.name ? errId("name") : undefined}
           />
           <FieldError id={errId("name")} text={errors.name} />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor={fieldId("salary")}>{t.salary}</Label>
-          <NumInput
-            id={fieldId("salary")}
-            lang={lang}
-            className="num h-11"
-            inputMode="decimal"
-            placeholder={t.placeholderSalary}
-            value={salary}
-            onChange={setSalary}
-            aria-invalid={!!errors.salary}
-            aria-describedby={errors.salary ? errId("salary") : undefined}
-          />
-          <FieldError id={errId("salary")} text={errors.salary} />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor={fieldId("payDay")}>{t.payDay}</Label>
-          <NumInput
-            id={fieldId("payDay")}
-            lang={lang}
-            className="num h-11"
-            inputMode="numeric"
-            placeholder={t.placeholderPayDay}
-            value={payDay}
-            onChange={setPayDay}
-            aria-invalid={!!errors.payDay}
-            aria-describedby={`${fieldId("payDay")}-hint${errors.payDay ? ` ${errId("payDay")}` : ""}`}
-          />
-          <p id={`${fieldId("payDay")}-hint`} className="text-xs text-ink-2">
-            {t.payDayHint}
-          </p>
-          <FieldError id={errId("payDay")} text={errors.payDay} />
         </div>
 
         <div className="sm:col-span-2">

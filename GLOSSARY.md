@@ -9,7 +9,7 @@ A person's Masroof login (email and password, with the password stored only as a
 _Avoid_: User, profile, Supabase user
 
 **User Profile**:
-A person's Masroof identity holding their display name, language preference, monthly salary, and payday, linked to an **Auth Account**.
+A person's Masroof identity linked to an **Auth Account**, with a display name, language preference and income arrangements.
 _Avoid_: Account, auth user
 
 **Sign-In**:
@@ -49,8 +49,23 @@ The personal record of expenses, **Fixed Commitments**, targets, and goals belon
 _Avoid_: Account, wallet
 
 **Pay Cycle**:
-The salary-to-salary budgeting window anchored on a **User Profile**'s payday, used by the dashboard, insights, and targets.
+The budgeting period from one payday or chosen budget start date through the day before the next. Each date belongs to one period.
 _Avoid_: Calendar month, billing cycle
+
+**Monthly Income**:
+The exact or estimated amount a person expects to receive regularly each **Pay Cycle**. A change can take effect in the current cycle or on the next payday.
+_Avoid_: Total income, remaining balance
+
+**Salary Entry**:
+The single **Ledger** record of regular income for one **Pay Cycle**. It starts at the expected **Monthly Income** and can be corrected to the amount received. It supplies the amount for the **Income Split**.
+_Avoid_: Expected salary, total income
+
+**Delayed Salary**:
+A **Salary Entry** marked as awaiting payment. It contributes nothing to available spending until the person confirms receipt.
+
+**Additional Income**:
+Income outside the regular **Salary Entry**, such as a one-off bonus. It stays in its assigned **Spending Channel** unless the person moves it.
+_Avoid_: Salary, channel transfer
 
 **Spending Channel**:
 An optional kind of place a **User Profile** receives, holds, transfers, or spends money from, identified by user-chosen kind name; no separate bank, provider, visa, card number, or account name is required.
@@ -65,11 +80,11 @@ The amount recorded for a **Spending Channel** within one **Pay Cycle**, not a v
 _Avoid_: Bank balance, credit limit, opening balance
 
 **Income Receiving Channel**:
-The active **Spending Channel** where regular income lands first (default `Payroll card`, renameable); required once any channel exists, and the root of the **Channel Tree** and **Income Split**.
+The active **Spending Channel** designated to receive the **Salary Entry**. It is the root of the **Channel Tree** and **Income Split**.
 _Avoid_: Bank, provider, card number, default source
 
 **Income Split**:
-The allocation rule applied automatically to the current **Pay Cycle**, splitting the **Income Receiving Channel**'s income into destination **Spending Channels** by percentage shares or flat amounts (applied proportionally when it exceeds income). It creates no **Channel Transfers**; each cycle's result is frozen in a **Channel Allocation** snapshot.
+The rule that divides the **Salary Entry** in the **Income Receiving Channel** among destination **Spending Channels** by percentage or flat amount. Flat amounts scale proportionally when their sum exceeds salary, and **Additional Income** stays outside the split.
 _Avoid_: Extra income, automatic bank transfer, recurring transfer
 
 **Channel Transfer**:
@@ -77,7 +92,7 @@ A separate movement of positive amount between two **Spending Channels** in one 
 _Avoid_: Income, expense, Savings Goal contribution
 
 **Channel Allocation**:
-A per-**Pay Cycle** snapshot of an applied **Income Split** destination, storing the rule used and its requested + applied amounts. Past cycles read only their frozen rows; the current cycle is re-derived when its income or split changes.
+A destination's requested and applied share of an **Income Split** for one **Pay Cycle**. The share can change with the current cycle's **Salary Entry** or split and stays fixed once the cycle ends.
 _Avoid_: Transfer, shadow balance, opening balance
 
 **Unassigned**:

@@ -105,6 +105,8 @@ import type {
   User,
 } from "./types";
 import { getCategories } from "./categories";
+import { activateIncomePlan } from "./income-plan";
+import { todayCairo } from "../lib/today";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_NOTE = 200;
@@ -124,10 +126,10 @@ export function createUserForAuthAccount(db: Db, authAccountId: string, u: NewUs
   return db.createUserForAuthAccount(authAccountId, u);
 }
 
-export async function getUser(db: Db, userId: number): Promise<User> {
+export async function getUser(db: Db, userId: number, today = todayCairo()): Promise<User> {
   const row = await db.getUser(userId);
   if (!row) throw new Error(`User not found: ${userId}`);
-  return row;
+  return activateIncomePlan(db, row, today);
 }
 
 /** Replaces the user's profile fields. Throws if the user does not exist. */
@@ -262,7 +264,10 @@ export async function ensureSalary(
   cycle: Cycle,
   prefetched?: { user?: User; categories?: Category[] },
 ): Promise<void> {
-  const pending = await pendingSalary(db, userId, cycle, prefetched);
+  const user = prefetched?.user ?? await getUser(db, userId);
+  const scheduled = user.incomePlan?.pending;
+  if (scheduled && cycle.start >= scheduled.from) return;
+  const pending = await pendingSalary(db, userId, cycle, { ...prefetched, user });
   if (pending) await insertTxns(db, userId, pending.batchId, [pending.row]);
 }
 
@@ -274,12 +279,18 @@ export async function pendingSalary(
   prefetched?: { user?: User; categories?: Category[] },
 ) {
   const user = prefetched?.user ?? (await getUser(db, userId));
-  if (user.salary <= 0) return;
+  const pending = user.incomePlan?.pending;
+  const terms = pending && cycle.start >= pending.from ? pending : undefined;
+  const amount = terms?.salary ?? user.salary;
+  const channelId = terms?.channelId ?? user.incomeReceivingChannelId;
+  if (amount <= 0) return;
   const batchId = `salary:${cycle.start}`;
   if (await batchExists(db, userId, batchId)) return;
+  const existing = await listTxns(db, userId, cycle.start, cycle.end);
+  if (existing.some(row => row.type === "income" && row.source === "salary")) return;
 
-  if (user.incomeReceivingChannelId !== null) {
-    const receivingChannel = await db.findSpendingChannel(userId, user.incomeReceivingChannelId);
+  if (channelId !== null) {
+    const receivingChannel = await db.findSpendingChannel(userId, channelId);
     if (!receivingChannel) throw new Error("Unknown income receiving channel");
     if (receivingChannel.archived) throw new Error("Archived income receiving channel");
   }
@@ -291,10 +302,10 @@ export async function pendingSalary(
     batchId,
     row: {
       date: cycle.start,
-      amount: user.salary,
+      amount,
       type: "income",
       categoryId: salary.id,
-      spendingChannelId: user.incomeReceivingChannelId,
+      spendingChannelId: channelId,
       merchantNorm: "salary",
       note: "",
       source: "salary",

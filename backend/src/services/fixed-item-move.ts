@@ -15,7 +15,7 @@ import {
   listTxns,
   type FixedItem,
 } from "../db/repo";
-import { cycleFor } from "@masroof/domain/cycle";
+import { userCycle } from "@/db/income-plan";
 import { fixedTotal, safeToSpend, type SafeToSpend } from "@masroof/domain/formulas";
 import {
   equalSchedule,
@@ -408,7 +408,7 @@ export async function previewFixedItemMove(
   const cost = await findCost(db, userId, fixedItemId);
   if (!cost) throw new InstallmentNotFoundError();
   const user = await getUser(db, userId);
-  const cycle = cycleFor(today, user.payDay);
+  const cycle = userCycle(today, user);
   const plan = await buildMovePlan(db, userId, cost, input, cycle);
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
   const due = currentCycleDue(plan, cycle);
@@ -606,7 +606,7 @@ export async function moveFixedItemToInstallments(
     }
 
     const user = await getUser(tx, userId);
-    const cycle = cycleFor(today, user.payDay);
+    const cycle = userCycle(today, user);
     const plan = await buildMovePlan(tx, userId, cost, input, cycle);
     const due = currentCycleDue(plan, cycle);
     if (input.payment && !due) {

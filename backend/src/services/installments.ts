@@ -39,7 +39,8 @@ import {
   type InstallmentSettlementAllocation,
   type ScheduledInstallment,
 } from "../db/repo";
-import { addDays, cycleFor } from "@masroof/domain/cycle";
+import { userCycle } from "@/db/income-plan";
+import { addDays } from "@masroof/domain/cycle";
 import type { Gameya, GameyaPayout } from "../db/types";
 import { safeToSpend, type SafeToSpend } from "@masroof/domain/formulas";
 import {
@@ -499,7 +500,7 @@ export async function listDaftar(db: Db, userId: number, today: string): Promise
     listInstallmentSettlements(db, userId),
     listContributionAllocations(db, userId),
   ]);
-  const cycle = cycleFor(today, user.payDay);
+  const cycle = userCycle(today, user);
   const impact = installmentImpact({
     ...toInstallmentsState(rows, payments, { allocations, cancellations }),
     statements: await db.listStatements(userId),
@@ -1054,7 +1055,7 @@ export async function previewInstallmentPayment(
   const categoryId = input.categoryId ?? plan.categoryId;
   await expenseCategory(db, userId, categoryId);
   const user = await getUser(db, userId);
-  const cycle = cycleFor(input.date, user.payDay);
+  const cycle = userCycle(input.date, user);
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
 
   // Linked expenses enter the budget only through installmentImpact.
@@ -1143,7 +1144,7 @@ export async function payInstallment(
       }
       await expenseCategory(tx, userId, categoryId);
       const user = await getUser(tx, userId);
-      await ensureSalary(tx, userId, cycleFor(today, user.payDay), { user });
+      await ensureSalary(tx, userId, userCycle(today, user), { user });
     }
     const [transactionId] = await insertChannelAwareTxnsInTransaction(tx, userId, input.batchId, [
       {
@@ -1755,7 +1756,7 @@ export async function previewInstallmentSettlement(
   const categoryId = input.categoryId ?? plan.categoryId;
   await expenseCategory(db, userId, categoryId);
   const user = await getUser(db, userId);
-  const cycle = cycleFor(input.date, user.payDay);
+  const cycle = userCycle(input.date, user);
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
   const all = snapshot.installments ?? bundle.state;
   const afterState: InstallmentsState = {
@@ -1856,7 +1857,7 @@ export async function settleInstallmentPlan(
     const categoryId = input.categoryId ?? plan.categoryId;
     await expenseCategory(tx, userId, categoryId);
     const user = await getUser(tx, userId);
-    await ensureSalary(tx, userId, cycleFor(today, user.payDay), { user });
+    await ensureSalary(tx, userId, userCycle(today, user), { user });
 
     const [transactionId] = await insertChannelAwareTxnsInTransaction(tx, userId, input.batchId, [
       {
@@ -1983,7 +1984,7 @@ export async function previewInstallmentCancellation(
   const unpaidAmount = rows.reduce((sum, row) => sum + row.unpaid, 0);
   const paidAmount = bundle.state.payments.reduce((sum, payment) => sum + payment.amount, 0);
   const user = await getUser(db, userId);
-  const cycle = cycleFor(today, user.payDay);
+  const cycle = userCycle(today, user);
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
   const all = snapshot.installments ?? bundle.state;
   const afterState: InstallmentsState = {
@@ -2127,7 +2128,7 @@ export async function previewInstallmentRestore(
     };
   });
   const user = await getUser(db, userId);
-  const cycle = cycleFor(today, user.payDay);
+  const cycle = userCycle(today, user);
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
   const all = snapshot.installments ?? bundle.state;
   const afterState: InstallmentsState = {

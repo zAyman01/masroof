@@ -49,7 +49,7 @@ describe("session cookies", () => {
 
   it("reads the tokens back from the request cookies", async () => {
     const app = new Hono();
-    let seen: { accessToken: string; refreshToken: string } | null = null;
+    let seen: ReturnType<typeof readSessionTokens> = null;
     app.get("/read", (c) => {
       seen = readSessionTokens(c);
       return c.text("ok");
@@ -58,7 +58,7 @@ describe("session cookies", () => {
     expect(seen).toEqual({ accessToken: "abc", refreshToken: "def" });
   });
 
-  it("returns null when only one of the two cookies is present", async () => {
+  it("rejects an access cookie without its refresh cookie", async () => {
     const app = new Hono();
     let seen: unknown = "unset";
     app.get("/read", (c) => {

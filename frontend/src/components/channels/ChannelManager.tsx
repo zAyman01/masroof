@@ -5,7 +5,7 @@ import { ArchiveIcon, ArchiveRestoreIcon, CheckIcon, PencilIcon, PlusIcon, XIcon
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
+import { MonthlyIncomePanel } from "@/components/channels/MonthlyIncomePanel";
 import { IncomeSplitPanel } from "@/components/channels/IncomeSplitPanel";
 import type { ChannelOverview } from "@/lib/channels";
 import type { Dict, Lang } from "@/lib/i18n";
@@ -22,11 +22,6 @@ type SplitPayload = {
   destinations: Array<{ kindName: string; shareBasisPoints?: number; flatAmount?: number }>;
 } | null;
 
-/**
- * The channels themselves: add, rename, archive or restore, pick where the
- * salary lands, and edit the split. Channel writes go through the channel
- * services, so the ledger replay rules stay in one place.
- */
 export function ChannelManager({ t, lang, overview }: { t: Dict; lang: Lang; overview: ChannelOverview }) {
   const channelById = new Map(overview.channels.map((channel) => [channel.channelId, channel]));
   const active = overview.channels.filter((channel) => !channel.archived);
@@ -35,7 +30,6 @@ export function ChannelManager({ t, lang, overview }: { t: Dict; lang: Lang; ove
   const source = sourceId === null ? null : channelById.get(sourceId);
 
   const [newKind, setNewKind] = useState("");
-  const [sourceChoice, setSourceChoice] = useState("");
   const [renameId, setRenameId] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [confirmArchiveId, setConfirmArchiveId] = useState<number | null>(null);
@@ -44,11 +38,6 @@ export function ChannelManager({ t, lang, overview }: { t: Dict; lang: Lang; ove
   const [saveSetup] = useCreateSpendingChannelsMutation();
   const [replaceChannels] = useReplaceSpendingChannelsMutation();
   const [renameChannel] = useRenameSpendingChannelMutation();
-
-  const effectiveSourceChoice =
-    active.some((channel) => String(channel.channelId) === sourceChoice)
-      ? sourceChoice
-      : String(sourceId ?? active[0]?.channelId ?? "");
 
   /** The saved split expressed in kind names, minus a source it may no longer point at. */
   function currentSplitFor(sourceKindName: string): SplitPayload {
@@ -97,18 +86,6 @@ export function ChannelManager({ t, lang, overview }: { t: Dict; lang: Lang; ove
     });
   }
 
-  function saveSource() {
-    const chosen = active.find((channel) => String(channel.channelId) === effectiveSourceChoice);
-    if (!chosen || chosen.channelId === sourceId) return;
-    void runChannelAction(async () => {
-      await saveSetup({
-        kindNames: active.map((channel) => channel.kindName),
-        incomeReceivingChannelKindName: chosen.kindName,
-        incomeSplit: currentSplitFor(chosen.kindName),
-      }).unwrap();
-    });
-  }
-
   function archiveChannel(channelId: number) {
     const channel = channelById.get(channelId);
     if (!channel) return;
@@ -149,6 +126,7 @@ export function ChannelManager({ t, lang, overview }: { t: Dict; lang: Lang; ove
 
   return (
     <div className="space-y-6">
+      <MonthlyIncomePanel t={t} lang={lang} overview={overview} />
       <section className="space-y-3" aria-labelledby="channel-manage-title">
         <div className="space-y-1">
           <h2 id="channel-manage-title" className="font-display text-2xl font-bold">
@@ -270,33 +248,7 @@ export function ChannelManager({ t, lang, overview }: { t: Dict; lang: Lang; ove
         </div>
       </section>
 
-      {active.length > 0 && (
-        <section className="space-y-3" aria-labelledby="channel-source-title">
-          <div className="space-y-1">
-            <h2 id="channel-source-title" className="font-display text-2xl font-bold">
-              {t.incomeReceivingChannel}
-            </h2>
-            <p className="text-sm text-ink-2">{t.incomeReceivingChannelHint}</p>
-          </div>
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-0 flex-1 space-y-1 sm:max-w-xs">
-              <Label htmlFor="channel-source">{t.incomeReceivingChannel}</Label>
-              <NativeSelect id="channel-source" className="h-11" value={effectiveSourceChoice} onChange={(e) => setSourceChoice(e.target.value)}>
-                {active.map((channel) => (
-                  <option key={channel.channelId} value={channel.channelId}>
-                    {channel.kindName}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-            <Button type="button" variant="outline" className="h-11" disabled={busy || Number(effectiveSourceChoice) === sourceId} onClick={saveSource}>
-              {t.save}
-            </Button>
-          </div>
-        </section>
-      )}
-
-      {sourceId !== null && <IncomeSplitPanel key={JSON.stringify(overview.incomeSplit)} t={t} lang={lang} overview={overview} />}
+      {sourceId !== null && <IncomeSplitPanel key={JSON.stringify([sourceId, overview.incomeSplit])} t={t} lang={lang} overview={overview} />}
 
       {error && (
         <p role="alert" className="text-sm font-medium text-destructive">

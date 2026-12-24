@@ -21,7 +21,7 @@ import {
   type PersonalDebt,
   type PersonalDebtRepaymentRow,
 } from "../db/repo";
-import { cycleFor } from "@masroof/domain/cycle";
+import { userCycle } from "@/db/income-plan";
 import { debtImpact, debtPaid, EMPTY_DEBTS } from "@masroof/domain/debts";
 import { safeToSpend, type SafeToSpend } from "@masroof/domain/formulas";
 import type { LedgerSnapshot } from "@masroof/domain/snapshot";
@@ -198,7 +198,7 @@ export async function listDebts(db: Db, userId: number, today: string): Promise<
     listPersonalDebtScheduleRows(db, userId),
     listBorrowedMoneyReceipts(db, userId),
   ]);
-  const cycle = cycleFor(today, user.payDay);
+  const cycle = userCycle(today, user);
   const byDebt = new Map<number, PersonalDebtRepaymentRow[]>();
   for (const repayment of repayments) {
     const list = byDebt.get(repayment.debtId) ?? [];
@@ -405,7 +405,7 @@ export async function previewDebtRepayment(
   const amount = validateRepayment(input.amount ?? room.remaining, room.remaining, input.date, today);
   const category = await expenseCategory(db, userId, input.categoryId);
   const user = await getUser(db, userId);
-  const cycle = cycleFor(input.date, user.payDay);
+  const cycle = userCycle(input.date, user);
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
   const before = safeToSpend(snapshot);
   const after = safeToSpend(withRepayment(snapshot, { debtId, amount, date: input.date }));
@@ -472,7 +472,7 @@ export async function payPersonalDebt(
       validateRepayment(input.amount, room.remaining, input.date, today);
       await expenseCategory(tx, userId, input.categoryId);
       const user = await getUser(tx, userId);
-      await ensureSalary(tx, userId, cycleFor(today, user.payDay), { user });
+      await ensureSalary(tx, userId, userCycle(today, user), { user });
     }
     const [transactionId] = await insertChannelAwareTxnsInTransaction(
       tx,

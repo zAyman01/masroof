@@ -21,3 +21,7 @@ CREATE TABLE statement_requests (
   transaction_id INTEGER UNIQUE,
   PRIMARY KEY (user_id, request_id)
 );
+
+-- Keep statement details and confirmation keys off the public Supabase API.
+ALTER TABLE card_statements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE statement_requests ENABLE ROW LEVEL SECURITY;

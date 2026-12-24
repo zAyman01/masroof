@@ -124,6 +124,7 @@ model User {
   language        Language
   salary          Int
   payDay          Int               @map("pay_day")
+  incomePlan      Json?             @map("income_plan")
   createdAt       Int               @default(0) @map("created_at")
   authAccountId   String?           @unique @map("auth_account_id") @db.Uuid
   incomeReceivingChannelId Int? @map("income_receiving_channel_id")

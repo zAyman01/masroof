@@ -56,7 +56,7 @@ export type ChannelOverview = {
   channels: ChannelOverviewRow[];
   unassigned: { income: number; expenses: number; remaining: number };
   totals: { income: number; expenses: number; remaining: number; borrowedIn: number };
-  allocation: { allocated: number; requested: number; sourceRetained: number };
+  allocation: { salary: number; delayed: boolean; allocated: number; requested: number; sourceRetained: number };
   transfers: ChannelOverviewTransfer[];
   openingEntries: Array<{ id: number; channelId: number; date: string; amount: number; label: string }>;
   unassignedRecords: Array<{ id: number; date: string; amount: number; type: "income" | "expense"; merchantNorm: string; note: string }>;
@@ -100,9 +100,7 @@ export function buildChannelTree(overview: ChannelOverview): ChannelTreeModel | 
   const sourceId = overview.incomeReceivingChannelId;
   if (sourceId === null) return null;
   const source = overview.channels.find((channel) => channel.channelId === sourceId);
-  // Allocations already moved the applied share out of the source's income, so the source's
-  // incomeReceived is exactly what is retained on it.
-  const retained = Math.max(0, source?.incomeReceived ?? 0);
+  const retained = overview.allocation.sourceRetained;
 
   const destinations = overview.channels
     .filter((channel) => channel.channelId !== sourceId && channel.applied > 0 && !channel.archived)
@@ -135,7 +133,7 @@ export function buildChannelTree(overview: ChannelOverview): ChannelTreeModel | 
     source: {
       channelId: sourceId,
       kindName: source?.kindName ?? `#${sourceId}`,
-      income: source?.incomeReceived ?? 0,
+      income: overview.allocation.salary,
       transfers: transfersFor(sourceId),
     },
     branches,

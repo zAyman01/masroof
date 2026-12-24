@@ -32,7 +32,7 @@ export default function SettingsPage() {
         <p className="page-subtitle">{t.settingsIntro}</p>
       </header>
 
-      <ProfileSettings t={t} lang={lang} />
+      <ProfileSettings t={t} />
 
       <section className="flex min-h-14 items-center justify-between gap-3 rounded-lg border border-rule bg-paper-2/50 px-4 py-2">
         <span className="font-medium">{t.appearance}</span>
@@ -49,7 +49,7 @@ export default function SettingsPage() {
         <div className="grid gap-2 sm:flex sm:flex-wrap">
           <Link href="/channels?view=manage" className={cn(buttonVariants({ variant: "outline" }), "h-11 gap-2")}>
             <ListTreeIcon className="size-4" aria-hidden />
-            {t.manageChannels}
+            {t.incomeManage}
           </Link>
           <Link href="/channels?view=fixed" className={cn(buttonVariants({ variant: "outline" }), "h-11 gap-2")}>
             <ReceiptTextIcon className="size-4" aria-hidden />

@@ -6,14 +6,14 @@ import { Logo } from "@/components/Logo";
 import { ResetPasswordForm } from "@/components/ResetPasswordForm";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useDict, useLang } from "@/lib/use-dict";
-import { useSignOutMutation } from "@/store/api";
+import { useSignOut } from "@/lib/use-sign-out";
 
 export default function ResetPasswordPage() {
   const t = useDict();
   const lang = useLang();
   const toggleTo = lang === "ar" ? "en" : "ar";
   const toggleLabel = lang === "ar" ? "English" : "العربية";
-  const [signOut] = useSignOutMutation();
+  const signOut = useSignOut();
 
   return (
     <div className="flex min-h-full flex-1 flex-col paper-stock">
@@ -32,10 +32,7 @@ export default function ResetPasswordPage() {
             <ThemeToggle t={t} />
             <button
               type="button"
-              onClick={() => {
-                void signOut();
-                window.location.assign("/login");
-              }}
+              onClick={signOut}
               className="inline-flex min-h-11 items-center rounded-full border border-rule px-3 text-xs font-bold text-ink-2 transition-colors hover:border-ink hover:text-ink sm:px-4 sm:text-sm"
             >
               {t.signOut}

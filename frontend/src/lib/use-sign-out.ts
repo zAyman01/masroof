@@ -1,7 +1,9 @@
 "use client";
 
+import { toast } from "sonner";
 import { useSignOutMutation } from "@/store/api";
 import { clearAllChats } from "@/lib/chat-history";
+import { useDict } from "@/lib/use-dict";
 
 /**
  * Signs out and returns to the sign-in page. The session cookie lives on the API origin, so the
@@ -12,9 +14,14 @@ import { clearAllChats } from "@/lib/chat-history";
  */
 export function useSignOut(): () => void {
   const [signOut] = useSignOutMutation();
-  return () => {
-    void signOut();
+  const t = useDict();
+  return async () => {
+    const { data: signedOut } = await signOut();
+    if (!signedOut?.ok) {
+      toast.error(t.errNetwork);
+      return;
+    }
     clearAllChats();
-    if (typeof window !== "undefined") window.location.assign("/login");
+    window.location.replace("/login");
   };
 }
