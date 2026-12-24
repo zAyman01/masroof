@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PlanCard } from "@/components/daftar/DaftarView";
 import { ScheduleEditor } from "@/components/daftar/ScheduleEditor";
 import { ScheduleReview } from "@/components/daftar/ScheduleReview";
+import { Provider } from "react-redux";
+import { makeStore } from "@/store";
+import { GameyaSection } from "./GameyaSection";
 import { dict } from "@/lib/i18n";
 import { applyDraftChange, equalDrafts } from "@/lib/installments";
 import type { InstallmentPlanDto } from "@/services/installments";
@@ -270,5 +273,53 @@ describe("the plan card", () => {
     const markup = card(cancelled, "ar");
     expect(markup).toContain("ملغاة");
     expect(markup).toContain("رجّع الخطة");
+  });
+});
+
+describe("Gam’eya contributions and payout", () => {
+  it.each(["en", "ar"] as const)("shows remaining contributions independently of receipt in %s", (lang) => {
+    const t = dict(lang);
+    const gameya = {
+      planId: plan.id,
+      frequency: "monthly" as const,
+      expectedGross: 2_000_000,
+      turnDate: "2027-01-10",
+      completedGross: null,
+      grossReceived: 2_000_000,
+      received: true,
+      payouts: [{
+        id: 4,
+        date: "2027-01-10",
+        amount: 1_800_000,
+        spendingChannelId: 1,
+        withheldRowId: 1,
+        withheldAmount: 200_000,
+      }],
+    };
+    const providerProps = { store: makeStore(), children: null };
+    function render(received: boolean) {
+      return renderToStaticMarkup(
+        createElement(Provider, { ...providerProps },
+          createElement(GameyaSection, {
+            t, lang, today: "2027-01-12", plans: [{ ...plan, gameya: { ...gameya, received } }], onPay: () => {},
+          }),
+        ),
+      );
+    }
+    const markup = render(true);
+    expect(markup).toContain(t.gameyaReceived);
+    expect(markup).toContain(t.gameyaCorrect);
+    expect(markup).toContain(t.gameyaPay);
+    expect(markup).toContain(t.gameyaWithheld);
+    expect(markup).not.toContain(t.gameyaPayout);
+    expect(markup).not.toContain(t.gameyaFinished);
+    if (lang === "en") {
+      expect(markup).toContain("18,000 EGP");
+      expect(markup).toContain("20,000 EGP");
+    }
+    const pending = render(false);
+    expect(pending).toContain(t.gameyaPay);
+    expect(pending).toContain(t.gameyaPayout);
+    expect(t.gameyaPay).not.toBe(t.gameyaPayout);
   });
 });

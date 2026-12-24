@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getCategories } from "@/db/categories";
 import { getDb, migrate, type Db } from "@/db/client";
 import { createUser, updateUser } from "@/db/repo";
+import { channelOverview } from "@/services/channel-ledger";
 import { buildSnapshot } from "@/services/ledger";
 import {
   handleCancelPlan,
@@ -64,7 +65,37 @@ beforeEach(async () => {
 });
 
 describe("/api/installments", () => {
-  it("carries overdue contributions and records an actual contribution", async () => {
+  it("credits only net cash and applies the withheld contribution exactly once", async () => {
+    const create = {
+      name: "Savings circle", frequency: "monthly", regularAmount: 2000, remainingCount: 2,
+      nextDueDate: "2027-01-09", expectedGross: 20000, turnDate: "2027-01-10", requestId: "circle",
+    };
+    const created = await handleGameya(post(create), userId, deps());
+    expect(created.status).toBe(201);
+    const { plan } = await created.json();
+    const id = String(plan.id);
+    const payout = {
+      date: TODAY, amount: 18000, spendingChannelId: cash, requestId: "cash",
+      withheldAmount: 2000, withheldRowId: plan.rows[0].id,
+    };
+    const before = await buildSnapshot(db, userId!, TODAY);
+    const response = await handleGameya(post(payout), userId, deps(), id);
+    expect(response.status).toBe(200);
+    expect((await response.json()).plan).toMatchObject({
+      completed: false, remainingCount: 1, paidAmount: 200000,
+      gameya: { received: true, grossReceived: 2000000 },
+    });
+    expect((await handleGameya(post(payout), userId, deps(), id)).status).toBe(200);
+    expect((await handleGameya(post({ ...payout, requestId: "duplicate" }), userId, deps(), id)).status).toBe(400);
+    expect(await db.listGameyaPayouts(userId!)).toHaveLength(1);
+    const after = await buildSnapshot(db, userId!, TODAY);
+    expect(after.installments?.payments).toHaveLength(1);
+    expect(after.current.txns).toEqual(before.current.txns);
+    expect((await channelOverview(db, userId!, TODAY, TODAY)).channels).toContainEqual(expect.objectContaining({ gameyaIn: 1800000 }));
+    expect((await handlePayInstallment(post({ rowId: plan.rows[0].id, amount: 1, date: TODAY, batchId: "twice" }), id, userId, deps())).status).toBe(400);
+  });
+
+  it("carries overdue contributions, supports multiple receipts and accepts a shortfall explicitly", async () => {
     const created = await handleGameya(post({
       name: "Friends", frequency: "weekly", regularAmount: 100, remainingCount: 2,
       nextDueDate: "2026-12-23", requestId: "friends", expectedGross: 500,
@@ -79,7 +110,39 @@ describe("/api/installments", () => {
     }), id, userId, deps());
     expect(payment.status).toBe(200);
     expect(await daftar()).toMatchObject({ reservedThisCycle: 10000, paidThisCycle: 10000 });
+    for (const requestId of ["one", "two"]) {
+      expect((await handleGameya(post({ date: TODAY, amount: 200, requestId }), userId, deps(), id)).status).toBe(200);
+    }
+    const completion = new Request("http://localhost/payout-completion", { method: "POST", body: JSON.stringify({ action: "accept" }) });
+    const result = await handleGameya(completion, userId, deps(), id);
+    expect((await result.json()).plan).toMatchObject({
+      completed: false, remainingCount: 1, gameya: { completedGross: 40000, received: true },
+    });
   });
+
+  it("keeps a fully paid circle active until an unknown payout is confirmed or corrected", async () => {
+    const created = await handleGameya(post({
+      name: "Family", frequency: "monthly", regularAmount: 100, remainingCount: 1,
+      nextDueDate: TODAY, requestId: "family",
+    }), userId, deps());
+    const { plan } = await created.json();
+    const id = String(plan.id);
+    const complete = (body: unknown) => handleGameya(
+      new Request("http://localhost/payout-completion", { method: "POST", body: JSON.stringify(body) }), userId, deps(), id,
+    );
+    expect((await complete({ action: "complete" })).status).toBe(400);
+    const payout = { date: TODAY, amount: 400, withheldRowId: plan.rows[0].id, withheldAmount: 100, requestId: "net" };
+    const pending = await handleGameya(post(payout), userId, deps(), id);
+    expect((await pending.json()).plan).toMatchObject({ remainingCount: 0, completed: false });
+    expect((await (await complete({ action: "complete" })).json()).plan.completed).toBe(true);
+    expect((await complete({ action: "correct", expectedGross: 450 })).status).toBe(400);
+    const corrected = await complete({ action: "correct", expectedGross: 600 });
+    expect((await corrected.json()).plan.completed).toBe(false);
+    expect((await handleGameya(post({ ...payout, amount: 1, requestId: "twice" }), userId, deps(), id)).status).toBe(400);
+    const last = await handleGameya(post({ date: TODAY, amount: 100, requestId: "rest" }), userId, deps(), id);
+    expect((await last.json()).plan.completed).toBe(true);
+  });
+
   it("answers 409 without a profile", async () => {
     expect((await handleGetDaftar(new Request("http://localhost/api/installments"), null, deps())).status).toBe(409);
     expect((await handlePostPlan(post(planBody()), null, deps())).status).toBe(409);

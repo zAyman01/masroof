@@ -6,6 +6,7 @@ import {
   cancelInstallmentPlan,
   createInstallmentPlan,
   createGameya,
+  saveGameyaPayout,
   deleteInstallmentPlan,
   InstallmentConflictError,
   InstallmentNotFoundError,
@@ -60,14 +61,36 @@ const gameyaSchema = z.strictObject({
   turnDate: date.nullish().default(null),
   requestId: requestKey,
 });
-export async function handleGameya(req: Request, userId: number | null, deps: InstallmentsDeps) {
+const payoutSchema = z.strictObject({
+  date,
+  amount: positiveEgp,
+  requestId: requestKey,
+  spendingChannelId: z.number().int().positive().nullish().default(null),
+  withheldRowId: z.number().int().positive().nullish().default(null),
+  withheldAmount: positiveEgp.optional().default(0),
+});
+const completionSchema = z.union([
+  z.strictObject({ action: z.enum(["accept", "complete"]) }),
+  z.strictObject({ action: z.literal("correct"), expectedGross: positiveEgp }),
+]);
+
+export async function handleGameya(req: Request, userId: number | null, deps: InstallmentsDeps, rawId?: string) {
   if (userId === null) return error(409, "no profile");
   const body = await jsonBody(req);
   try {
+    if (rawId === undefined) {
       const parsed = gameyaSchema.safeParse(body);
       if (!parsed.success) return error(400, "invalid contribution schedule");
       const plan = await createGameya(await deps.getDb(), userId, deps.today(), parsed.data);
       return Response.json({ plan }, { status: 201 });
+    }
+    const planId = parseId(rawId);
+    if (!planId) return error(400, "invalid plan");
+    const schema = new URL(req.url).pathname.endsWith("/payout-completion") ? completionSchema : payoutSchema;
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return error(400, "invalid payout");
+    const plan = await saveGameyaPayout(await deps.getDb(), userId, planId, deps.today(), parsed.data);
+    return Response.json({ plan });
   } catch (e) {
     return failure(e, "save");
   }

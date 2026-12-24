@@ -1,10 +1,10 @@
 import type { Db } from "../db/client";
-import { deleteGoal, getUser, listBorrowedMoneyReceipts, listGoals, upsertGoal, type Goal } from "../db/repo";
+import { deleteGoal, getUser, listGoals, upsertGoal, type Goal } from "../db/repo";
 import { goalPlan, type GoalPlan } from "@masroof/domain/formulas";
 import type { Piasters } from "@masroof/domain/types";
 import { projectChannelCycle } from "@masroof/domain/channel-ledger";
 import { buildSnapshot } from "./ledger";
-import { assertNonNegativeCycles, borrowedInflows, convertLegacyGoalSavings, runChannelLedgerTransaction } from "./channel-ledger";
+import { assertNonNegativeCycles, borrowedInflows, channelReceipts, convertLegacyGoalSavings, runChannelLedgerTransaction } from "./channel-ledger";
 
 /** A goal plan's cut suggestion with the category's key and names, for display. */
 export type GoalCut = { categoryId: number; categoryKey: string; nameAr: string; nameEn: string; amount: Piasters };
@@ -148,7 +148,7 @@ export async function contributeToGoal(
       tx.listAllChannelAllocations(userId),
       tx.listChannelOpenings(userId),
       tx.listSpendingChannels(userId, true),
-      listBorrowedMoneyReceipts(tx, userId),
+      channelReceipts(tx, userId),
     ]);
     const lifetimeTxns = await listAllTxns(tx, userId);
     const projection = projectChannelCycle(

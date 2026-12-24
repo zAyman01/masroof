@@ -591,7 +591,7 @@ type CycleContext = {
   channels: SpendingChannel[];
   openings: ChannelOpeningEntry[];
   /** Every receipt of the user; a deleted one no longer counts. */
-  receipts: BorrowedMoneyReceipt[];
+  receipts: ChannelReceipt[];
 };
 
 async function loadCycleContext(tx: Db, userId: number, cycle: ReturnType<typeof cycleFor>): Promise<CycleContext> {
@@ -600,7 +600,7 @@ async function loadCycleContext(tx: Db, userId: number, cycle: ReturnType<typeof
     tx.listChannelTransfers(userId, cycle.start, cycle.end),
     tx.listSpendingChannels(userId, true),
     tx.listChannelOpenings(userId),
-    listBorrowedMoneyReceipts(tx, userId),
+    channelReceipts(tx, userId),
   ]);
   return { cycle, transactions, transfers, channels, openings, receipts };
 }
@@ -626,12 +626,26 @@ function cycleOpenings(openings: ChannelOpeningEntry[], cycle: ReturnType<typeof
  * remaining without touching its income, so the Income Split and Safe-to-Spend never see it.
  * A receipt with no channel (the user has no channels) has nothing to add.
  */
-export function borrowedInflows(receipts: BorrowedMoneyReceipt[], window: { start: string; end: string }): ChannelBorrowedInflow[] {
+type ChannelReceipt = Pick<BorrowedMoneyReceipt, "id" | "channelId" | "date" | "amount" | "deletedAt"> & {
+  kind?: ChannelBorrowedInflow["kind"];
+};
+
+export async function channelReceipts(tx: Db, userId: number): Promise<ChannelReceipt[]> {
+  const [receipts, payouts] = await Promise.all([
+    listBorrowedMoneyReceipts(tx, userId),
+    tx.listGameyaPayouts(userId),
+  ]);
+  return [...receipts, ...payouts.map((p) => ({
+    id: p.id, date: p.date, amount: p.amount, channelId: p.spendingChannelId, deletedAt: null, kind: "gameya" as const,
+  }))];
+}
+
+export function borrowedInflows(receipts: ChannelReceipt[], window: { start: string; end: string }): ChannelBorrowedInflow[] {
   const inflows: ChannelBorrowedInflow[] = [];
   for (const receipt of receipts) {
     if (receipt.deletedAt !== null || receipt.channelId === null) continue;
     if (receipt.date < window.start || receipt.date > window.end) continue;
-    inflows.push({ id: receipt.id, channelId: receipt.channelId, amount: receipt.amount });
+    inflows.push({ kind: receipt.kind, id: receipt.id, channelId: receipt.channelId, amount: receipt.amount });
   }
   return inflows;
 }
@@ -760,6 +774,7 @@ export type ChannelOverview = {
     transfersOut: number;
     /** Borrowed money received on this channel: recorded money, but not income. */
     borrowedIn: number;
+    gameyaIn?: number;
     expenses: number;
     remaining: number;
     requested: number;
@@ -847,6 +862,7 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
           transfersIn: row.transfersIn,
           transfersOut: row.transfersOut,
           borrowedIn: row.borrowedIn,
+          gameyaIn: row.gameyaIn,
           expenses: row.expenses,
           remaining: row.remaining,
           requested: allocation?.requestedAmount ?? 0,

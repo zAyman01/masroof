@@ -48,6 +48,7 @@ export function ChannelReport({ t, lang, overview }: { t: Dict; lang: Lang; over
                   <dt>{t.borrowedMoneyIn}</dt>
                   <dd className="num text-ink">{money(channel.borrowedIn)}</dd>
                 </div>
+                {channel.gameyaIn ? <div className="flex justify-between gap-2"><dt>{t.gameyaChannelIn}</dt><dd className="num">{money(channel.gameyaIn)}</dd></div> : null}
                 <div className="flex justify-between gap-2">
                   <dt>{t.channelSpending}</dt>
                   <dd className="num text-ink">{money(channel.expenses)}</dd>
@@ -83,6 +84,7 @@ export function ChannelReport({ t, lang, overview }: { t: Dict; lang: Lang; over
               <th className="p-2 text-end">{t.transfersIn}</th>
               <th className="p-2 text-end">{t.transfersOut}</th>
               <th className="p-2 text-end">{t.borrowedMoneyIn}</th>
+              <th className="p-2 text-end">{t.gameyaChannelIn}</th>
               <th className="p-2 text-end">{t.channelSpending}</th>
               <th className="p-2 text-end">{t.channelRemaining}</th>
             </tr>
@@ -106,6 +108,7 @@ export function ChannelReport({ t, lang, overview }: { t: Dict; lang: Lang; over
                   <td className="num p-2 text-end">{money(channel.transfersIn)}</td>
                   <td className="num p-2 text-end">{money(channel.transfersOut)}</td>
                   <td className="num p-2 text-end">{money(channel.borrowedIn)}</td>
+                  <td className="num p-2 text-end">{money(channel.gameyaIn ?? 0)}</td>
                   <td className="num p-2 text-end">{money(channel.expenses)}</td>
                   <td className="num p-2 text-end font-semibold">
                     {money(channel.remaining)}
@@ -129,6 +132,7 @@ export function ChannelReport({ t, lang, overview }: { t: Dict; lang: Lang; over
               <td className="p-2 text-end">–</td>
               <td className="p-2 text-end">–</td>
               <td className="num p-2 text-end">{money(overview.totals.borrowedIn)}</td>
+              <td className="num p-2 text-end">{money(overview.channels.reduce((n, c) => n + (c.gameyaIn ?? 0), 0))}</td>
               <td className="num p-2 text-end">{money(overview.totals.expenses)}</td>
               <td className="num p-2 text-end">{money(overview.totals.remaining)}</td>
             </tr>

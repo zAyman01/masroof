@@ -61,6 +61,7 @@ import type { Category, Cycle, Piasters } from "@masroof/domain/types";
 import { isRealDate } from "../lib/today";
 import {
   assertNonNegativeCycles,
+  assertChannelCanReceiveNewRecord,
   insertChannelAwareTxnsInTransaction,
   resolveDefaultChannel,
   runChannelLedgerTransaction,
@@ -694,6 +695,58 @@ async function requireOrdinaryPlan(db: Db, userId: number, planId: number) {
   if ((await db.listGameyas(userId)).some((item) => item.planId === planId)) {
     throw new InstallmentValidationError("use contribution and payout actions for a savings circle");
   }
+}
+
+type PayoutInput = Omit<GameyaPayout, "id" | "planId">;
+type CompletionInput = { action: "accept" | "complete" } | { action: "correct"; expectedGross: number };
+
+export async function saveGameyaPayout(db: Db, userId: number, planId: number, today: string, input: PayoutInput | CompletionInput) {
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    const circle = (await tx.listGameyas(userId)).find((item) => item.planId === planId);
+    if (!circle) throw new InstallmentNotFoundError();
+    const payouts = await tx.listGameyaPayouts(userId);
+    const { grossReceived, received } = gameyaProgress(circle, payouts.filter((item) => item.planId === planId));
+    if ("action" in input) {
+      if (input.action === "correct") {
+        if (input.expectedGross < grossReceived) throw new InstallmentValidationError("expected payout is below receipts");
+        await tx.updateGameya(userId, planId, { expectedGross: input.expectedGross, completedGross: null });
+      } else {
+        if (grossReceived === 0 || (input.action === "complete") !== (circle.expectedGross === null)) {
+          throw new InstallmentValidationError("confirm the recorded receipts first");
+        }
+        if (!received) await tx.updateGameya(userId, planId, { completedGross: grossReceived });
+      }
+    } else {
+      const replay = payouts.find((item) => item.requestId === input.requestId);
+      if (replay) {
+        if (replay.planId !== planId || replay.amount !== input.amount || replay.date !== input.date ||
+            replay.spendingChannelId !== input.spendingChannelId || replay.withheldRowId !== input.withheldRowId ||
+            replay.withheldAmount !== input.withheldAmount) {
+          throw new InstallmentConflictError("payout request already used");
+        }
+        return circleView(tx, userId, planId, today);
+      }
+      if (received || input.date > today) throw new InstallmentValidationError("payout already completed or dated in the future");
+      const gross = grossReceived + input.amount + input.withheldAmount;
+      if (!Number.isSafeInteger(gross) || (circle.expectedGross !== null && gross > circle.expectedGross)) {
+        throw new InstallmentValidationError("correct the expected payout before recording more");
+      }
+      if (input.spendingChannelId !== null) await assertChannelCanReceiveNewRecord(tx, userId, input.spendingChannelId);
+      if (input.withheldRowId !== null) {
+        const plan = await getInstallmentPlan(tx, userId, planId);
+        if (!plan) throw new InstallmentNotFoundError();
+        const { unpaid } = await loadPlanState(tx, userId, plan, input.withheldRowId);
+        if (input.withheldAmount <= 0 || input.withheldAmount !== unpaid || payouts.some((item) => item.withheldRowId === input.withheldRowId)) {
+          throw new InstallmentValidationError("withhold one unpaid contribution exactly once");
+        }
+      } else if (input.withheldAmount !== 0) {
+        throw new InstallmentValidationError("select the contribution withheld");
+      }
+      await tx.insertGameyaPayout(userId, { ...input, planId });
+      await assertNonNegativeCycles(tx, userId, [input.date], today);
+    }
+    return circleView(tx, userId, planId, today);
+  });
 }
 
 /** One unpaid payment in a forward edit: its terms, and the stored row it keeps when it has one. */

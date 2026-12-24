@@ -28,6 +28,12 @@ import {
 export const installmentsRoute = new Hono<AppEnv>();
 
 installmentsRoute.post("/gameya", (c) => handleGameya(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
+installmentsRoute.post("/:id/payouts", (c) =>
+  handleGameya(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }, c.req.param("id")),
+);
+installmentsRoute.post("/:id/payout-completion", (c) =>
+  handleGameya(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }, c.req.param("id")),
+);
 
 installmentsRoute.get("/", (c) => handleGetDaftar(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
 installmentsRoute.post("/", (c) => handlePostPlan(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
