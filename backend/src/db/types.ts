@@ -427,6 +427,8 @@ export type NewPersonalDebtScheduleRow = Omit<PersonalDebtScheduleRow, "id" | "c
  * A soft-deleted receipt keeps its row and stops counting until it is restored.
  */
 export type BorrowedMoneyReceipt = {
+  transactionId?: number | null;
+  convertedAt?: number | null;
   id: number;
   debtId: number;
   amount: Piasters;
@@ -810,6 +812,8 @@ export interface Db {
    * decides whether a deleted receipt still counts. The table is added by hand, so the read asks
    * the catalog first and finds nothing while the table is missing.
    */
+  listIncomeDeposits(userId: number, today: string): Promise<Txn[]>;
+  markReceiptConverted(userId: number, id: number): Promise<void>;
   listBorrowedMoneyReceipts(userId: number, debtId?: number): Promise<BorrowedMoneyReceipt[]>;
   getBorrowedMoneyReceipt(userId: number, id: number): Promise<BorrowedMoneyReceipt | null>;
   /** The receipt of one request: it is what makes a retried Confirm safe. */

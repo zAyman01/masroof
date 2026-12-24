@@ -10,7 +10,7 @@ import {
   saveRecurringChannelSplit,
 } from "./channel-ledger";
 import { createPersonalDebt, DebtConflictError, DebtNotFoundError, listDebts } from "./debts";
-import { deleteDebtReceipt, editDebtReceipt, recordDebtReceipt, restoreDebtReceipt } from "./debt-receipts";
+import { linkDebtDeposit, convertDebtReceipt, listDebtDeposits, deleteDebtReceipt, editDebtReceipt, recordDebtReceipt, restoreDebtReceipt } from "./debt-receipts";
 import { buildSnapshot } from "./ledger";
 
 // Payday 25: the cycle of TODAY runs 2026-12-25 .. 2027-01-24; the one before it ends 2026-12-24.
@@ -67,7 +67,119 @@ async function safe() {
   return safeToSpend(await buildSnapshot(db, userId, TODAY)).available;
 }
 
-/** An ordinary expense on Cash, the way the Ledger records one. */
+async function deposit(date = TODAY) {
+  const category = (await getCategories(db, userId)).find((row) => row.kind === "income")!;
+  const [id] = await insertChannelAwareTxns(db, userId, "deposit-" + ++batch, [{
+    date,
+    amount: 800_000,
+    type: "income",
+    categoryId: category.id,
+    spendingChannelId: cash,
+    merchantNorm: "Ahmed",
+    note: "for tuition",
+    source: "form",
+  }]);
+  return id!;
+}
+
+describe("whole-deposit debt receipts", () => {
+  it("keeps the original EGP 8,000 deposit and credits it only once throughout corrections", async () => {
+    const before = await safe();
+    const transactionId = await deposit();
+    const original = await db.getTxn(userId, transactionId);
+    await spend(100);
+    const debtId = await debt();
+    const input = { transactionId, requestId: "match" };
+    expect(await listDebtDeposits(db, userId, TODAY)).toEqual([
+      expect.objectContaining({ id: transactionId, amount: 800_000, note: "for tuition", channelName: "Cash" }),
+    ]);
+    const deposited = await channel();
+    const { receipt } = await linkDebtDeposit(db, userId, debtId, input, TODAY);
+    expect(receipt.transactionId).toBe(transactionId);
+    expect((await linkDebtDeposit(db, userId, debtId, input, TODAY)).replayed).toBe(true);
+    await expect(linkDebtDeposit(db, userId, await debt(), { transactionId, requestId: "other" }, TODAY))
+      .rejects.toThrow(DebtConflictError);
+    expect(await listDebtDeposits(db, userId, TODAY)).toEqual([]);
+    expect((await channel()).row.remaining).toBe(deposited.row.remaining);
+    expect((await channel()).overview.totals.income).toBe(deposited.overview.totals.income - 800_000);
+    expect(await safe()).toBe(before - 100);
+    expect(await db.getTxn(userId, transactionId)).toBeNull();
+    await editDebtReceipt(db, userId, receipt.id, { amount: 750_000 }, TODAY);
+    await deleteDebtReceipt(db, userId, receipt.id, TODAY);
+    expect((await channel()).row.borrowedIn).toBe(0);
+    await restoreDebtReceipt(db, userId, receipt.id, TODAY);
+    expect((await channel()).row.borrowedIn).toBe(750_000);
+    await convertDebtReceipt(db, userId, receipt.id, TODAY);
+    await convertDebtReceipt(db, userId, receipt.id, TODAY);
+    expect(await db.getTxn(userId, transactionId)).toEqual({ ...original, amount: 750_000 });
+    expect(await restoreDebtReceipt(db, userId, receipt.id, TODAY)).toBe(false);
+    expect((await channel()).row.remaining).toBe(deposited.row.remaining - 50_000);
+    expect((await listDebts(db, userId, TODAY)).debts.find((row) => row.id === debtId)?.receipts).toEqual([]);
+  });
+
+  it("re-derives today's split and preserves the previous cycle allocation", async () => {
+    const bank = (await db.createSpendingChannel(userId, "Bank", "bank")).id;
+    await saveRecurringChannelSplit(db, userId, {
+      sourceChannelId: cash,
+      mode: "percentage",
+      destinations: [{ channelId: bank, shareBasisPoints: 5000 }],
+    }, TODAY);
+    const old = await deposit(PREVIOUS_CYCLE_DATE);
+    const previous = await channelOverview(db, userId, PREVIOUS_CYCLE_DATE, PREVIOUS_CYCLE_DATE);
+    const frozen = await db.listChannelAllocations(userId, previous.payCycle.start);
+    expect(frozen.length).toBeGreaterThan(0);
+    await linkDebtDeposit(db, userId, await debt(), { transactionId: old, requestId: "old" }, TODAY);
+    expect(await db.listChannelAllocations(userId, previous.payCycle.start)).toEqual(frozen);
+    const transactionId = await deposit();
+    const bankBalance = async () => (await channel()).overview.channels.find((row) => row.channelId === bank)!.remaining;
+    const before = await bankBalance();
+    const { receipt } = await linkDebtDeposit(db, userId, await debt(), { transactionId, requestId: "current" }, TODAY);
+    expect(await bankBalance()).toBe(before - 400_000);
+    await convertDebtReceipt(db, userId, receipt.id, TODAY);
+    expect(await bankBalance()).toBe(before);
+  });
+
+  it("rejects conversion if the new split would overdraw the paying channel", async () => {
+    const bank = (await db.createSpendingChannel(userId, "Bank", "bank")).id;
+    await saveRecurringChannelSplit(db, userId, {
+      sourceChannelId: cash,
+      mode: "percentage",
+      destinations: [{ channelId: bank, shareBasisPoints: 5000 }],
+    }, TODAY);
+    const transactionId = await deposit();
+    const { receipt } = await linkDebtDeposit(db, userId, await debt(), { transactionId, requestId: "link" }, TODAY);
+    await db.insertTxns(userId, "already-spent", [{
+      date: TODAY, amount: 1_000_000, type: "expense", categoryId: shoppingId, spendingChannelId: cash,
+      merchantNorm: "shop", note: "", source: "form",
+    }]);
+    const before = await channel();
+    await expect(convertDebtReceipt(db, userId, receipt.id, TODAY)).rejects.toThrow(ChannelLedgerConflict);
+    expect(await channel()).toEqual(before);
+    expect(await db.getTxn(userId, transactionId)).toBeNull();
+    expect((await listBorrowedMoneyReceipts(db, userId))[0]?.transactionId).toBe(transactionId);
+  });
+
+  it("rolls back a link when the split destination has spent the allocation", async () => {
+    const bank = (await db.createSpendingChannel(userId, "Bank", "bank")).id;
+    await saveRecurringChannelSplit(db, userId, {
+      sourceChannelId: cash,
+      mode: "percentage",
+      destinations: [{ channelId: bank, shareBasisPoints: 5000 }],
+    }, TODAY);
+    const transactionId = await deposit();
+    await db.insertTxns(userId, "bank-expense", [{
+      date: TODAY, amount: 800_000, type: "expense", categoryId: shoppingId, spendingChannelId: bank,
+      merchantNorm: "shop", note: "", source: "form",
+    }]);
+    const before = await channel();
+    await expect(linkDebtDeposit(db, userId, await debt(), { transactionId, requestId: "bad" }, TODAY))
+      .rejects.toThrow(ChannelLedgerConflict);
+    expect(await channel()).toEqual(before);
+    expect(await db.getTxn(userId, transactionId)).toBeTruthy();
+    expect(await listBorrowedMoneyReceipts(db, userId)).toEqual([]);
+  });
+});
+
 async function spend(amount: number): Promise<void> {
   batch += 1;
   await insertChannelAwareTxns(db, userId, `spend-${batch}`, [

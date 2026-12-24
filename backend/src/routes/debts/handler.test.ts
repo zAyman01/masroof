@@ -5,6 +5,9 @@ import { createUser, updateUser } from "@/db/repo";
 import { buildSnapshot } from "@/services/ledger";
 import {
   handleDeleteReceipt,
+  handleDeposits,
+  handleLinkDeposit,
+  handleConvertReceipt,
   handleEditReceipt,
   handleGetDebts,
   handleGetLinkable,
@@ -348,6 +351,36 @@ describe("/api/debts/:id/receipts", () => {
     const created = await handlePostDebt(request("", debtBody()), userId, deps());
     return ((await created.json()) as { debt: { id: number } }).debt.id;
   }
+
+  it("lists only eligible deposits and undoes an explicit whole match", async () => {
+    const debtId = String(await newDebt());
+    const income = (await getCategories(db, userId!)).find((row) => row.kind === "income")!;
+    const [transactionId] = await db.insertTxns(userId!, "deposit", [{
+      type: "income",
+      date: TODAY,
+      amount: 800_000,
+      categoryId: income.id,
+      spendingChannelId: cash,
+      merchantNorm: "ahmed",
+      note: "tuition",
+      source: "form",
+    }]);
+    const picker = await handleDeposits(userId, deps());
+    expect(await picker.json()).toEqual({
+      deposits: [expect.objectContaining({ id: transactionId, categoryNameEn: income.nameEn, note: "tuition" })],
+    });
+    const body = { requestId: "link", transactionId };
+    const link = (payload: unknown) => handleLinkDeposit(request("/link", payload), debtId, userId, deps());
+    expect((await link({ ...body, amount: 1 })).status).toBe(400);
+    const result = await link(body);
+    expect(result.status).toBe(201);
+    const { receipt } = await result.json() as { receipt: { id: number; transactionId: number } };
+    expect(receipt.transactionId).toBe(transactionId);
+    expect((await link(body)).status).toBe(200);
+    expect(await (await handleDeposits(userId, deps())).json()).toEqual({ deposits: [] });
+    const undo = await handleConvertReceipt(String(receipt.id), userId, deps());
+    expect(await undo.json()).toEqual({ id: transactionId });
+  });
 
   function recordBody(over: Record<string, unknown> = {}) {
     return { amount: "8,000", date: TODAY, spendingChannelId: cash, requestId: "receipt-1", ...over };

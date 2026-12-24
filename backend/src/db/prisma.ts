@@ -257,6 +257,8 @@ function toPersonalDebtScheduleRow(row: {
 }
 
 function toBorrowedMoneyReceipt(row: {
+  transactionId?: number | null;
+  convertedAt?: number | null;
   id: number;
   debtId: number;
   amount: number;
@@ -268,6 +270,8 @@ function toBorrowedMoneyReceipt(row: {
   createdAt: number;
 }): BorrowedMoneyReceipt {
   return {
+    transactionId: row.transactionId ?? null,
+    convertedAt: row.convertedAt ?? null,
     id: row.id,
     debtId: row.debtId,
     amount: row.amount,
@@ -722,6 +726,12 @@ export class PrismaDb implements Db {
   }
 
   async restoreTxn(userId: number, id: number): Promise<void> {
+    if (await this.optionalRelationExists(BORROWED_RECEIPT_TABLE, "transaction_id")) {
+      const linked = await this.client.borrowedMoneyReceipt.findFirst({
+        where: { userId, transactionId: id, convertedAt: null }, select: { id: true },
+      });
+      if (linked) throw new Error("deposit belongs to a debt receipt");
+    }
     await this.client.transaction.updateMany({ where: { id, userId, deletedAt: { not: null } }, data: { deletedAt: null, revision: { increment: 1 } } });
   }
 
@@ -1823,6 +1833,30 @@ export class PrismaDb implements Db {
     return result.count;
   }
 
+  async listIncomeDeposits(userId: number, today: string): Promise<Txn[]> {
+    const rows = await this.client.transaction.findMany({
+      where: { userId, deletedAt: null, type: "income", source: { notIn: ["salary", "seed"] },
+        date: { lte: today }, amount: { gt: 0 } },
+      select: TXN_SELECT,
+      orderBy: [{ date: "desc" }, { id: "desc" }],
+    });
+    return rows.map(toTxn);
+  }
+
+  async markReceiptConverted(userId: number, id: number): Promise<void> {
+    const now = nowSec();
+    await this.client.borrowedMoneyReceipt.update({
+      where: { id, userId },
+      data: { deletedAt: now, convertedAt: now },
+    });
+  }
+
+  // Ordinary receipts remain readable until the deposit migration lands.
+  private async receiptOmit() {
+    if (await this.optionalRelationExists(BORROWED_RECEIPT_TABLE, "transaction_id")) return {};
+    return { transactionId: true, convertedAt: true } as const;
+  }
+
   /**
    * The receipts of the user's debts, soft-deleted ones included.
    *
@@ -1832,21 +1866,22 @@ export class PrismaDb implements Db {
   async listBorrowedMoneyReceipts(userId: number, debtId?: number): Promise<BorrowedMoneyReceipt[]> {
     if (!(await this.optionalRelationExists(BORROWED_RECEIPT_TABLE, "amount"))) return [];
     const rows = await this.client.borrowedMoneyReceipt.findMany({
+      omit: await this.receiptOmit(),
       where: { userId, ...(debtId === undefined ? {} : { debtId }) },
       orderBy: { id: "asc" },
     });
-    return rows.map(toBorrowedMoneyReceipt);
+    return rows.map(toBorrowedMoneyReceipt).filter((row) => row.convertedAt === null);
   }
 
   async getBorrowedMoneyReceipt(userId: number, id: number): Promise<BorrowedMoneyReceipt | null> {
     if (!(await this.optionalRelationExists(BORROWED_RECEIPT_TABLE, "amount"))) return null;
-    const row = await this.client.borrowedMoneyReceipt.findFirst({ where: { id, userId } });
+    const row = await this.client.borrowedMoneyReceipt.findFirst({ omit: await this.receiptOmit(), where: { id, userId } });
     return row ? toBorrowedMoneyReceipt(row) : null;
   }
 
   async findBorrowedMoneyReceiptByRequest(userId: number, requestId: string): Promise<BorrowedMoneyReceipt | null> {
     if (!(await this.optionalRelationExists(BORROWED_RECEIPT_TABLE, "amount"))) return null;
-    const row = await this.client.borrowedMoneyReceipt.findFirst({ where: { userId, requestId } });
+    const row = await this.client.borrowedMoneyReceipt.findFirst({ omit: await this.receiptOmit(), where: { userId, requestId } });
     return row ? toBorrowedMoneyReceipt(row) : null;
   }
 
@@ -1868,6 +1903,7 @@ export class PrismaDb implements Db {
         data: {
           userId,
           debtId: receipt.debtId,
+          transactionId: receipt.transactionId,
           channelId: receipt.channelId,
           amount: receipt.amount,
           date: receipt.date,

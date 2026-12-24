@@ -21,6 +21,9 @@ import {
   deleteDebtReceipt,
   editDebtReceipt,
   recordDebtReceipt,
+  listDebtDeposits,
+  linkDebtDeposit,
+  convertDebtReceipt,
   restoreDebtReceipt,
 } from "@/services/debt-receipts";
 import { isChannelLedgerConflict } from "@/services/channel-ledger";
@@ -88,6 +91,54 @@ const scheduleSchema = z.strictObject({
 const waiveSchema = z.strictObject({
   rowIds: z.array(z.number().int().positive()).min(1).max(600),
 });
+
+const depositSchema = z.strictObject({
+  transactionId: z.number().int().positive().max(2147483647),
+  requestId: z.string().trim().min(1).max(100),
+});
+
+export async function handleDeposits(userId: number | null, deps: DebtsDeps = defaultDeps): Promise<Response> {
+  if (userId === null) return error(409, "no profile");
+  try {
+    return Response.json({ deposits: await listDebtDeposits(await deps.getDb(), userId, deps.today()) });
+  } catch (e) {
+    return failure(e, "read");
+  }
+}
+
+export async function handleLinkDeposit(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const parsed = depositSchema.safeParse(await jsonBody(req));
+  if (!parsed.success) return error(400, "invalid deposit link");
+  try {
+    const result = await linkDebtDeposit(await deps.getDb(), userId, id, parsed.data, deps.today());
+    return Response.json({ receipt: result.receipt }, { status: result.replayed ? 200 : 201 });
+  } catch (e) {
+    return failure(e, "link");
+  }
+}
+
+export async function handleConvertReceipt(
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  try {
+    return Response.json({ id: await convertDebtReceipt(await deps.getDb(), userId, id, deps.today()) });
+  } catch (e) {
+    return failure(e, "convert");
+  }
+}
 
 /** A borrowed-money receipt: the actual cash received, its date, channel, note and request. */
 const receiptSchema = z.strictObject({

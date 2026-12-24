@@ -464,6 +464,9 @@ export class MemoryDb implements Db {
   }
 
   async restoreTxn(userId: number, id: number): Promise<void> {
+    if (this.data.borrowedMoneyReceipts.some((r) => r.userId === userId && r.transactionId === id && r.convertedAt == null)) {
+      throw new Error("deposit belongs to a debt receipt");
+    }
     const row = this.data.transactions.find((t) => t.id === id && t.userId === userId);
     if (row?.deletedAt !== null && row?.deletedAt !== undefined) {
       row.deletedAt = null;
@@ -472,6 +475,7 @@ export class MemoryDb implements Db {
   }
 
   async getTxnChannelState(userId: number, id: number) {
+
     const row = this.data.transactions.find((t) => t.id === id && t.userId === userId);
     return row
       ? clone({
@@ -1017,7 +1021,7 @@ export class MemoryDb implements Db {
       personal_debt_repayments: ["id", "debt_id", "transaction_id", "amount", "origin", "created_at"],
       personal_debt_schedules: ["id", "user_id", "debt_id", "activated_on", "baseline_link_id", "created_at"],
       personal_debt_schedule_rows: ["id", "user_id", "schedule_id", "sequence", "due_date", "planned_amount", "waived_on", "waived_at_link_id", "created_at"],
-      borrowed_money_receipts: ["id", "user_id", "debt_id", "channel_id", "amount", "date", "note", "request_id", "deleted_at", "created_at"],
+      borrowed_money_receipts: ["transaction_id", "converted_at", "id", "user_id", "debt_id", "channel_id", "amount", "date", "note", "request_id", "deleted_at", "created_at"],
     };
     return (columns[table] ?? []).includes(column);
   }
@@ -1407,6 +1411,8 @@ export class MemoryDb implements Db {
   ): BorrowedMoneyReceipt | null {
     if (!this.ownedDebtIds(userId).has(receipt.debtId)) return null;
     return {
+      transactionId: receipt.transactionId ?? null,
+      convertedAt: receipt.convertedAt ?? null,
       id: receipt.id,
       debtId: receipt.debtId,
       amount: receipt.amount,
@@ -1419,10 +1425,24 @@ export class MemoryDb implements Db {
     };
   }
 
+  async listIncomeDeposits(userId: number, today: string): Promise<Txn[]> {
+    return this.data.transactions
+      .filter((row) => row.userId === userId && row.deletedAt === null && row.type === "income" &&
+        row.source !== "salary" && row.source !== "seed" && row.date <= today && row.amount > 0)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+      .map((row) => this.toTxn(row));
+  }
+
+  async markReceiptConverted(userId: number, id: number): Promise<void> {
+    const row = this.data.borrowedMoneyReceipts.find((r) => r.userId === userId && r.id === id);
+    if (!row) throw new Error("missing receipt");
+    row.convertedAt = row.deletedAt = nowSec();
+  }
+
   async listBorrowedMoneyReceipts(userId: number, debtId?: number): Promise<BorrowedMoneyReceipt[]> {
     const rows: BorrowedMoneyReceipt[] = [];
     for (const receipt of [...this.data.borrowedMoneyReceipts].sort((a, b) => a.id - b.id)) {
-      if (receipt.userId !== userId) continue;
+      if (receipt.userId !== userId || receipt.convertedAt != null) continue;
       if (debtId !== undefined && receipt.debtId !== debtId) continue;
       const row = this.borrowedReceiptRow(userId, receipt);
       if (row) rows.push(row);

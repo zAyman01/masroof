@@ -195,6 +195,10 @@ export async function restoreChannelAwareTxn(db: Db, userId: number, id: number)
  * expense deleted and the channel untouched.
  */
 async function assertRestoredPaymentFits(tx: Db, userId: number, transactionId: number): Promise<void> {
+  const receipts = await listBorrowedMoneyReceipts(tx, userId);
+  if (receipts.some((receipt) => receipt.transactionId === transactionId)) {
+    throw new ChannelLedgerConflict("stale_record", "convert the borrowed-money receipt back to income first");
+  }
   // A payoff is one expense spread over several rows: every row it covers is checked before the
   // expense comes back, so the restore is all-or-none.
   if (!(await settlementFitsRows(tx, userId, transactionId))) {

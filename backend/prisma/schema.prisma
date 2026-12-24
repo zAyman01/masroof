@@ -581,6 +581,9 @@ model PersonalDebtRepayment {
 /// its repayment history. A debt has at most one live receipt; a soft-deleted one keeps its row
 /// so it can be restored.
 model BorrowedMoneyReceipt {
+  transactionId Int? @map("transaction_id")
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  convertedAt Int? @map("converted_at")
   id        Int      @id @default(autoincrement())
   userId    Int      @map("user_id")
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -605,6 +608,7 @@ model BorrowedMoneyReceipt {
 }
 
 model Transaction {
+  receiptHistory BorrowedMoneyReceipt[]
   id            Int        @id @default(autoincrement())
   userId        Int        @map("user_id")
   user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)

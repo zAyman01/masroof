@@ -32,6 +32,8 @@ export function DebtCard({
   onUnlink,
   onSchedule,
   onWaive,
+  onMatchDeposit,
+  onConvertReceipt,
   onRecordReceipt,
   onEditReceipt,
   onDeleteReceipt,
@@ -50,6 +52,8 @@ export function DebtCard({
   /** Remove the dates the lender agreed to drop. */
   onWaive: (debtId: number) => void;
   /** Record the money actually received for this debt. */
+  onMatchDeposit: (debtId: number) => void;
+  onConvertReceipt: (receiptId: number) => void;
   onRecordReceipt: (debtId: number) => void;
   /** Correct an existing receipt. */
   onEditReceipt: (receipt: DebtReceiptDto) => void;
@@ -131,6 +135,11 @@ export function DebtCard({
                       <Button variant="ghost" className="h-11" onClick={() => onEditReceipt(receipt)}>
                         {t.debtReceiptEdit}
                       </Button>
+                      {receipt.transactionId != null && (
+                        <Button variant="ghost" className="h-11" onClick={() => onConvertReceipt(receipt.id)}>
+                          {t.debtConvert}
+                        </Button>
+                      )}
                       <Button variant="ghost" className="h-11" onClick={() => onDeleteReceipt(receipt.id)}>
                         {t.debtReceiptDelete}
                       </Button>
@@ -145,6 +154,9 @@ export function DebtCard({
           <div className="mt-1 flex flex-wrap gap-2">
             <Button variant="outline" className="h-11" onClick={() => onRecordReceipt(debt.id)}>
               {t.debtReceiptRecord}
+            </Button>
+            <Button variant="outline" className="h-11" onClick={() => onMatchDeposit(debt.id)}>
+              {t.debtMatch}
             </Button>
             {receipts.length === 0 && !receiptSkipped && (
               <Button variant="ghost" className="h-11" onClick={() => onSkipReceipt(debt.id)}>

@@ -12,6 +12,7 @@ import type {
   DebtsDto,
   DebtPaymentPreviewDto,
   DebtReceiptDto,
+  DebtDepositDto,
   DebtRepaymentResultDto,
   EditDebtReceiptBody,
   LinkableDebtExpensesDto,
@@ -591,6 +592,21 @@ export const apiSlice = createApi({
       query: ({ debtId, ...body }) => ({ url: `debts/${debtId}/receipts`, method: "POST", body }),
       invalidatesTags: ["Debts", "Channels"],
     }),
+    debtDeposits: builder.query<{ deposits: DebtDepositDto[] }, void>({
+      query: () => "debts/deposits",
+      providesTags: ["Debts", "Ledger", "Channels", "Categories"],
+    }),
+    linkDebtDeposit: builder.mutation<
+      { receipt: DebtReceiptDto },
+      { debtId: number; transactionId: number; requestId: string }
+    >({
+      query: ({ debtId, ...body }) => ({ url: `debts/${debtId}/receipts/link`, method: "POST", body }),
+      invalidatesTags: ["Debts", "Ledger", "Channels", "Dashboard", "Insights", "Splits"],
+    }),
+    convertDebtReceipt: builder.mutation<{ id: number }, number>({
+      query: (id) => ({ url: `debts/receipts/${id}/convert`, method: "POST" }),
+      invalidatesTags: ["Debts", "Ledger", "Channels", "Dashboard", "Insights", "Splits"],
+    }),
     /** Corrects a receipt's amount, date, channel or note; both Pay Cycles replay. */
     editDebtReceipt: builder.mutation<{ receipt: DebtReceiptDto }, { receiptId: number } & EditDebtReceiptBody>({
       query: ({ receiptId, ...body }) => ({ url: `debts/receipts/${receiptId}`, method: "PATCH", body }),
@@ -722,6 +738,9 @@ export const {
   useUnlinkDebtRepaymentMutation,
   useScheduleDebtMutation,
   useWaiveDebtDatesMutation,
+  useDebtDepositsQuery,
+  useLinkDebtDepositMutation,
+  useConvertDebtReceiptMutation,
   useRecordDebtReceiptMutation,
   useEditDebtReceiptMutation,
   useDeleteDebtReceiptMutation,

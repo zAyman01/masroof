@@ -3,6 +3,9 @@ import type { AppEnv } from "../../auth/middleware";
 import {
   defaultDeps,
   handleDeleteReceipt,
+  handleDeposits,
+  handleLinkDeposit,
+  handleConvertReceipt,
   handleEditReceipt,
   handleGetDebts,
   handleGetLinkable,
@@ -45,6 +48,15 @@ debtsRoute.post("/repayments/:id/undo", (c) =>
 );
 debtsRoute.post("/repayments/:id/unlink", (c) =>
   handleUnlinkRepayment(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+debtsRoute.get("/deposits", (c) =>
+  handleDeposits(c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+debtsRoute.post("/:id/receipts/link", (c) =>
+  handleLinkDeposit(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
+debtsRoute.post("/receipts/:id/convert", (c) =>
+  handleConvertReceipt(c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
 );
 debtsRoute.post("/:id/receipts", (c) =>
   handleRecordReceipt(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),

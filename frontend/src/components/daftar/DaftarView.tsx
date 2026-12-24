@@ -8,6 +8,7 @@ import { DebtCard } from "@/components/daftar/DebtCard";
 import { DebtForm } from "@/components/daftar/DebtForm";
 import { DebtLinkSheet } from "@/components/daftar/DebtLinkSheet";
 import { DebtPaymentSheet } from "@/components/daftar/DebtPaymentSheet";
+import { DebtDepositSheet } from "@/components/daftar/DebtDepositSheet";
 import { DebtReceiptSheet } from "@/components/daftar/DebtReceiptSheet";
 import { DebtScheduleForm } from "@/components/daftar/DebtScheduleForm";
 import { DebtWaiveSheet } from "@/components/daftar/DebtWaiveSheet";
@@ -32,6 +33,7 @@ import type { InstallmentPlanDto, PaymentPreviewDto } from "@/services/installme
 import type { DebtReceiptDto } from "@/services/debts";
 import {
   useCategoriesQuery,
+  useConvertDebtReceiptMutation,
   useDeleteDebtReceiptMutation,
   useDebtsQuery,
   useInstallmentsQuery,
@@ -613,6 +615,8 @@ export function DaftarView({ today }: { today: string }) {
   const [unlinkPayoff] = useUnlinkInstallmentSettlementMutation();
   const [undoPayoff] = useUndoInstallmentSettlementMutation();
   const [unlinkDebt] = useUnlinkDebtRepaymentMutation();
+  const [depositDebtId, setDepositDebtId] = useState<number | null>(null);
+  const [convertReceipt] = useConvertDebtReceiptMutation();
   const [deleteReceipt] = useDeleteDebtReceiptMutation();
   const [restoreReceipt] = useRestoreDebtReceiptMutation();
   const categories = categoryData?.categories ?? NO_CATEGORIES;
@@ -630,6 +634,7 @@ export function DaftarView({ today }: { today: string }) {
   const linkingDebtRow = linkingDebt === null ? undefined : debtList.find((debt) => debt.id === linkingDebt);
   const schedulingDebtRow = schedulingDebt === null ? undefined : debtList.find((debt) => debt.id === schedulingDebt);
   const waivingDebtRow = waivingDebt === null ? undefined : debtList.find((debt) => debt.id === waivingDebt);
+  const depositDebt = debtList.find((debt) => debt.id === depositDebtId);
   const receiptDebtRow = receiptSheet === null ? undefined : debtList.find((debt) => debt.id === receiptSheet.debtId);
   /** The debts with agreed dates, and the ones that stay flexible. */
   const scheduledDebts = debtList.filter((debt) => debt.schedule && !debt.schedule.flexible);
@@ -677,6 +682,15 @@ export function DaftarView({ today }: { today: string }) {
       toast.success(t.debtUnlinked);
     } catch {
       toast.error(t.debtUnlinkFailed);
+    }
+  }
+
+  async function convertToIncome(id: number) {
+    try {
+      await convertReceipt(id).unwrap();
+      toast.success(t.debtConverted);
+    } catch {
+      toast.error(t.debtConvertFailed);
     }
   }
 
@@ -954,6 +968,8 @@ export function DaftarView({ today }: { today: string }) {
                     onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
                     onSchedule={(debtId) => setSchedulingDebt(debtId)}
                     onWaive={(debtId) => setWaivingDebt(debtId)}
+                    onMatchDeposit={setDepositDebtId}
+                    onConvertReceipt={convertToIncome}
                     onRecordReceipt={(debtId) => setReceiptSheet({ debtId })}
                     onEditReceipt={(receipt) => setReceiptSheet({ debtId: receipt.debtId, receipt })}
                     onDeleteReceipt={(receiptId) => void removeDebtReceipt(receiptId)}
@@ -985,6 +1001,8 @@ export function DaftarView({ today }: { today: string }) {
                     onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
                     onSchedule={(debtId) => setSchedulingDebt(debtId)}
                     onWaive={(debtId) => setWaivingDebt(debtId)}
+                    onMatchDeposit={setDepositDebtId}
+                    onConvertReceipt={convertToIncome}
                     onRecordReceipt={(debtId) => setReceiptSheet({ debtId })}
                     onEditReceipt={(receipt) => setReceiptSheet({ debtId: receipt.debtId, receipt })}
                     onDeleteReceipt={(receiptId) => void removeDebtReceipt(receiptId)}
@@ -1028,6 +1046,15 @@ export function DaftarView({ today }: { today: string }) {
         <DebtWaiveSheet debt={waivingDebtRow} t={t} lang={lang} onClose={() => setWaivingDebt(null)} />
       )}
 
+      {depositDebt && (
+        <DebtDepositSheet
+          debt={depositDebt}
+          lang={lang}
+          t={t}
+          onConvert={convertToIncome}
+          onClose={() => setDepositDebtId(null)}
+        />
+      )}
       {receiptDebtRow && receiptSheet && (
         <DebtReceiptSheet
           key={`${receiptSheet.debtId}-${receiptSheet.receipt?.id ?? "new"}`}

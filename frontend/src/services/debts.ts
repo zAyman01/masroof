@@ -68,6 +68,7 @@ export type DebtScheduleDto = {
 
 /** One Borrowed-Money Receipt of a debt: money actually received, never income. */
 export type DebtReceiptDto = {
+  transactionId: number | null;
   id: number;
   debtId: number;
   amount: number;
@@ -231,4 +232,10 @@ export type ScheduleDebtBody = {
 /** `POST /api/debts/:id/schedule/waive`: the dates the lender waived. */
 export type WaiveDebtDatesBody = {
   rowIds: number[];
+};
+
+export type DebtDepositDto = Pick<DebtReceiptDto, "id" | "amount" | "date" | "channelId" | "channelName" | "note"> & {
+  category: string;
+  categoryNameEn: string;
+  categoryNameAr: string;
 };

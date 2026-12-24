@@ -36,6 +36,7 @@ const debt = {
 
 /** The EGP 8,000 borrowed from Ahmed, received in Cash: channel money, never income. */
 const receipt: DebtReceiptDto = {
+  transactionId: null,
   id: 3,
   debtId: 1,
   amount: 800_000,
@@ -77,6 +78,8 @@ function card(lang: "ar" | "en", over: Partial<PersonalDebtDto> = {}): string {
       onUnlink: () => {},
       onSchedule: () => {},
       onWaive: () => {},
+      onMatchDeposit: () => {},
+      onConvertReceipt: () => {},
       onRecordReceipt: () => {},
       onEditReceipt: () => {},
       onDeleteReceipt: () => {},
@@ -170,6 +173,15 @@ describe("the debt card in both languages", () => {
     expect(markup).toContain("فلوس مقترضة وصلت");
     expect(markup).toContain("٨٬٠٠٠ ج.م");
     expect(markup).toContain("فلوس مقترضة · مش دخل");
+  });
+
+  it("offers a whole deposit only without a live receipt and converts only linked receipts", () => {
+    expect(card("en", {})).toContain("Use existing deposit");
+    expect(card("en", { receipts: [receipt] })).not.toContain("Convert back to income");
+    const matched = { ...receipt, transactionId: 44 };
+    expect(card("en", { receipts: [matched] })).toContain("Convert back to income");
+    expect(card("en", { receipts: [matched] })).not.toContain("Use existing deposit");
+    expect(card("ar", { receipts: [matched] })).toContain("رجّعه دخل");
   });
 
   it("offers to record or skip, and keeps a deleted receipt for restore", () => {

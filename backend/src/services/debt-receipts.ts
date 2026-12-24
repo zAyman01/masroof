@@ -17,7 +17,7 @@ import {
   resolveDefaultChannel,
   runChannelLedgerTransaction,
 } from "./channel-ledger";
-import { DebtConflictError, DebtNotFoundError, DebtValidationError } from "./debt-state";
+import { DebtConflictError, DebtNotFoundError, DebtValidationError, linkedExpenseIds } from "./debt-state";
 
 /**
  * The optional Borrowed-Money Receipt of a Personal Debt.
@@ -41,6 +41,7 @@ const MAX_NOTE = 500;
 
 /** One receipt as the debt card and the Daftar show it. */
 export type DebtReceiptView = {
+  transactionId: number | null;
   id: number;
   debtId: number;
   amount: Piasters;
@@ -58,6 +59,7 @@ export type DebtReceiptView = {
 export function receiptView(receipt: BorrowedMoneyReceipt, channelName: string | null): DebtReceiptView {
   return {
     id: receipt.id,
+    transactionId: receipt.transactionId ?? null,
     debtId: receipt.debtId,
     amount: receipt.amount,
     date: receipt.date,
@@ -148,6 +150,99 @@ async function liveReceipt(tx: Db, userId: number, debtId: number): Promise<Borr
   return rows.find((receipt) => receipt.deletedAt === null) ?? null;
 }
 
+export async function listDebtDeposits(db: Db, userId: number, today: string) {
+  if (!(await db.columnExists(DEBT_RECEIPT_TABLE, "transaction_id"))) return [];
+  const [linked, deposits, channels, categories] = await Promise.all([
+    linkedExpenseIds(db, userId),
+    db.listIncomeDeposits(userId, today),
+    db.listSpendingChannels(userId, true),
+    db.listCategories(userId),
+  ]);
+  const channelNames = new Map(channels.map((row) => [row.id, row.kindName]));
+  const byId = new Map(categories.map((row) => [row.id, row]));
+  return deposits.filter((row) => !linked.has(row.id)).map((row) => {
+    const category = byId.get(row.categoryId);
+    return {
+      id: row.id,
+      amount: row.amount,
+      date: row.date,
+      channelId: row.spendingChannelId ?? null,
+      channelName: channelNames.get(row.spendingChannelId ?? -1) ?? null,
+      category: category?.nameEn ?? "",
+      categoryNameEn: category?.nameEn ?? "",
+      categoryNameAr: category?.nameAr ?? "",
+      note: row.note || null,
+    };
+  });
+}
+
+export async function linkDebtDeposit(
+  db: Db,
+  userId: number,
+  debtId: number,
+  input: { transactionId: number; requestId: string },
+  today: string,
+): Promise<DebtReceiptResult> {
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    if (!(await tx.columnExists(DEBT_RECEIPT_TABLE, "transaction_id"))) {
+      throw new DebtValidationError("deposit links are not available yet");
+    }
+    if (!(await getPersonalDebt(tx, userId, debtId))) throw new DebtNotFoundError();
+    const requestId = input.requestId.trim();
+    if (!requestId) throw new DebtValidationError("a request id is required");
+    const replay = await findBorrowedMoneyReceiptByRequest(tx, userId, requestId);
+    if (replay) {
+      if (replay.debtId !== debtId || replay.transactionId !== input.transactionId || replay.convertedAt != null) {
+        throw new DebtConflictError("this request was already used for another receipt");
+      }
+      return { receipt: await readReceiptView(tx, userId, replay), replayed: true };
+    }
+    if (await liveReceipt(tx, userId, debtId)) throw new DebtConflictError("this debt already has a receipt");
+    const row = await tx.getTxn(userId, input.transactionId);
+    if (!row || row.type !== "income" || row.source === "salary" || row.source === "seed" || (await linkedExpenseIds(tx, userId)).has(row.id)) {
+      throw new DebtConflictError("this deposit is unavailable");
+    }
+    // Suspend the original income in every Ledger query while retaining its identity and evidence.
+    await tx.softDeleteTxn(userId, row.id);
+    const id = await insertBorrowedMoneyReceipt(tx, userId, {
+      debtId,
+      transactionId: row.id,
+      amount: validateAmount(row.amount),
+      date: validateDate(row.date, today),
+      channelId: row.spendingChannelId ?? null,
+      note: row.note || null,
+      requestId,
+    });
+    await assertNonNegativeCycles(tx, userId, [row.date], today);
+    const saved = await getBorrowedMoneyReceipt(tx, userId, id);
+    if (!saved) throw new Error("the receipt was not saved");
+    return { receipt: await readReceiptView(tx, userId, saved), replayed: false };
+  });
+}
+
+/** Undo the link, keeping corrections and the original income category. */
+export async function convertDebtReceipt(db: Db, userId: number, receiptId: number, today: string) {
+  return runChannelLedgerTransaction(db, userId, async (tx) => {
+    const receipt = await getBorrowedMoneyReceipt(tx, userId, receiptId);
+    if (!receipt) throw new DebtNotFoundError();
+    const id = receipt.transactionId;
+    if (id == null) throw new DebtValidationError("this receipt has no original income");
+    if (receipt.convertedAt != null) return id;
+    if (receipt.deletedAt !== null) throw new DebtConflictError("restore this receipt first");
+    await tx.markReceiptConverted(userId, receiptId);
+    await tx.restoreTxn(userId, id);
+    const restored = await tx.updateTxn(userId, id, {
+      amount: receipt.amount,
+      date: receipt.date,
+      spendingChannelId: receipt.channelId,
+      note: receipt.note ?? "",
+    });
+    if (!restored) throw new DebtConflictError("the original deposit is unavailable");
+    await assertNonNegativeCycles(tx, userId, [receipt.date], today);
+    return id;
+  });
+}
+
 /**
  * Records the receipt the user confirmed: the actual amount, date, channel and note.
  *
@@ -176,7 +271,7 @@ export async function recordDebtReceipt(
     // The same Confirm again: the first call's receipt, and nothing written this time.
     const replay = await findBorrowedMoneyReceiptByRequest(tx, userId, requestId);
     if (replay) {
-      if (replay.debtId !== debtId || replay.amount !== amount || replay.date !== date || replay.note !== note) {
+      if (replay.transactionId != null || replay.debtId !== debtId || replay.amount !== amount || replay.date !== date || replay.note !== note) {
         throw new DebtConflictError("this request was already used for another receipt");
       }
       // A request that names no channel is the same request; one that names a different channel
@@ -292,7 +387,7 @@ export async function restoreDebtReceipt(
       throw new DebtValidationError("borrowed-money receipts are not available yet");
     }
     const receipt = await getBorrowedMoneyReceipt(tx, userId, receiptId);
-    if (!receipt) return false;
+    if (!receipt || receipt.convertedAt != null) return false;
     if (receipt.deletedAt === null) return true;
     if (await liveReceipt(tx, userId, receipt.debtId)) {
       throw new DebtConflictError("this debt already has a receipt");
