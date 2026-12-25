@@ -4,9 +4,8 @@ import type { Context } from "hono";
 import type { Db } from "../db/client";
 import { userIdByAuthAccountId } from "../db/repo";
 import { isAllowedOrigin } from "./origins";
-import { extractClientIp } from "./rate-limit";
 import { clearRecoveryCookie, parseRecoveryCookie, readRecoveryTokens, RECOVERY_COOKIE } from "./recovery";
-import { clearSessionCookies, needsRefresh, readSessionTokens } from "./session";
+import { needsRefresh, readSessionTokens } from "./session";
 import { sessionByRefreshToken } from "./sessions";
 import { AuthUnavailableError, type VerifyToken } from "./verify";
 
@@ -27,10 +26,6 @@ export function provideDb(getDb: () => Promise<Db>) {
     c.set("db", await getDb());
     await next();
   });
-}
-
-function clientIp(c: Context): string {
-  return extractClientIp({ get: (name: string) => c.req.header(name) ?? null });
 }
 
 /**
