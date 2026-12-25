@@ -8,22 +8,25 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import type { Dict, DictKey } from "@/lib/i18n";
-import { useCreateDebtMutation } from "@/store/api";
+import type { PersonalDebtDto } from "@/services/debts";
+import { useCreateDebtMutation, useUpdateDebtMutation } from "@/store/api";
 
 /**
  * The form that records a debt: who the money is owed to, how much was owed and an optional note.
  *
- * Creating a debt records no funds. There is no date, no payment count and nothing reserved: the
- * debt only knows what is owed, and the repayments come later, one at a time.
+ * The optional reminder reserves nothing. Only an agreed schedule creates dated dues.
  */
-export function DebtForm({ t, onDone }: { t: Dict; onDone: () => void }) {
+export function DebtForm({ t, onDone, debt }: { t: Dict; onDone: (savedDebtId?: number) => void; debt?: PersonalDebtDto }) {
   const ids = useId();
-  const [name, setName] = useState("");
-  const [amountText, setAmountText] = useState("");
-  const [notes, setNotes] = useState("");
+  const [name, setName] = useState(debt?.name ?? "");
+  const [amountText, setAmountText] = useState(debt ? piastersToEgpText(debt.originalAmount) : "");
+  const [notes, setNotes] = useState(debt?.notes ?? "");
+  const [repayByDate, setRepayByDate] = useState(debt?.repayByDate ?? "");
   const [errors, setErrors] = useState<{ name?: DictKey; amount?: DictKey }>({});
   const [failed, setFailed] = useState(false);
   const [createDebt, { isLoading: saving }] = useCreateDebtMutation();
+  const [updateDebt, { isLoading: updating }] = useUpdateDebtMutation();
+  const busy = saving || updating;
 
   const amount = egpTextToPiasters(amountText);
 
@@ -31,17 +34,22 @@ export function DebtForm({ t, onDone }: { t: Dict; onDone: () => void }) {
     const found: { name?: DictKey; amount?: DictKey } = {};
     if (!name.trim()) found.name = "debtErrName";
     if (amount === null || amount <= 0) found.amount = "debtErrAmount";
+    else if (debt && amount < debt.paidAmount + (debt.schedule?.unpaidAmount ?? 0)) found.amount = "debtAmountFloor";
     setErrors(found);
     setFailed(false);
     if (Object.keys(found).length > 0 || amount === null) return;
     try {
-      await createDebt({
+      const body = {
         name: name.trim(),
         originalAmount: piastersToEgpText(amount),
         notes: notes.trim() || null,
-      }).unwrap();
-      toast.success(t.debtSaved);
-      onDone();
+        repayByDate: repayByDate || null,
+      };
+      const saved = debt
+        ? await updateDebt({ debtId: debt.id, ...body }).unwrap()
+        : await createDebt(body).unwrap();
+      toast.success(debt ? t.debtUpdated : t.debtSaved);
+      onDone(saved.debt.id);
     } catch {
       setFailed(true);
     }
@@ -51,7 +59,7 @@ export function DebtForm({ t, onDone }: { t: Dict; onDone: () => void }) {
     <section aria-labelledby={`${ids}-title`} className="paper-stock-2 relative mt-5 space-y-4 px-4 py-6 shadow-[var(--shadow-1)] sm:rotate-[0.3deg] sm:px-6">
       <span aria-hidden className="tape -top-3 start-1/3 -rotate-2" />
       <h2 id={`${ids}-title`} className="font-hand text-2xl">
-        {t.debtNew}
+        {debt ? t.debtEdit : t.debtNew}
       </h2>
       <form
         noValidate
@@ -68,7 +76,7 @@ export function DebtForm({ t, onDone }: { t: Dict; onDone: () => void }) {
             className="h-11"
             value={name}
             maxLength={60}
-            disabled={saving}
+            disabled={busy}
             aria-invalid={errors.name ? true : undefined}
             onChange={(event) => setName(event.target.value)}
           />
@@ -87,7 +95,7 @@ export function DebtForm({ t, onDone }: { t: Dict; onDone: () => void }) {
             inputMode="decimal"
             value={amountText}
             placeholder={t.placeholderAmount}
-            disabled={saving}
+            disabled={busy}
             aria-invalid={errors.amount ? true : undefined}
             onChange={(event) => setAmountText(event.target.value)}
           />
@@ -105,12 +113,16 @@ export function DebtForm({ t, onDone }: { t: Dict; onDone: () => void }) {
             className="h-11"
             value={notes}
             maxLength={500}
-            disabled={saving}
+            disabled={busy}
             onChange={(event) => setNotes(event.target.value)}
           />
         </div>
 
-        <p className="text-xs text-ink-2 sm:col-span-2">{t.debtNoReserve}</p>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${ids}-repay-by`}>{t.debtRepayBy}</Label>
+          <Input id={`${ids}-repay-by`} type="date" className="num h-11" value={repayByDate} disabled={busy} onChange={(event) => setRepayByDate(event.target.value)} />
+        </div>
+        <p className="text-xs text-ink-2 sm:col-span-2">{t.debtRepayByHint}</p>
 
         {failed && (
           <p role="alert" className="text-sm font-medium text-margin sm:col-span-2">
@@ -119,10 +131,10 @@ export function DebtForm({ t, onDone }: { t: Dict; onDone: () => void }) {
         )}
 
         <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
-          <Button type="button" variant="ghost" className="h-12" onClick={onDone} disabled={saving}>
+          <Button type="button" variant="ghost" className="h-12" onClick={() => onDone()} disabled={busy}>
             {t.cancel}
           </Button>
-          <Button type="submit" className="h-12 text-base" disabled={saving} aria-busy={saving}>
+          <Button type="submit" className="h-12 text-base" disabled={busy} aria-busy={busy}>
             <PlusIcon aria-hidden />
             {saving ? t.debtSaving : t.debtSave}
           </Button>

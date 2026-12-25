@@ -3,7 +3,13 @@ import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { ChannelTree } from "@/components/dashboard/ChannelTree";
 import { buildChannelTree, treeGeometry, type ChannelOverview } from "@/lib/channels";
-import type { Dict } from "@/lib/i18n";
+import { dict, type Dict } from "@/lib/i18n";
+import { CycleIncomeSummary } from "@/components/channels/CycleIncomeSummary";
+import { ChannelReport } from "@/components/channels/ChannelReport";
+import { MonthlyIncomePanel } from "@/components/channels/MonthlyIncomePanel";
+import { Provider } from "react-redux";
+import { makeStore } from "@/store";
+import { incomeApi } from "@/store/income";
 
 const t = {
   channelTree: "Channel Tree",
@@ -30,7 +36,7 @@ const overview: ChannelOverview = {
   ],
   unassigned: { income: 0, expenses: 0, remaining: 0 },
   totals: { income: 1000, expenses: 0, remaining: 1000, borrowedIn: 0 },
-  allocation: { allocated: 500, requested: 550, sourceRetained: 500 },
+  allocation: { salary: 1000, delayed: false, allocated: 500, requested: 550, sourceRetained: 500 },
   transfers: [
     { id: 1, date: "2026-12-02", amount: 300, fromChannelId: 1, toChannelId: 2, note: "" },
     { id: 2, date: "2026-12-03", amount: 50, fromChannelId: 3, toChannelId: 1, note: "" },
@@ -44,11 +50,51 @@ const overview: ChannelOverview = {
   cycles: [{ start: "2026-12-01", end: "2026-12-31" }],
 };
 
+describe("monthly income", () => {
+  it("keeps extra deposits on the payroll card outside the split and includes them in the report", () => {
+    const mixed = {
+      ...overview,
+      channels: overview.channels.map((row) => row.channelId === 1 ? { ...row, incomeReceived: 700, remaining: 700 } : row),
+      totals: { ...overview.totals, income: 1200, remaining: 1200 },
+    };
+    const tree = buildChannelTree(mixed)!;
+    expect(tree.source.income).toBe(1000);
+    expect(tree.branches.at(-1)?.amount).toBe(500);
+    const props = { overview: mixed, lang: "en", t: dict("en") } as const;
+    const summary = renderToString(createElement(CycleIncomeSummary, props));
+    expect(summary).toContain("10 EGP");
+    expect(summary).toContain("2 EGP");
+    expect(summary).toContain("12 EGP");
+    const report = renderToString(createElement(ChannelReport, props));
+    expect(report).toContain("7 EGP");
+  });
+
+  it("shows outstanding pay from earlier cycles in both languages", async () => {
+    const store = makeStore();
+    await store.dispatch(incomeApi.util.upsertQueryData("cycleIncome", undefined, {
+      salary: 1000, postedSalary: 0, delayed: true, delayedAmount: 1000,
+      outstanding: [{ start: "2026-11-01", amount: 2000 }],
+      payDay: 1, channelId: 1, nextPayday: "2027-01-01", pending: null, allocationConflict: false,
+    }));
+    const providerProps = { store, children: null };
+    for (const lang of ["en", "ar"] as const) {
+      const labels = dict(lang);
+      const panel = createElement(MonthlyIncomePanel, { t: labels, lang, overview });
+      const html = renderToString(createElement(Provider, providerProps, panel));
+      expect(html).toContain(labels.incomeDelayed);
+      expect(html).toContain(lang === "ar" ? "٢٠٢٦-١١-٠١" : "2026-11-01");
+      expect(html).not.toContain(labels.incomeDelay + "<");
+    }
+    store.dispatch(incomeApi.util.resetApiState());
+  });
+});
+
 describe("buildChannelTree", () => {
+
   it("roots one source, orders branches by applied amount, and keeps the remainder on the tip", () => {
     const tree = buildChannelTree(overview)!;
 
-    expect(tree.source).toMatchObject({ channelId: 1, kindName: "Payroll Visa", income: 500 });
+    expect(tree.source).toMatchObject({ channelId: 1, kindName: "Payroll Visa", income: 1000 });
     expect(tree.branches.map((branch) => [branch.kindName, branch.amount])).toEqual([
       ["Cash", 300],
       ["Savings", 200],

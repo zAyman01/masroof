@@ -11,6 +11,7 @@ const debt = {
   name: "Ahmed",
   originalAmount: 800_000,
   notes: "Borrowed for the phone",
+  repayByDate: null,
   createdAt: 0,
   paidAmount: 120_000,
   remainingAmount: 680_000,
@@ -73,6 +74,7 @@ function card(lang: "ar" | "en", over: Partial<PersonalDebtDto> = {}): string {
       debt: { ...debt, ...over },
       t: dict(lang),
       lang,
+      today: "2027-01-10",
       onPay: () => {},
       onLink: () => {},
       onUnlink: () => {},
@@ -136,6 +138,15 @@ describe("the debt card in both languages", () => {
   it("marks a debt that is paid off", () => {
     const markup = card("en", { remainingAmount: 0, settled: true, repayments: [] });
     expect(markup).toContain("Paid off");
+    expect(markup).not.toContain(">Record a repayment<");
+    expect(markup).not.toContain(">Link an expense<");
+  });
+
+  it("shows an overdue reminder in the collapsed debt summary", () => {
+    const markup = card("en", { repayByDate: "2027-01-09" });
+    const summary = markup.slice(0, markup.indexOf("</summary>"));
+    expect(summary).toContain("Repay by");
+    expect(summary).toContain(dict("en").debtDeadlineOverdue);
   });
 
   it("offers both ways to repay: record one, or link one", () => {

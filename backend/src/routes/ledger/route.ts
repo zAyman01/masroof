@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../../auth/middleware";
 import { getCategories } from "../../db/categories";
 import { ensureSalary, getUser, ledgerTotals, listTxnsPage } from "../../db/repo";
-import { cycleFor } from "@masroof/domain/cycle";
+import { userCycle } from "@/db/income-plan";
 import { resolveToday } from "../../lib/today";
 import { ledgerRows } from "../../services/ledger";
 import { installmentAttributions } from "../../services/installments";
@@ -90,7 +90,7 @@ ledgerRoute.get("/", async (c) => {
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
 
     const user = await getUser(db, userId);
-    await ensureSalary(db, userId, cycleFor(today, user.payDay));
+    await ensureSalary(db, userId, userCycle(today, user));
 
     const limit = parsePageSize(c.req.query("limit"));
     const cursor = parseCursor(c.req.query("cursor"));

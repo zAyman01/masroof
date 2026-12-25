@@ -115,8 +115,6 @@ enum InstallmentFrequency {
 }
 
 model User {
-  statementRequests StatementRequest[]
-  statements CardStatement[]
   gameyas Gameya[]
   gameyaPayouts GameyaPayout[]
   id              Int               @id @default(autoincrement())
@@ -124,6 +122,7 @@ model User {
   language        Language
   salary          Int
   payDay          Int               @map("pay_day")
+  incomePlan      Json?             @map("income_plan")
   createdAt       Int               @default(0) @map("created_at")
   authAccountId   String?           @unique @map("auth_account_id") @db.Uuid
   incomeReceivingChannelId Int? @map("income_receiving_channel_id")
@@ -508,6 +507,8 @@ model PersonalDebt {
   originalAmount Int      @map("original_amount")
   /// The user's own note. A promise or a note is never a payment.
   notes          String?
+  /// An optional informational "Repay by" reminder date. It never reserves money.
+  repayByDate    String?  @map("repay_by_date")
   createdAt      Int      @default(0) @map("created_at")
   repayments     PersonalDebtRepayment[]
   schedules      PersonalDebtSchedule[]
@@ -852,29 +853,4 @@ model GameyaPayout {
   requestId String @map("request_id")
   @@unique([userId, requestId])
   @@map("gameya_payouts")
-}
-
-model CardStatement {
-  id Int @id @default(autoincrement())
-  userId Int @map("user_id")
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  amount Int
-  dueDate String @map("due_date")
-  matches Json
-  recorded Int
-  debited Int
-  fresh Int
-  requestId String @map("request_id")
-  payment Json?
-  @@unique([userId, requestId])
-  @@map("card_statements")
-}
-
-model StatementRequest {
-  userId Int @map("user_id")
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  requestId String @map("request_id")
-  transactionId Int? @unique @map("transaction_id")
-  @@id([userId, requestId])
-  @@map("statement_requests")
 }

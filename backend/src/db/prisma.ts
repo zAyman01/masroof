@@ -1,4 +1,5 @@
 import { PrismaPg } from "@prisma/adapter-pg";
+import { incomePlanSchema } from "./income-plan";
 import {
   Prisma,
   PrismaClient,
@@ -48,7 +49,6 @@ import type {
   NewInstallmentSettlementAllocation,
   NewFixedItemRetirement,
   NewScheduledInstallment,
-  Statement,
   Gameya,
   GameyaPayout,
   NewBorrowedMoneyReceipt,
@@ -59,6 +59,7 @@ import type {
   NewPersonalDebtSchedule,
   NewPersonalDebtScheduleRow,
   PersonalDebt,
+  PersonalDebtPatch,
   PersonalDebtRepaymentRow,
   PersonalDebtSchedule,
   PersonalDebtScheduleRow,
@@ -188,6 +189,7 @@ function toPersonalDebt(row: {
   name: string;
   originalAmount: number;
   notes: string | null;
+  repayByDate?: string | null;
   createdAt: number;
 }): PersonalDebt {
   return {
@@ -195,6 +197,7 @@ function toPersonalDebt(row: {
     name: row.name,
     originalAmount: row.originalAmount,
     notes: row.notes,
+    repayByDate: row.repayByDate ?? null,
     createdAt: row.createdAt,
   };
 }
@@ -466,13 +469,15 @@ export class PrismaDb implements Db {
   }
 
   async getUser(id: number): Promise<User | null> {
-    const row = await this.client.user.findUnique({ where: { id } });
+    const hasIncomePlan = await this.optionalRelationExists("users", "income_plan");
+    const row = await this.client.user.findUnique({ where: { id }, omit: { incomePlan: !hasIncomePlan } });
     return row
       ? {
           id: row.id,
           name: row.name,
           language: row.language,
           salary: row.salary,
+          ...(row.incomePlan != null && { incomePlan: incomePlanSchema.parse(row.incomePlan) }),
           payDay: row.payDay,
           incomeReceivingChannelId: row.incomeReceivingChannelId,
           lastSpendingChannelId: row.lastSpendingChannelId,
@@ -802,7 +807,6 @@ export class PrismaDb implements Db {
       withReceipts ? this.client.borrowedMoneyReceipt.count({ where: { userId, channelId: id } }) : 0,
     ]);
     return incomeReceiving + transactions + transfers + recurringSources + recurringDestinations + allocations + openings + goals + lastUsed + receipts +
-      (await this.listStatements(userId)).filter(s => s.payment?.channelId === id).length +
       (await this.optionalRelationExists("gameya_payouts", "amount") ? await this.client.gameyaPayout.count({ where: { userId, spendingChannelId: id } }) : 0);
   }
 
@@ -1169,38 +1173,6 @@ export class PrismaDb implements Db {
     return created.id;
   }
 
-  async statementRequestUsed(userId: number, requestId: string) {
-    return (await this.client.statementRequest.count({ where: { userId, requestId } })) > 0;
-  }
-
-  async rememberStatementRequest(userId: number, requestId: string, transactionId: number | null) {
-    await this.client.statementRequest.create({ data: { userId, requestId, transactionId } });
-  }
-
-  async isStatementExpense(userId: number, transactionId: number) {
-    if (!(await this.optionalRelationExists("statement_requests", "transaction_id"))) return false;
-    return (await this.client.statementRequest.count({ where: { userId, transactionId } })) > 0;
-  }
-
-  async listStatements(userId: number): Promise<Statement[]> {
-    if (!(await this.optionalRelationExists("card_statements", "amount"))) return [];
-    const rows = await this.client.cardStatement.findMany({ where: { userId }, omit: { userId: true }, orderBy: { id: "asc" } });
-    return rows.map(row => ({ ...row, matches: row.matches as Statement["matches"], payment: row.payment as Statement["payment"] }));
-  }
-
-  async insertStatement(userId: number, data: Omit<Statement, "id">) {
-    const row = await this.client.cardStatement.create({ data: { ...data, userId, payment: data.payment ?? Prisma.DbNull } });
-    return row.id;
-  }
-
-  async updateStatement(userId: number, { id, ...data }: Statement) {
-    await this.client.cardStatement.update({ where: { id, userId }, data: { ...data, payment: data.payment ?? Prisma.DbNull } });
-  }
-
-  async deleteStatement(userId: number, id: number) {
-    await this.client.cardStatement.delete({ where: { id, userId } });
-  }
-
   async listGameyas(userId: number): Promise<Gameya[]> {
     if (!(await this.optionalRelationExists("gameyas", "plan_id"))) return [];
     const rows = await this.client.gameya.findMany({ where: { userId }, omit: { userId: true } });
@@ -1225,7 +1197,23 @@ export class PrismaDb implements Db {
     return row.id;
   }
 
+  private async hasInstallmentTables(): Promise<boolean> {
+    // All three tables arrive together. A partial migration must still surface a query error.
+    const key = "installment_plans";
+    if (this.presentRelations.has(key)) return true;
+    const [catalog] = await this.client.$queryRaw<{ count: number }[]>`
+      SELECT COUNT(*)::integer AS "count" FROM pg_catalog.pg_tables
+      WHERE schemaname = current_schema()
+        AND tablename IN ('installment_plans', 'scheduled_installments', 'installment_payments')
+    `;
+    if (catalog.count === 0) return false;
+    if (catalog.count !== 3) throw new Error("Incomplete installment schema: check the installment_plans migration");
+    this.presentRelations.add(key);
+    return true;
+  }
+
   async listInstallmentPlans(userId: number): Promise<InstallmentPlan[]> {
+    if (!(await this.hasInstallmentTables())) return [];
     const rows = await this.client.installmentPlan.findMany({ where: { userId }, orderBy: { id: "asc" } });
     return rows.map(toInstallmentPlan);
   }
@@ -1263,6 +1251,7 @@ export class PrismaDb implements Db {
   }
 
   async listScheduledInstallments(userId: number, planId?: number): Promise<ScheduledInstallment[]> {
+    if (!(await this.hasInstallmentTables())) return [];
     const rows = await this.client.scheduledInstallment.findMany({
       where: { plan: { userId }, ...(planId === undefined ? {} : { planId }) },
       orderBy: [{ planId: "asc" }, { sequence: "asc" }],
@@ -1343,6 +1332,7 @@ export class PrismaDb implements Db {
   }
 
   async listInstallmentPayments(userId: number, planId?: number): Promise<InstallmentPaymentRow[]> {
+    if (!(await this.hasInstallmentTables())) return [];
     const rows = await this.client.installmentPayment.findMany({
       where: { schedule: { plan: { userId, ...(planId === undefined ? {} : { id: planId }) } } },
       orderBy: { id: "asc" },
@@ -1692,30 +1682,71 @@ export class PrismaDb implements Db {
    * The tables are added by hand, so the read asks the catalog instead of querying a table that is
    * not there: before the migration no debt was ever created, so the list is empty.
    */
+  private async personalDebtSelect() {
+    const withRepayBy = await this.optionalRelationExists(DEBT_TABLE, "repay_by_date");
+    return withRepayBy
+      ? ({ id: true, name: true, originalAmount: true, notes: true, repayByDate: true, createdAt: true } as const)
+      : ({ id: true, name: true, originalAmount: true, notes: true, createdAt: true } as const);
+  }
+
   async listPersonalDebts(userId: number): Promise<PersonalDebt[]> {
     if (!(await this.optionalRelationExists(DEBT_TABLE, "original_amount"))) return [];
-    const rows = await this.client.personalDebt.findMany({ where: { userId }, orderBy: { id: "asc" } });
+    const rows = await this.client.personalDebt.findMany({
+      where: { userId },
+      orderBy: { id: "asc" },
+      select: await this.personalDebtSelect(),
+    });
     return rows.map(toPersonalDebt);
   }
 
   async getPersonalDebt(userId: number, id: number): Promise<PersonalDebt | null> {
     if (!(await this.optionalRelationExists(DEBT_TABLE, "original_amount"))) return null;
-    const row = await this.client.personalDebt.findFirst({ where: { id, userId } });
+    const row = await this.client.personalDebt.findFirst({
+      where: { id, userId },
+      select: await this.personalDebtSelect(),
+    });
     return row ? toPersonalDebt(row) : null;
   }
 
   async insertPersonalDebt(userId: number, debt: NewPersonalDebt): Promise<number> {
+    const withRepayBy =
+      debt.repayByDate != null && (await this.optionalRelationExists(DEBT_TABLE, "repay_by_date"));
     const row = await this.client.personalDebt.create({
       data: {
         userId,
         name: debt.name,
         originalAmount: debt.originalAmount,
         notes: debt.notes,
+        ...(withRepayBy ? { repayByDate: debt.repayByDate } : {}),
         createdAt: nowSec(),
       },
       select: { id: true },
     });
     return row.id;
+  }
+
+  async updatePersonalDebt(userId: number, id: number, patch: PersonalDebtPatch): Promise<boolean> {
+    if (!(await this.optionalRelationExists(DEBT_TABLE, "original_amount"))) return false;
+    const data: {
+      name?: string;
+      originalAmount?: number;
+      notes?: string | null;
+      repayByDate?: string | null;
+    } = {};
+    if (patch.name !== undefined) data.name = patch.name;
+    if (patch.originalAmount !== undefined) data.originalAmount = patch.originalAmount;
+    if (patch.notes !== undefined) data.notes = patch.notes;
+    if (patch.repayByDate !== undefined) {
+      if (patch.repayByDate !== null && !(await this.optionalRelationExists(DEBT_TABLE, "repay_by_date"))) {
+        throw new Error("personal debt repay-by dates are not available yet");
+      }
+      if (await this.optionalRelationExists(DEBT_TABLE, "repay_by_date")) data.repayByDate = patch.repayByDate;
+    }
+    if (Object.keys(data).length === 0) {
+      return (await this.client.personalDebt.count({ where: { id, userId } })) > 0;
+    }
+    const result = await this.client.personalDebt.updateMany({ where: { id, userId }, data });
+    return result.count > 0;
   }
 
   /**
@@ -2191,6 +2222,13 @@ export class PrismaDb implements Db {
 
   async getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null> {
     return this.client.authSession.findUnique({ where: { refreshTokenHash } });
+  }
+
+  async getActiveAuthSessionByFamily(familyId: string): Promise<AuthSessionRow | null> {
+    return this.client.authSession.findFirst({
+      where: { familyId, revokedAt: null },
+      orderBy: [{ lastUsedAt: "desc" }, { createdAt: "desc" }],
+    });
   }
 
   async revokeAuthSessionIfActive(id: string, revokedAt: number): Promise<boolean> {

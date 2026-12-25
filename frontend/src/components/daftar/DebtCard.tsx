@@ -3,8 +3,9 @@
 import { Link2, PencilLine, UserRound } from "lucide-react";
 import { Money } from "@/components/Money";
 import { Button } from "@/components/ui/button";
-import { debtBalance } from "@/lib/debts";
+import { debtBalance, debtReminderState } from "@/lib/debts";
 import { namedDate } from "@/lib/installments";
+import { cn } from "@/lib/utils";
 import type { Dict, Lang } from "@/lib/i18n";
 import type { DebtReceiptDto, PersonalDebtDto } from "@/services/debts";
 
@@ -28,6 +29,11 @@ export function DebtCard({
   t,
   lang,
   onPay,
+  onEdit,
+  today,
+  highlighted = false,
+  expanded = false,
+  onExpand,
   onLink,
   onUnlink,
   onSchedule,
@@ -45,6 +51,11 @@ export function DebtCard({
   t: Dict;
   lang: Lang;
   onPay: (debtId: number) => void;
+  onEdit?: (debtId: number) => void;
+  today?: string;
+  highlighted?: boolean;
+  expanded?: boolean;
+  onExpand?: () => void;
   onLink: (debtId: number) => void;
   onUnlink: (repaymentId: number) => void;
   /** Agree a schedule for a flexible debt. */
@@ -70,13 +81,16 @@ export function DebtCard({
   const schedule = debt.schedule;
   /** The debt has dates that still stand: it is scheduled, not flexible. */
   const scheduled = schedule !== null && !schedule.flexible;
+  const reminder = debtReminderState(debt.repayByDate, today ?? "", balance.settled);
   // Only a date that still owes money can be dropped: a settled one has nothing left to release.
   const liveRows = (schedule?.rows ?? []).filter((row) => !row.waived && row.unpaidAmount > 0);
   // The receipts come newest first: the first live one is the receipt of the debt.
   const receipts = debt.receipts ?? [];
   const liveReceipt = receipts.find((receipt) => !receipt.deleted) ?? null;
   return (
-    <article className="border-b border-rule py-5">
+    <article id={`debt-${debt.id}`} className={cn("border-b border-rule py-5 motion-safe:transition-shadow", expanded && "max-h-[55vh] overflow-y-auto overscroll-contain", highlighted && "ring-2 ring-green ring-offset-4 ring-offset-paper")}>
+      <details open={expanded}>
+      <summary className="min-h-12 cursor-pointer list-none" onClick={(event) => { event.preventDefault(); onExpand?.(); }}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="flex items-center gap-2 font-hand text-2xl">
           <UserRound className="size-5 text-blue" aria-hidden />
@@ -86,6 +100,22 @@ export function DebtCard({
           {t.debtRemaining} <strong className="text-base text-ink"><Money value={balance.left} lang={lang} /></strong>
         </p>
       </div>
+      <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-2">
+        {schedule?.nextDue && (
+          <span>
+            {t.daftarNextUp} · <Money value={schedule.nextDue.amount} lang={lang} /> · <bdi>{namedDate(schedule.nextDue.dueDate, lang)}</bdi>
+            {schedule.overdue && <> · <span className="stamp px-1.5 py-0.5 text-xs">{t.daftarOverdue}</span></>}
+          </span>
+        )}
+        {debt.repayByDate && (
+          <span>
+            {t.debtRepayBy} · <bdi>{namedDate(debt.repayByDate, lang)}</bdi>
+            {reminder === "overdue" && <> · <span className="stamp px-1.5 py-0.5 text-xs">{t.debtDeadlineOverdue}</span></>}
+            {reminder === "soon" && <> · <span className="text-amber">{t.debtDeadlineSoon}</span></>}
+          </span>
+        )}
+      </div>
+      </summary>
 
       <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 border-b border-rule/70 pb-1">
@@ -103,7 +133,8 @@ export function DebtCard({
       </dl>
 
       {debt.notes && <p className="mt-2 text-sm text-ink-2 wrap-anywhere">{debt.notes}</p>}
-
+      <details className="mt-3">
+      <summary className="min-h-11 cursor-pointer border-b border-rule text-sm font-medium">{t.debtDetails}</summary>
       <section className="mt-3" aria-label={t.debtReceiptTitle}>
         <h3 className="text-sm text-ink-2">{t.debtReceiptTitle}</h3>
         {liveReceipt && <p className="text-xs text-ink-2">{t.debtReceiptNotIncome}</p>}
@@ -230,49 +261,47 @@ export function DebtCard({
           </ul>
         </section>
       )}
+      </details>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         {balance.settled ? (
           <span className="stamp">{t.debtSettled}</span>
-        ) : scheduled ? (
-          <span className="flex flex-wrap items-baseline gap-2 text-sm text-ink-2">
-            {schedule.nextDue ? (
-              <>
-                <span className="text-lg font-semibold text-ink">
-                  <Money value={schedule.nextDue.amount} lang={lang} />
-                </span>
-                <bdi>{namedDate(schedule.nextDue.dueDate, lang)}</bdi>
-                {schedule.overdue && <span className="stamp px-1.5 py-0.5 text-xs">{t.daftarOverdue}</span>}
-              </>
-            ) : (
-              t.daftarNothingDue
-            )}
-          </span>
-        ) : (
+        ) : !scheduled ? (
           <span className="text-sm text-ink-2">{t.debtNoReserve}</span>
+        ) : schedule.nextDue ? null : (
+          <span className="text-sm text-ink-2">{t.daftarNothingDue}</span>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          {scheduled ? (
+          <Button variant="ghost" className="h-11" onClick={() => onEdit?.(debt.id)}>
+            <PencilLine aria-hidden />
+            {t.debtEdit}
+          </Button>
+          {balance.settled ? null : scheduled ? (
             liveRows.length > 0 && (
               <Button variant="ghost" className="h-11" onClick={() => onWaive(debt.id)}>
                 {t.debtWaive}
               </Button>
             )
-          ) : balance.settled ? null : (
+          ) : (
             <Button variant="ghost" className="h-11" onClick={() => onSchedule(debt.id)}>
               {t.debtScheduleAdd}
             </Button>
           )}
-          <Button variant="outline" className="h-11" onClick={() => onPay(debt.id)}>
-            <PencilLine aria-hidden />
-            {t.debtRecord}
-          </Button>
-          <Button variant="outline" className="h-11" onClick={() => onLink(debt.id)}>
-            <Link2 aria-hidden />
-            {t.debtLink}
-          </Button>
+          {!balance.settled && (
+            <>
+              <Button variant="outline" className="h-11" onClick={() => onPay(debt.id)}>
+                <PencilLine aria-hidden />
+                {t.debtRecord}
+              </Button>
+              <Button variant="outline" className="h-11" onClick={() => onLink(debt.id)}>
+                <Link2 aria-hidden />
+                {t.debtLink}
+              </Button>
+            </>
+          )}
         </div>
       </div>
+      </details>
     </article>
   );
 }

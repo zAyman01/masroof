@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { CycleIncomeSummary } from "@/components/channels/CycleIncomeSummary";
 import { ChannelManager } from "@/components/channels/ChannelManager";
 import { ChannelReport } from "@/components/channels/ChannelReport";
 import { ChannelTransferForm } from "@/components/channels/ChannelTransferForm";
@@ -45,10 +46,10 @@ function ChannelsInner() {
   const t = useDict();
   const searchParams = useSearchParams();
   const raw = searchParams.get("date");
-  const requested = isDate(raw) ? raw : undefined;
   const viewParam = searchParams.get("view");
   const view: View = viewParam === "manage" || viewParam === "fixed" ? viewParam : "overview";
-  const { data: overview, isError, isFetching, refetch } = useChannelOverviewQuery({ date: requested }, { skip: !profile });
+  const requested = view === "overview" && isDate(raw) ? raw : undefined;
+  const { currentData: overview, isError, isFetching, refetch } = useChannelOverviewQuery({ date: requested }, { skip: !profile });
   if (!profile) return null;
 
   return (
@@ -147,6 +148,7 @@ function ChannelsOverview({
         </nav>
       )}
 
+      <CycleIncomeSummary t={t} lang={lang} overview={overview} />
       <ChannelTree t={t} lang={lang} overview={overview} />
 
       {!overview.isCurrent && <p className="font-hand text-lg text-ink-2">{t.pastCycleNote}</p>}

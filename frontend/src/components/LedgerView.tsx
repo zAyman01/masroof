@@ -14,6 +14,8 @@ import { filterRows, type LedgerFilter } from "@/lib/ledger-filter";
 import { findRowPeriod, parseTxnHash } from "@/lib/ledger-groups";
 import { cn } from "@/lib/utils";
 
+const EMPTY_ROWS: LedgerRow[] = [];
+
 function Chips<V extends string>({ label, value, options, onChange }: { label: string; value: V; options: { v: V; text: string }[]; onChange: (v: V) => void }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-x-3">
@@ -37,7 +39,7 @@ function Chips<V extends string>({ label, value, options, onChange }: { label: s
 
 /** The ledger with a search field and type / nature chips above it; optionally shows `idleContent` (e.g. years/months) until a search or filter is active. */
 export function LedgerView({
-  rows,
+  rows: loadedRows,
   t,
   lang,
   title,
@@ -53,7 +55,7 @@ export function LedgerView({
   categoryKey,
   onCategoryChange,
 }: {
-  rows: LedgerRow[];
+  rows: LedgerRow[] | undefined;
   t: Dict;
   lang: Lang;
   title: string;
@@ -71,6 +73,7 @@ export function LedgerView({
   categoryKey?: string;
   onCategoryChange?: (key: string) => void;
 }) {
+  const rows = loadedRows ?? EMPTY_ROWS;
   const router = useRouter();
   const id = useId();
   const [f, setF] = useState<LedgerFilter>({ query: "", type: "all", nature: "all" });
@@ -140,7 +143,7 @@ export function LedgerView({
             />
           </>
         )}
-        {(filtering || !idleContent) && (
+        {loadedRows && (filtering || !idleContent) && (
           <p aria-live="polite" className="num text-sm text-ink-2">
             {fill(t.filterCount, { n: localDigits(shown.length, lang) })}
           </p>
@@ -148,7 +151,7 @@ export function LedgerView({
       </div>
       {idleContent && !filtering ? (
         idleContent
-      ) : shown.length === 0 && rows.length > 0 ? (
+      ) : !loadedRows ? null : shown.length === 0 && rows.length > 0 ? (
         <p className="border-y border-dashed border-rule py-5 font-hand text-2xl text-ink-2">{t.filterNone}</p>
       ) : (
         <>

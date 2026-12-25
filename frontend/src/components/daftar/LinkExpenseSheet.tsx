@@ -26,7 +26,7 @@ import {
 /** What the row still owes: its planned amount minus what its linked payments paid. */
 function rowUnpaid(plan: InstallmentPlanDto, rowId: number): number {
   const row = plan.rows.find((item) => item.id === rowId);
-  return row ? Math.max(0, row.plannedAmount - row.paidAmount - (row.matchedAmount ?? 0)) : 0;
+  return row ? Math.max(0, row.plannedAmount - row.paidAmount) : 0;
 }
 
 /**
@@ -265,7 +265,7 @@ export function LinkExpenseSheet({
     if (element && !element.open) element.showModal();
   }, []);
 
-  const unpaidRows = plan.rows.filter((item) => !item.voided && item.plannedAmount > item.paidAmount + (item.matchedAmount ?? 0));
+  const unpaidRows = plan.rows.filter((item) => !item.voided && item.plannedAmount > item.paidAmount);
   const row = plan.rows.find((item) => item.id === rowId);
   const unpaid = rowUnpaid(plan, rowId);
 

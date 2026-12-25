@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { formatMoney } from "@masroof/domain/money";
 import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
 import { ChannelTransferRecovery, type ChannelConflict } from "@/components/ChannelTransferRecovery";
 import { CategoryPicker } from "@/components/CategoryPicker";
@@ -79,11 +81,13 @@ export function ConfirmCard({
   // Synchronous guard: two taps in the same frame both see submitting === false.
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [duplicateSalary, setDuplicateSalary] = useState<{ amount: number; date: string } | null>(null);
   const [recovery, setRecovery] = useState<{ conflicts: ChannelConflict[]; date: string } | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [createEntries] = useCreateEntriesMutation();
 
   function patch(draftId: string, p: Partial<Draft>, amountText?: string) {
+    setDuplicateSalary(null);
     setRows((rs) =>
       rs.map((r) =>
         r.draft.draftId === draftId
@@ -111,6 +115,7 @@ export function ConfirmCard({
     const edited = rows.map((r, i) => ({ ...r.draft, amount: amounts[i] as number }));
     inFlight.current = true;
     setSubmitting(true);
+    setDuplicateSalary(null);
     setError(null);
     setRecovery(null);
     try {
@@ -131,7 +136,13 @@ export function ConfirmCard({
     } catch (e) {
       const status = (e as { status?: number }).status;
       if (status === 409) {
-        const payload = (e as { data?: { error?: string; code?: string; conflicts?: ChannelConflict[] } }).data;
+        const payload = (e as { data?: { error?: string; code?: string; conflicts?: ChannelConflict[]; amount?: number; date?: string } }).data;
+        if (payload?.code === "salary_already_recorded" && typeof payload.amount === "number" && typeof payload.date === "string") {
+          setDuplicateSalary({ amount: payload.amount, date: payload.date });
+          inFlight.current = false;
+          setSubmitting(false);
+          return;
+        }
         if (payload?.code) {
           const conflicts = payload.conflicts ?? [];
           const conflictChannelId = conflicts[0]?.channelId;
@@ -311,6 +322,17 @@ export function ConfirmCard({
 
       {evidenceIds.length > 0 && (
         <p className="text-xs text-ink-2">{t.receiptPhotos}: {localDigits(evidenceIds.length, lang)}</p>
+      )}
+
+      {duplicateSalary && (
+        <div role="alert" className="space-y-2 text-sm">
+          <p>{lang === "ar" ? "دخل هذه الدورة مسجّل بالفعل" : "This cycle already includes regular income"} · {formatMoney(duplicateSalary.amount, lang)}</p>
+          <Link href="/channels?view=manage" className="underline">{lang === "ar" ? "تصحيح الدخل" : "Correct income"}</Link>
+          <Button type="button" variant="outline" className="mx-2" onClick={() => {
+            const match = rows.find(({ draft }) => draft.categoryKey === "salary" && draft.date === duplicateSalary.date);
+            if (match) patch(match.draft.draftId, { categoryKey: "other_income" });
+          }}>{lang === "ar" ? "تغيير التصنيف إلى دخل إضافي" : "Change to additional income"}</Button>
+        </div>
       )}
 
       {recovery && (

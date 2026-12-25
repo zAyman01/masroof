@@ -30,10 +30,33 @@ describe("apiFetch", () => {
     expect(init.credentials).toBe("include");
   });
 
-  it("on 401 signs out and goes to /login", async () => {
-    answer(401);
+  it("refreshes once and retries when the access token expired", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response("{}", { status: 401 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    const res = await apiFetch("/api/entries", { method: "POST" });
+    expect(res.status).toBe(200);
+    expect(fetchMock.mock.calls[1]?.[0]).toContain("/api/auth/refresh");
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("goes to /login only when refresh confirms the session is invalid", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response("{}", { status: 401 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 401 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 401 }));
     await apiFetch("/api/entries", { method: "POST" });
     expect(assign).toHaveBeenCalledWith("/login");
+  });
+
+  it("keeps the session on a temporary refresh failure", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response("{}", { status: 401 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 503 }));
+    const res = await apiFetch("/api/entries", { method: "POST" });
+    expect(res.status).toBe(401);
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it("leaves a 401 alone on a public page, where it only means signed out", async () => {

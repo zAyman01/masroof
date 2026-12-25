@@ -91,6 +91,8 @@ export type PersonalDebtDto = {
   originalAmount: number;
   /** The user's own note. A promise or a note is never a payment. */
   notes: string | null;
+  /** An optional reminder date; it never reserves money. */
+  repayByDate: string | null;
   createdAt: number;
   /** What the repayments paid in all. */
   paidAmount: number;
@@ -131,6 +133,12 @@ export type CreateDebtBody = {
   originalAmount: string;
   /** The user's own note. Blank means none. */
   notes?: string | null;
+  repayByDate?: string | null;
+};
+
+/** `PATCH /api/debts/:id`: update the debt's own details and reminder date. */
+export type UpdateDebtBody = Partial<Pick<CreateDebtBody, "name" | "originalAmount" | "notes">> & {
+  repayByDate?: string | null;
 };
 
 /** `POST /api/debts/:id/preview`: what a repayment would do, before writing anything. */

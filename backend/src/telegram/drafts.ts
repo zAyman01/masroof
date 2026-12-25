@@ -184,6 +184,8 @@ export function computeCorrected(original: Draft[], edited: Draft[]): { merchant
   return [...corrected].map(([merchantNorm, categoryKey]) => ({ merchantNorm, categoryKey }));
 }
 
+export class DuplicateSalaryError extends Error {}
+
 export async function confirmPendingDraft(
   db: Db,
   store: TelegramStore,
@@ -215,6 +217,9 @@ export async function confirmPendingDraft(
         userId,
         { getDb: async () => db, now: () => now },
       );
+      if (response.status === 409 && (await response.json()).code === "salary_already_recorded") {
+        throw new DuplicateSalaryError();
+      }
       if (!response.ok) throw new Error("telegram confirmation rejected");
       const saved = (await response.json()) as { ids?: unknown };
       if (!Array.isArray(saved.ids) || !saved.ids.every((id) => Number.isSafeInteger(id))) {

@@ -3,8 +3,6 @@ import type { SafeToSpend } from "@masroof/domain/formulas";
 
 /** A row of a plan's schedule, as `/api/installments` returns it. */
 export type InstallmentRowDto = {
-  /** Unsettled amount reserved by a statement, calculated by the Daftar. */
-  matchedAmount?: number;
   id: number;
   sequence: number;
   dueDate: string;
@@ -117,7 +115,6 @@ export type GameyaDto = {
 };
 
 export type InstallmentPlanDto = {
-  hasStatement?: boolean;
   gameya?: GameyaDto | null;
   id: number;
   name: string;
@@ -464,3 +461,11 @@ export type MoveResultDto = {
   paymentId: number | null;
   transactionId: number | null;
 };
+
+/** The earliest next due across live plans. */
+export function nextPlanDue(plans: InstallmentPlanDto[]) {
+  const first = plans
+    .filter((plan) => !plan.cancelled && plan.nextDue)
+    .sort((a, b) => a.nextDue!.dueDate.localeCompare(b.nextDue!.dueDate))[0];
+  return first?.nextDue ? { ...first.nextDue, planId: first.id, planName: first.name } : null;
+}

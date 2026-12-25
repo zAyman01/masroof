@@ -20,20 +20,20 @@ import { fill } from "@/lib/insights";
 import { greetingKey, hasHistory, ledgerPageHeader } from "@/lib/ledger-page";
 import { cn } from "@/lib/utils";
 
-export type InsightsSlice = { findings: Finding[]; categories: Category[] };
+type InsightsSlice = { findings: Finding[]; categories: Category[] };
 
 /** A cell of the ledger grid: rules between cells instead of cards. */
 const cell = "min-w-0 border-b border-rule py-6 lg:px-6 lg:py-7";
 const startRule = "lg:border-s";
 
 /** The dashboard page body for one cycle's data: today's safe-to-spend, the top finding, KPIs, charts and recent records. */
-export function DashboardView({ data, insights, name, lang, today, hour, userId }: { data: DashboardDto; insights: InsightsSlice; name: string; lang: Lang; today: string; hour: number; userId?: number }) {
+export function DashboardView({ data, insights, name, lang, today, hour, userId }: { data: DashboardDto; insights?: InsightsSlice; name: string; lang: Lang; today: string; hour: number; userId?: number }) {
   const t = dict(lang);
   const sts = data.safeToSpend;
   const header = ledgerPageHeader(data.cycle, today, lang);
   const cycleText = `${shortDate(data.cycle.start, lang)} ${t.cycleTo} ${shortDate(data.cycle.end, lang)}`;
   const greeting = fill(t[greetingKey(hour)], { name });
-  const finding = insights.findings[0];
+  const finding = insights?.findings[0];
   const filled = hasHistory(data);
 
   return (
@@ -66,7 +66,7 @@ export function DashboardView({ data, insights, name, lang, today, hour, userId 
         <Settle i={0} className={cn(cell, "lg:ps-0", finding ? "lg:col-span-7" : "lg:col-span-12")}>
           <SafeToSpendCard s={sts} t={t} lang={lang} />
         </Settle>
-        {finding && (
+        {finding && insights && (
           <div className={cn(cell, startRule, "lg:col-span-5")}>
             <TopInsight finding={finding} categories={insights.categories} t={t} lang={lang} />
           </div>

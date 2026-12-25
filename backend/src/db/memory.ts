@@ -29,7 +29,6 @@ import type {
   NewInstallmentSettlementAllocation,
   NewFixedItemRetirement,
   NewScheduledInstallment,
-  Statement,
   Gameya,
   GameyaPayout,
   NewBorrowedMoneyReceipt,
@@ -40,6 +39,7 @@ import type {
   NewPersonalDebtSchedule,
   NewPersonalDebtScheduleRow,
   PersonalDebt,
+  PersonalDebtPatch,
   PersonalDebtRepaymentOrigin,
   PersonalDebtRepaymentRow,
   PersonalDebtSchedule,
@@ -95,8 +95,6 @@ type Data = {
   categories: CategoryRow[];
   fixedItems: (FixedItem & { userId: number })[];
   fixedItemRetirements: (NewFixedItemRetirement & { id: number; userId: number; createdAt: number })[];
-  statementRequests: { userId: number; requestId: string; transactionId: number | null }[];
-  statements: (Statement & { userId: number })[];
   gameyas: (Gameya & { userId: number })[];
   payouts: (GameyaPayout & { userId: number })[];
   borrowedMoneyReceipts: (NewBorrowedMoneyReceipt & { id: number; userId: number; createdAt: number })[];
@@ -140,8 +138,6 @@ export class MemoryDb implements Db {
     categories: [],
     fixedItems: [],
     fixedItemRetirements: [],
-    statementRequests: [],
-    statements: [],
     gameyas: [],
     payouts: [],
     borrowedMoneyReceipts: [],
@@ -280,6 +276,7 @@ export class MemoryDb implements Db {
           name: row.name,
           language: row.language,
           salary: row.salary,
+          ...(row.incomePlan && { incomePlan: row.incomePlan }),
           payDay: row.payDay,
           incomeReceivingChannelId: row.incomeReceivingChannelId ?? null,
           lastSpendingChannelId: row.lastSpendingChannelId ?? null,
@@ -562,8 +559,7 @@ export class MemoryDb implements Db {
     const openingReferences = this.data.channelOpenings.filter((entry) => entry.userId === userId && entry.channelId === id).length;
     const receiptReferences = this.data.borrowedMoneyReceipts.filter((receipt) => receipt.userId === userId && receipt.channelId === id).length;
     return incomeReceivingReferences + transactionReferences + transferReferences + recurringReferences + allocationReferences + goalReferences + openingReferences + receiptReferences +
-      this.data.payouts.filter(p => p.userId === userId && p.spendingChannelId === id).length +
-      this.data.statements.filter(s => s.userId === userId && s.payment?.channelId === id).length;
+      this.data.payouts.filter(p => p.userId === userId && p.spendingChannelId === id).length;
   }
 
   async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
@@ -888,38 +884,6 @@ export class MemoryDb implements Db {
     return id;
   }
 
-  async statementRequestUsed(userId: number, requestId: string) {
-    return this.data.statementRequests.some(r => r.userId === userId && r.requestId === requestId);
-  }
-
-  async rememberStatementRequest(userId: number, requestId: string, transactionId: number | null) {
-    this.data.statementRequests.push({ userId, requestId, transactionId });
-  }
-
-  async isStatementExpense(userId: number, transactionId: number) {
-    return this.data.statementRequests.some(r => r.userId === userId && r.transactionId === transactionId);
-  }
-
-  async listStatements(userId: number) {
-    return clone(this.data.statements.filter(s => s.userId === userId).map(({ userId: _user, ...s }) => s));
-  }
-
-  async insertStatement(userId: number, data: Omit<Statement, "id">) {
-    const id = nextId(this.data.statements);
-    this.data.statements.push({ ...clone(data), id, userId });
-    return id;
-  }
-
-  async updateStatement(userId: number, data: Statement) {
-    const row = this.data.statements.find(s => s.userId === userId && s.id === data.id);
-    if (!row) throw new Error("Unknown statement");
-    Object.assign(row, clone(data));
-  }
-
-  async deleteStatement(userId: number, id: number) {
-    this.data.statements = this.data.statements.filter(s => s.userId !== userId || s.id !== id);
-  }
-
   async listGameyas(userId: number): Promise<Gameya[]> {
     return this.data.gameyas.filter(g => g.userId === userId).map(({ userId: _userId, ...g }) => g);
   }
@@ -1090,7 +1054,7 @@ export class MemoryDb implements Db {
       installment_settlements: ["id", "user_id", "plan_id", "transaction_id", "amount", "created_at"],
       installment_settlement_allocations: ["id", "settlement_id", "schedule_id", "amount"],
       fixed_item_retirements: ["id", "user_id", "fixed_item_id", "name", "category_id", "expected_amount", "retired_at", "retired_from", "plan_id", "request_id", "created_at"],
-      personal_debts: ["id", "user_id", "name", "original_amount", "notes", "created_at"],
+      personal_debts: ["id", "user_id", "name", "original_amount", "notes", "repay_by_date", "created_at"],
       personal_debt_repayments: ["id", "debt_id", "transaction_id", "amount", "origin", "created_at"],
       personal_debt_schedules: ["id", "user_id", "debt_id", "activated_on", "baseline_link_id", "created_at"],
       personal_debt_schedule_rows: ["id", "user_id", "schedule_id", "sequence", "due_date", "planned_amount", "waived_on", "waived_at_link_id", "created_at"],
@@ -1317,8 +1281,24 @@ export class MemoryDb implements Db {
 
   async insertPersonalDebt(userId: number, debt: NewPersonalDebt): Promise<number> {
     const id = nextId(this.data.personalDebts);
-    this.data.personalDebts.push({ ...clone(debt), userId, id, createdAt: nowSec() });
+    this.data.personalDebts.push({
+      ...clone(debt),
+      repayByDate: debt.repayByDate ?? null,
+      userId,
+      id,
+      createdAt: nowSec(),
+    });
     return id;
+  }
+
+  async updatePersonalDebt(userId: number, id: number, patch: PersonalDebtPatch): Promise<boolean> {
+    const debt = this.data.personalDebts.find((row) => row.userId === userId && row.id === id);
+    if (!debt) return false;
+    if (patch.name !== undefined) debt.name = patch.name;
+    if (patch.originalAmount !== undefined) debt.originalAmount = patch.originalAmount;
+    if (patch.notes !== undefined) debt.notes = patch.notes;
+    if (patch.repayByDate !== undefined) debt.repayByDate = patch.repayByDate;
+    return true;
   }
 
   private repaymentRow(
@@ -1753,6 +1733,13 @@ export class MemoryDb implements Db {
 
   async getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null> {
     const row = this.data.authSessions.find((x) => x.refreshTokenHash === refreshTokenHash);
+    return row ? clone(row) : null;
+  }
+
+  async getActiveAuthSessionByFamily(familyId: string): Promise<AuthSessionRow | null> {
+    const row = this.data.authSessions
+      .filter((x) => x.familyId === familyId && x.revokedAt === null)
+      .sort((a, b) => b.lastUsedAt - a.lastUsedAt || b.createdAt - a.createdAt)[0];
     return row ? clone(row) : null;
   }
 

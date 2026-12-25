@@ -131,7 +131,7 @@ describe("executeAgentAction", () => {
     expect(await getUser(db, userId)).toMatchObject({ name: "Karim N.", salary: 3_000_000, payDay: 5, language: "en" });
 
     // 9. edit_entry & 10. delete_entry
-    const existingTxn = (await listTxns(db, userId, "0000-01-01", TODAY))[0]!;
+    const existingTxn = (await listTxns(db, userId, "0000-01-01", TODAY)).find((txn) => txn.source !== "salary")!;
     await executeAgentAction(
       db,
       userId,

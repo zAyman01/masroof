@@ -153,6 +153,7 @@ export async function handleReplaceSpendingChannels(req: Request, userId: number
     const spendingChannels = await replaceSpendingChannels(db, userId, parsed.data.kindNames);
     return Response.json({ spendingChannels });
   } catch (e) {
+    if (isChannelTransferValidationError(e)) return error(409, e.message);
     console.error("spending channels update failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not update spending channels");
   }

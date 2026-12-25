@@ -14,6 +14,7 @@ import {
   previewDebtRepayment,
   undoDebtRepayment,
   unlinkDebtRepayment,
+  updatePersonalDebt,
   type LinkableCursor,
 } from "@/services/debts";
 import { schedulePersonalDebt, waivePersonalDebtDates } from "@/services/debt-schedule";
@@ -51,7 +52,19 @@ const createSchema = z.strictObject({
   name: z.string().trim().min(1).max(60),
   originalAmount: positiveEgp,
   notes: z.string().trim().max(500).nullable().optional(),
+  /** The optional informational "Repay by" date. It never reserves money. */
+  repayByDate: date.nullable().optional(),
 });
+
+/** A correction of a debt's own facts: any of its name, amount, note and "Repay by" date. */
+const patchSchema = z
+  .strictObject({
+    name: z.string().trim().min(1).max(60).optional(),
+    originalAmount: positiveEgp.optional(),
+    notes: z.string().trim().max(500).nullable().optional(),
+    repayByDate: date.nullable().optional(),
+  })
+  .refine((value) => Object.values(value).some((field) => field !== undefined), "no field to change");
 
 /** What a repayment would do: its amount, its date and the category it carries. */
 const previewSchema = z.strictObject({
@@ -229,6 +242,34 @@ export async function handlePostDebt(req: Request, userId: number | null, deps: 
   try {
     const debt = await createPersonalDebt(await deps.getDb(), userId, parsed.data);
     return Response.json({ debt }, { status: 201 });
+  } catch (e) {
+    return failure(e, "save");
+  }
+}
+
+/**
+ * PATCH /api/debts/:id `{ name?, originalAmount?, notes?, repayByDate? }` -> `{ debt }`.
+ *
+ * Changes the debt's own facts. `repayByDate: null` clears the reminder date; a date that has
+ * already passed is accepted. The deadline stays informational and never reserves money.
+ */
+export async function handlePatchDebt(
+  req: Request,
+  rawId: string,
+  userId: number | null,
+  deps: DebtsDeps = defaultDeps,
+): Promise<Response> {
+  const id = parseId(rawId);
+  if (id === null) return error(404, "not found");
+  if (userId === null) return error(409, "no profile");
+  const body = await jsonBody(req);
+  if (body === null) return error(400, "invalid JSON");
+  const parsed = patchSchema.safeParse(body);
+  if (!parsed.success) return error(400, "invalid debt body");
+  const db = await deps.getDb();
+  try {
+    await updatePersonalDebt(db, userId, id, parsed.data, deps.today());
+    return Response.json(await debtView(db, userId, id, deps.today()));
   } catch (e) {
     return failure(e, "save");
   }

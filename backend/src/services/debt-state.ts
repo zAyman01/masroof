@@ -144,9 +144,6 @@ export async function linkedExpenseIds(db: Db, userId: number): Promise<Set<numb
     listPersonalDebtRepayments(db, userId),
   ]);
   const linked = new Set<number>();
-  for (const bill of await db.listStatements(userId)) {
-    if (bill.payment?.transactionId != null) linked.add(bill.payment.transactionId);
-  }
   for (const payment of payments) linked.add(payment.transactionId);
   for (const settlement of settlements) linked.add(settlement.transactionId);
   for (const allocation of allocations) linked.add(allocation.transactionId);

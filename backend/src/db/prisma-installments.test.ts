@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PrismaDb } from "./prisma";
 
 /** The client the Prisma Db is built on. The stub records every call it is asked to make. */
@@ -57,6 +57,48 @@ function callsTo(calls: Call[], name: string): Call[] {
 }
 
 describe("the installment tables that are added by hand", () => {
+  it("resumes installment reads as soon as the migration lands", async () => {
+    const { client, calls } = stubClient(false);
+    const catalog = vi.fn().mockResolvedValue([{ count: 0 }]);
+    const plans = vi.fn().mockResolvedValue([]);
+    const payments = vi.fn().mockResolvedValue([]);
+    const db = dbOf({
+      ...client,
+      $queryRaw: catalog,
+      installmentPlan: { findMany: plans },
+      installmentPayment: { findMany: payments },
+    });
+
+    expect(await db.listInstallmentPlans(7)).toEqual([]);
+    expect(await db.listScheduledInstallments(7)).toEqual([]);
+    expect(await db.listInstallmentPayments(7)).toEqual([]);
+    expect(plans).not.toHaveBeenCalled();
+    expect(payments).not.toHaveBeenCalled();
+    expect(callsTo(calls, "scheduledInstallment.findMany")).toHaveLength(0);
+
+    catalog.mockResolvedValue([{ count: 3 }]);
+    await db.listInstallmentPlans(7);
+    await db.listScheduledInstallments(7);
+    await db.listInstallmentPayments(7);
+    expect(plans).toHaveBeenCalledWith({ where: { userId: 7 }, orderBy: { id: "asc" } });
+    expect(payments).toHaveBeenCalledOnce();
+    expect(callsTo(calls, "scheduledInstallment.findMany")).toHaveLength(1);
+  });
+
+  it.each([1, 2])("rejects partial installment schemas containing %i tables", async (count) => {
+    const db = dbOf({ $queryRaw: async () => [{ count }] });
+    await expect(db.listInstallmentPayments(7)).rejects.toThrow("Incomplete installment schema");
+  });
+
+  it("propagates query failures after migration", async () => {
+    const failure = new Error("database unavailable");
+    const db = dbOf({
+      $queryRaw: async () => [{ count: 3 }],
+      installmentPlan: { findMany: vi.fn().mockRejectedValue(failure) },
+    });
+    await expect(db.listInstallmentPlans(7)).rejects.toBe(failure);
+  });
+
   it("asks the catalog before it queries a table that may not be there", async () => {
     const { client, calls } = stubClient(false);
     const db = dbOf(client);

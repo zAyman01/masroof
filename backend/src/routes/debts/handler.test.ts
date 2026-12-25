@@ -12,6 +12,7 @@ import {
   handleGetDebts,
   handleGetLinkable,
   handleLinkExpense,
+  handlePatchDebt,
   handlePayDebt,
   handlePostDebt,
   handlePreviewRepayment,
@@ -429,5 +430,57 @@ describe("/api/debts/:id/receipts", () => {
     expect((await handleDeleteReceipt("9999", userId, deps())).status).toBe(404);
     expect((await handleRestoreReceipt("9999", userId, deps())).status).toBe(404);
     expect((await handleEditReceipt(patchRequest("/receipts/9999", { amount: "1" }), "9999", userId, deps())).status).toBe(404);
+  });
+});
+
+describe("PATCH /api/debts/:id", () => {
+  it("sets, moves and clears the repay-by reminder without reserving money", async () => {
+    const created = await handlePostDebt(
+      request("", { ...debtBody(), repayByDate: "2027-01-20" }),
+      userId,
+      deps(),
+    );
+    expect(created.status).toBe(201);
+    const id = ((await created.json()) as { debt: { id: number; repayByDate: string | null } }).debt.id;
+
+    const before = (await (await handleGetDebts(request("?today=2027-01-10"), userId, deps())).json()) as {
+      reservedThisCycle: number;
+      debts: { repayByDate: string | null }[];
+    };
+    expect(before.debts[0]!.repayByDate).toBe("2027-01-20");
+    expect(before.reservedThisCycle).toBe(0);
+
+    const moved = await handlePatchDebt(
+      patchRequest(`/${id}`, { repayByDate: "2027-01-05" }),
+      id.toString(),
+      userId,
+      deps(),
+    );
+    expect(moved.status).toBe(200);
+    expect(((await moved.json()) as { debt: { repayByDate: string | null } }).debt.repayByDate).toBe("2027-01-05");
+
+    const cleared = await handlePatchDebt(
+      patchRequest(`/${id}`, { repayByDate: null }),
+      id.toString(),
+      userId,
+      deps(),
+    );
+    expect(cleared.status).toBe(200);
+    expect(((await cleared.json()) as { debt: { repayByDate: string | null } }).debt.repayByDate).toBeNull();
+  });
+
+  it("rejects a bad date, an empty patch, a missing debt and no profile", async () => {
+    const created = await handlePostDebt(request("", debtBody()), userId, deps());
+    const id = ((await created.json()) as { debt: { id: number } }).debt.id;
+    expect(
+      (await handlePatchDebt(patchRequest(`/${id}`, { repayByDate: "2027-02-30" }), id.toString(), userId, deps())).status,
+    ).toBe(400);
+    expect((await handlePatchDebt(patchRequest(`/${id}`, {}), id.toString(), userId, deps())).status).toBe(400);
+    expect(
+      (await handlePatchDebt(patchRequest("/9999", { repayByDate: "2027-01-20" }), "9999", userId, deps())).status,
+    ).toBe(404);
+    expect(
+      (await handlePatchDebt(patchRequest(`/${id}`, { name: "New" }), id.toString(), null, deps())).status,
+    ).toBe(409);
   });
 });

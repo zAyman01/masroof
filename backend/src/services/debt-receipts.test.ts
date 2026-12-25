@@ -117,7 +117,7 @@ describe("whole-deposit debt receipts", () => {
     expect((await listDebts(db, userId, TODAY)).debts.find((row) => row.id === debtId)?.receipts).toEqual([]);
   });
 
-  it("re-derives today's split and preserves the previous cycle allocation", async () => {
+  it("keeps both salary splits unchanged when an extra deposit is reclassified", async () => {
     const bank = (await db.createSpendingChannel(userId, "Bank", "bank")).id;
     await saveRecurringChannelSplit(db, userId, {
       sourceChannelId: cash,
@@ -134,12 +134,13 @@ describe("whole-deposit debt receipts", () => {
     const bankBalance = async () => (await channel()).overview.channels.find((row) => row.channelId === bank)!.remaining;
     const before = await bankBalance();
     const { receipt } = await linkDebtDeposit(db, userId, await debt(), { transactionId, requestId: "current" }, TODAY);
-    expect(await bankBalance()).toBe(before - 400_000);
+    expect(before).toBe(500_000);
+    expect(await bankBalance()).toBe(before);
     await convertDebtReceipt(db, userId, receipt.id, TODAY);
     expect(await bankBalance()).toBe(before);
   });
 
-  it("rejects conversion if the new split would overdraw the paying channel", async () => {
+  it("rejects conversion if spending exceeds the retained salary plus the deposit", async () => {
     const bank = (await db.createSpendingChannel(userId, "Bank", "bank")).id;
     await saveRecurringChannelSplit(db, userId, {
       sourceChannelId: cash,
@@ -149,7 +150,7 @@ describe("whole-deposit debt receipts", () => {
     const transactionId = await deposit();
     const { receipt } = await linkDebtDeposit(db, userId, await debt(), { transactionId, requestId: "link" }, TODAY);
     await db.insertTxns(userId, "already-spent", [{
-      date: TODAY, amount: 1_000_000, type: "expense", categoryId: shoppingId, spendingChannelId: cash,
+      date: TODAY, amount: 1_300_001, type: "expense", categoryId: shoppingId, spendingChannelId: cash,
       merchantNorm: "shop", note: "", source: "form",
     }]);
     const before = await channel();
