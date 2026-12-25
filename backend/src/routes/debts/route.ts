@@ -10,6 +10,7 @@ import {
   handleGetDebts,
   handleGetLinkable,
   handleLinkExpense,
+  handlePatchDebt,
   handlePayDebt,
   handlePostDebt,
   handlePreviewRepayment,
@@ -25,6 +26,9 @@ export const debtsRoute = new Hono<AppEnv>();
 
 debtsRoute.get("/", (c) => handleGetDebts(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
 debtsRoute.post("/", (c) => handlePostDebt(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
+debtsRoute.patch("/:id", (c) =>
+  handlePatchDebt(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
+);
 debtsRoute.post("/:id/schedule", (c) =>
   handleScheduleDebt(c.req.raw, c.req.param("id"), c.var.userId, { ...defaultDeps, getDb: () => c.var.db }),
 );

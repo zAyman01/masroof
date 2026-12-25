@@ -99,20 +99,17 @@ export async function updateChannelAwareTxn(db: Db, userId: number, id: number, 
   return runChannelLedgerTransaction(db, userId, (tx) => updateChannelAwareTxnInTransaction(tx, userId, id, patch));
 }
 
-async function protectStatementPayment(tx: Db, userId: number, id: number) {
+async function protectSalaryEntry(tx: Db, userId: number, id: number) {
   const entry = await tx.getTxn(userId, id);
   if (entry?.source === "salary") {
     throw new ChannelLedgerConflict("stale_record", "Manage regular income in Channels");
-  }
-  if ((await tx.listStatements(userId)).some(bill => bill.payment?.transactionId === id)) {
-    throw staleRecord(id);
   }
 }
 
 export async function updateChannelAwareTxnInTransaction(tx: Db, userId: number, id: number, patch: ChannelAwareTxnPatch): Promise<boolean> {
   const existing = await tx.getTxnChannelState(userId, id);
   if (!existing || existing.deletedAt !== null) return false;
-  await protectStatementPayment(tx, userId, id);
+  await protectSalaryEntry(tx, userId, id);
   if (patch.expectedRevision !== undefined && patch.expectedRevision !== existing.revision) throw staleRecord(id);
 
   const affectedDates = [existing.date];
@@ -141,7 +138,7 @@ export async function deleteChannelAwareTxn(db: Db, userId: number, id: number):
     const existing = await tx.getTxnChannelState(userId, id);
     if (!existing) return false;
     if (existing.deletedAt !== null) return true;
-    await protectStatementPayment(tx, userId, id);
+    await protectSalaryEntry(tx, userId, id);
     await tx.softDeleteTxn(userId, id);
     await validateAffectedPayCycles(tx, userId, [existing.date]);
     return true;
@@ -156,7 +153,7 @@ export async function deleteChannelAwareTxns(db: Db, userId: number, ids: number
     for (const id of [...new Set(ids)]) {
       const existing = await tx.getTxnChannelState(userId, id);
       if (!existing || existing.deletedAt !== null) continue;
-      await protectStatementPayment(tx, userId, id);
+      await protectSalaryEntry(tx, userId, id);
       await tx.softDeleteTxn(userId, id);
       affectedDates.push(existing.date);
       deletedIds.push(id);
@@ -176,7 +173,7 @@ export async function undoChannelAwareTxns(db: Db, userId: number, idsToDelete: 
     for (const id of deleteIds) {
       const existing = await tx.getTxnChannelState(userId, id);
       if (!existing || existing.deletedAt !== null) continue;
-      await protectStatementPayment(tx, userId, id);
+      await protectSalaryEntry(tx, userId, id);
       await tx.softDeleteTxn(userId, id);
       affectedDates.push(existing.date);
     }
@@ -211,7 +208,6 @@ export async function restoreChannelAwareTxn(db: Db, userId: number, id: number)
  * expense deleted and the channel untouched.
  */
 async function assertRestoredPaymentFits(tx: Db, userId: number, transactionId: number): Promise<void> {
-  if (await tx.isStatementExpense(userId, transactionId)) throw staleRecord(transactionId);
   const receipts = await listBorrowedMoneyReceipts(tx, userId);
   if (receipts.some((receipt) => receipt.transactionId === transactionId)) {
     throw new ChannelLedgerConflict("stale_record", "convert the borrowed-money receipt back to income first");
@@ -669,18 +665,11 @@ type ChannelReceipt = Pick<BorrowedMoneyReceipt, "id" | "channelId" | "date" | "
 };
 
 export async function channelReceipts(tx: Db, userId: number): Promise<ChannelReceipt[]> {
-  const [receipts, payouts, bills] = await Promise.all([
+  const [receipts, payouts] = await Promise.all([
     listBorrowedMoneyReceipts(tx, userId),
     tx.listGameyaPayouts(userId),
-    tx.listStatements(userId),
   ]);
-  const debits: ChannelReceipt[] = [];
-  for (const bill of bills) {
-    if (!bill.payment || bill.payment.linked || bill.recorded === bill.debited) continue;
-    debits.push({ id: bill.id, date: bill.payment.date, amount: bill.recorded - bill.debited,
-      channelId: bill.payment.channelId, deletedAt: null, kind: "statementDebit" });
-  }
-  return [...receipts, ...debits, ...payouts.map((p) => ({
+  return [...receipts, ...payouts.map((p) => ({
     id: p.id, date: p.date, amount: p.amount, channelId: p.spendingChannelId, deletedAt: null, kind: "gameya" as const,
   }))];
 }
@@ -813,7 +802,6 @@ export type ChannelOverview = {
     /** Borrowed money received on this channel: recorded money, but not income. */
     borrowedIn: number;
     gameyaIn?: number;
-    statementDebit?: number;
     expenses: number;
     remaining: number;
     requested: number;
@@ -904,7 +892,6 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
           transfersOut: row.transfersOut,
           borrowedIn: row.borrowedIn,
           gameyaIn: row.gameyaIn,
-          statementDebit: row.statementDebit,
           expenses: row.expenses,
           remaining: row.remaining,
           requested: allocation?.requestedAmount ?? 0,

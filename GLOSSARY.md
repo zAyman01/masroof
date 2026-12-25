@@ -143,6 +143,14 @@ _Avoid_: Installment, loan, subscription
 A user-owned **Fixed Commitment** for a finite purchase or loan: a name, one expense category, a positive monthly amount, a next due date, and at least one payment remaining, with optional contract facts left blank when unknown. It generates a forward schedule and creates no historical expenses.
 _Avoid_: Fixed Cost, bill, subscription, debt
 
+**Daftar**:
+The notebook view for three separate chapters: **Installment Plans**, **Gam’eya** contributions, and **Personal Debts**. The selected chapter is remembered; changing chapters does not merge their records.
+_Avoid_: Installments page, debts dashboard
+
+**Gam’eya**:
+A savings-circle commitment tracked through its own contribution schedule. The expected payout is optional; only a payout actually recorded as received enters the spending channel, and a contribution withheld from it is recorded separately.
+_Avoid_: Savings goal, loan
+
 **Scheduled Installment**:
 One dated row of an **Installment Plan**'s forward schedule, with a due date and planned amount. Its paid amount and status derive from linked payments; a voided row keeps its record but stops counting.
 _Avoid_: Expense, transaction, installment payment
@@ -162,6 +170,10 @@ _Avoid_: Delete, refund, waiver
 **Personal Debt**:
 Money owed to a person. It keeps the original amount, the actual repayments and what is left, and it moves between flexible repayment and an agreed schedule without ever becoming two debts.
 _Avoid_: Installment Plan, Fixed Cost, scheduled loan
+
+**Repay-by Reminder**:
+An optional date attached to a **Personal Debt** for an in-app reminder. It may already be overdue, stops warning when the debt is paid, and never reserves money; a **Debt Schedule** remains the separate way to reserve firm repayment dues.
+_Avoid_: Debt Schedule, reserved payment
 
 **Debt Schedule**:
 One agreement about a **Personal Debt**'s repayment: the dated dues for exactly what it still owed, and the day it was made. The dues that are due reserve the money, and a date the lender waives gives that money back to flexible repayment. When no remaining date is still unpaid - every one is paid or waived - the debt is flexible again, and a new agreement may be made for what is left: the earlier ones stay as history.

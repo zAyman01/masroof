@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import { Ban, Check, CircleCheck, Link2, PencilLine, ReceiptText, RotateCcw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { LinkExpenseSheet } from "@/components/daftar/LinkExpenseSheet";
@@ -13,8 +13,7 @@ import { DebtReceiptSheet } from "@/components/daftar/DebtReceiptSheet";
 import { DebtScheduleForm } from "@/components/daftar/DebtScheduleForm";
 import { DebtWaiveSheet } from "@/components/daftar/DebtWaiveSheet";
 import { PlanActionsSheet, type PlanAction } from "@/components/daftar/PlanActionsSheet";
-import { StatementSection } from "./StatementSection";
-import { availablePlans, nextPlanDue, nextStatement } from "@/services/statements";
+import { nextPlanDue } from "@/services/installments";
 import { GameyaSection } from "@/components/daftar/GameyaSection";
 import { PlanForm } from "@/components/daftar/PlanForm";
 import { CategoryPicker } from "@/components/CategoryPicker";
@@ -26,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { catName, type CategoryOption } from "@/lib/category-options";
+import { debtReminderState } from "@/lib/debts";
 import { piastersToEgpText } from "@/lib/drafts";
 import { fill } from "@/lib/insights";
 import { namedDate, paymentAmount, progressWindow, rowStatusKey } from "@/lib/installments";
@@ -34,13 +34,12 @@ import { useDict, useLang } from "@/lib/use-dict";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@masroof/domain/money";
 import type { InstallmentPlanDto, PaymentPreviewDto } from "@/services/installments";
-import type { DebtReceiptDto } from "@/services/debts";
+import type { DebtReceiptDto, PersonalDebtDto } from "@/services/debts";
 import {
   useCategoriesQuery,
   useConvertDebtReceiptMutation,
   useDeleteDebtReceiptMutation,
   useDebtsQuery,
-  useStatementsQuery,
   useInstallmentsQuery,
   usePayInstallmentMutation,
   usePreviewInstallmentPaymentMutation,
@@ -54,6 +53,17 @@ import {
 } from "@/store/api";
 
 const NO_CATEGORIES: CategoryOption[] = [];
+
+function debtOverdue(debt: PersonalDebtDto, today: string): boolean {
+  return Boolean(debt.schedule?.overdue)
+    || debtReminderState(debt.repayByDate, today, debt.settled) === "overdue";
+}
+
+function debtDueDate(debt: PersonalDebtDto): string {
+  return [debt.schedule?.nextDue?.dueDate, debt.repayByDate]
+    .filter((date): date is string => date !== null && date !== undefined)
+    .sort()[0] ?? "9999";
+}
 
 /** One row of up to ten hand-drawn boxes, expandable to the whole plan above ten payments. */
 function ProgressMarks({ plan, t, lang, onSelect }: { plan: InstallmentPlanDto; t: Dict; lang: Lang; onSelect: (rowId: number) => void }) {
@@ -72,7 +82,7 @@ function ProgressMarks({ plan, t, lang, onSelect }: { plan: InstallmentPlanDto; 
           const settled = row.status === "settled";
           const content = settled ? <Check className="size-4" strokeWidth={3} aria-hidden /> : long ? <small aria-hidden>{index + 1}</small> : null;
           const style = cn(box, "min-w-6", settled ? "text-green" : "text-ink-2", index === nextIndex && "border-blue text-blue");
-          return settled || (row.matchedAmount ?? 0) >= row.plannedAmount - row.paidAmount ? (
+          return settled ? (
             <span key={row.id} className={style} aria-hidden>
               {content}
             </span>
@@ -80,9 +90,10 @@ function ProgressMarks({ plan, t, lang, onSelect }: { plan: InstallmentPlanDto; 
             <button
               key={row.id}
               type="button"
+              data-next-payment={index === nextIndex ? true : undefined}
               onClick={() => onSelect(row.id)}
               aria-label={`${plan.gameya ? t.gameyaDue : t.daftarPayRow} · ${namedDate(row.dueDate, lang)}`}
-              className={cn(style, "cursor-pointer hover:bg-paper-2")}
+              className={cn(style, "size-11 min-w-11 cursor-pointer hover:bg-paper-2")}
             >
               {content}
             </button>
@@ -93,7 +104,7 @@ function ProgressMarks({ plan, t, lang, onSelect }: { plan: InstallmentPlanDto; 
         <button
           type="button"
           aria-expanded={expanded}
-          className="mt-1 min-h-9 text-sm text-blue underline decoration-wavy underline-offset-4"
+          className="mt-1 min-h-11 text-sm text-blue underline decoration-wavy underline-offset-4"
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? t.daftarShowFewer : fill(t.daftarShowAll, { n: String(live.length) })}
@@ -129,6 +140,10 @@ export function PlanCard({
   onUnlinkPayoff: (planId: number, settlementId: number) => void;
   onUndoPayoff: (planId: number, settlementId: number) => void;
 }) {
+  const detailsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    detailsRef.current?.querySelector("[data-next-payment]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+  }, [plan.nextDue?.rowId]);
   // An older API leaves the linked payments out: the plan then simply has none.
   const linkedPayments = plan.payments ?? [];
   const payoffs = plan.settlements ?? [];
@@ -136,7 +151,7 @@ export function PlanCard({
   const cancelled = plan.cancelled === true;
   const canDelete = linkedPayments.length === 0 && payoffs.length === 0;
   return (
-    <article className="border-b border-rule py-5">
+    <article ref={detailsRef} className="max-h-[55vh] overflow-y-auto overscroll-contain border-b border-rule py-4 pe-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="flex items-center gap-2 font-hand text-2xl">
           <ReceiptText className="size-5 text-green" aria-hidden />
@@ -184,19 +199,7 @@ export function PlanCard({
         </p>
       )}
 
-      {plan.rows.map((row) => {
-        if (!row.matchedAmount) return null;
-        const remaining = rowUnpaid(plan, row.id);
-        return (
-          <p key={row.id} className="mt-2 text-sm">
-            <a href="#statements" className="text-blue underline">{t.statementOnly} · <Money value={row.matchedAmount} lang={lang} /></a>
-            {remaining > 0 && <> · {t.statementUnmatched} <Money value={remaining} lang={lang} /></>}
-            {" "}· <bdi>{namedDate(row.dueDate, lang)}</bdi>
-          </p>
-        );
-      })}
-
-      <ProgressMarks plan={plan} t={t} lang={lang} onSelect={onPay} />
+      {!cancelled && <ProgressMarks plan={plan} t={t} lang={lang} onSelect={onPay} />}
 
       {linkedPayments.length > 0 && (
         <section className="mt-3">
@@ -278,10 +281,10 @@ export function PlanCard({
             {plan.overdue && <span className="stamp px-1.5 py-0.5 text-xs">{t.daftarOverdue}</span>}
           </p>
         ) : (
-          <span className="stamp">{cancelled ? t.daftarCancelled : plan.remainingAmount ? t.statementOnly : t.daftarSettled}</span>
+          <span className="stamp">{cancelled ? t.daftarCancelled : t.daftarSettled}</span>
         )}
         {plan.nextDue && !cancelled && (
-          <Button variant="outline" className="h-11" onClick={() => onPay(plan.nextDue!.rowId)}>
+          <Button type="button" variant="outline" className="h-11" onClick={() => onPay(plan.nextDue!.rowId)}>
             <PencilLine aria-hidden />
             {t.daftarRecord}
           </Button>
@@ -292,18 +295,18 @@ export function PlanCard({
             {t.daftarLink}
           </Button>
         )}
-        {!plan.hasStatement && !plan.completed && !cancelled && (
+        {!plan.completed && !cancelled && (
           <Button variant="ghost" className="h-11" onClick={() => onEdit(plan.id)}>
             <PencilLine aria-hidden />
             {t.daftarEdit}
           </Button>
         )}
-        {plan.hasStatement ? null : cancelled ? (
+        {cancelled ? (
           <Button variant="outline" className="h-11" onClick={() => onAction(plan.id, "restore")}>
             <RotateCcw aria-hidden />
             {t.daftarRestore}
           </Button>
-        ) : (
+        ) : plan.completed ? null : (
           <>
             {plan.remainingAmount > 0 && (
               <Button variant="outline" className="h-11" onClick={() => onAction(plan.id, "settle")}>
@@ -365,7 +368,7 @@ function PaymentPreview({ preview, t, lang, contribution }: { contribution: bool
 /** What the row still owes: its planned amount minus what its linked payments paid. */
 function rowUnpaid(plan: InstallmentPlanDto, rowId: number): number {
   const row = plan.rows.find((item) => item.id === rowId);
-  return row ? Math.max(0, row.plannedAmount - row.paidAmount - (row.matchedAmount ?? 0)) : 0;
+  return row ? Math.max(0, row.plannedAmount - row.paidAmount) : 0;
 }
 
 /**
@@ -412,7 +415,7 @@ function PaymentSheet({
   const channels = channelData?.spendingChannels ?? [];
   const effectiveCategoryKey = categoryKey || categories.find((category) => category.id === plan.categoryId)?.key || "";
   const categoryId = categories.find((category) => category.key === effectiveCategoryKey)?.id;
-  const unpaidRows = plan.rows.filter((item) => !item.voided && item.plannedAmount > item.paidAmount + (item.matchedAmount ?? 0));
+  const unpaidRows = plan.rows.filter((item) => !item.voided && item.plannedAmount > item.paidAmount);
   const unpaid = rowUnpaid(plan, rowId);
   const typed = paymentAmount(amountText, unpaid);
   const amount = typed.piasters;
@@ -614,12 +617,20 @@ export function DaftarView({ today }: { today: string }) {
   const daftar = daftarQuery.currentData;
   const debts = debtsQuery.currentData;
   const categoryData = categoryQuery.currentData;
+  type Chapter = "installments" | "gameya" | "debts";
+  const [chapter, setChapter] = useState<Chapter>("installments");
+  const [expandedPlanId, setExpandedPlanId] = useState<number | null>(null);
+  const [expandedGameyaId, setExpandedGameyaId] = useState<number | null>(null);
+  const [expandedDebtId, setExpandedDebtId] = useState<number | null>(null);
+  const [highlightedRecord, setHighlightedRecord] = useState<string | null>(null);
   const [paying, setPaying] = useState<{ planId: number; rowId: number } | null>(null);
   const [linking, setLinking] = useState<{ planId: number; rowId: number } | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [gameyaDraftOpen, setGameyaDraftOpen] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [action, setAction] = useState<{ planId: number; action: PlanAction } | null>(null);
   const [showDebtForm, setShowDebtForm] = useState(false);
+  const [editingDebt, setEditingDebt] = useState<number | null>(null);
   const [payingDebt, setPayingDebt] = useState<number | null>(null);
   const [linkingDebt, setLinkingDebt] = useState<number | null>(null);
   const [schedulingDebt, setSchedulingDebt] = useState<number | null>(null);
@@ -638,36 +649,119 @@ export function DaftarView({ today }: { today: string }) {
   const [restoreReceipt] = useRestoreDebtReceiptMutation();
   const categories = categoryData?.categories ?? NO_CATEGORIES;
   const categoryById = new Map(categories.map((category) => [category.id, category]));
-  const statementsQuery = useStatementsQuery();
-  const statements = statementsQuery.currentData?.statements ?? [];
-  const plans = availablePlans(daftar?.plans ?? [], statements);
+  const plans = daftar?.plans ?? [];
   // A cancelled plan waits in the history: it is inactive and takes no new payment.
-  const gameyas = plans.filter((plan) => plan.gameya);
-  const installments = plans.filter((plan) => !plan.gameya);
-  const activePlans = installments.filter((plan) => plan.cancelled !== true);
-  const cancelledPlans = installments.filter((plan) => plan.cancelled === true);
+  const gameyas = plans.filter((plan) => plan.gameya).sort((a, b) =>
+    Number(b.overdue) - Number(a.overdue) || (a.nextDue?.dueDate ?? "9999").localeCompare(b.nextDue?.dueDate ?? "9999"));
+  const installments = plans.filter((plan) => !plan.gameya).sort((a, b) =>
+    Number(b.overdue) - Number(a.overdue) || (a.nextDue?.dueDate ?? "9999").localeCompare(b.nextDue?.dueDate ?? "9999"));
+  const activePlans = installments.filter((plan) => plan.cancelled !== true && !plan.completed);
+  const historyPlans = installments.filter((plan) => plan.cancelled === true || plan.completed);
   const payingPlan = paying ? plans.find((plan) => plan.id === paying.planId) : undefined;
   const linkingPlan = linking ? plans.find((plan) => plan.id === linking.planId) : undefined;
   const editingPlan = editing === null ? undefined : plans.find((plan) => plan.id === editing);
   const actionPlan = action ? plans.find((plan) => plan.id === action.planId) : undefined;
-  const debtList = debts?.debts ?? [];
+  const debtList = [...(debts?.debts ?? [])].sort((a, b) =>
+    Number(debtOverdue(b, today)) - Number(debtOverdue(a, today))
+      || debtDueDate(a).localeCompare(debtDueDate(b)));
+  const activeDebts = debtList.filter((debt) => !debt.settled);
+  const historyDebts = debtList.filter((debt) => debt.settled);
   const payingDebtRow = payingDebt === null ? undefined : debtList.find((debt) => debt.id === payingDebt);
   const linkingDebtRow = linkingDebt === null ? undefined : debtList.find((debt) => debt.id === linkingDebt);
   const schedulingDebtRow = schedulingDebt === null ? undefined : debtList.find((debt) => debt.id === schedulingDebt);
   const waivingDebtRow = waivingDebt === null ? undefined : debtList.find((debt) => debt.id === waivingDebt);
   const depositDebt = debtList.find((debt) => debt.id === depositDebtId);
   const receiptDebtRow = receiptSheet === null ? undefined : debtList.find((debt) => debt.id === receiptSheet.debtId);
-  /** The debts with agreed dates, and the ones that stay flexible. */
-  const scheduledDebts = debtList.filter((debt) => debt.schedule && !debt.schedule.flexible);
-  const flexibleDebts = debtList.filter((debt) => !debt.schedule || debt.schedule.flexible);
-  /** The next due of the whole Daftar: the plan's or the debt's, whichever comes first. */
-  const planNext = nextPlanDue(plans);
-  const debtNext = debts?.nextDue ?? null;
-  const nextPlan = planNext && (!debtNext || planNext.dueDate <= debtNext.dueDate) ? planNext : null;
-  const nextDebt = nextPlan ? null : debtNext;
-  const nextBill = nextStatement(statements);
-  const dueDate = nextPlan?.dueDate ?? nextDebt?.dueDate;
-  const billFirst = nextBill && (!dueDate || nextBill.dueDate <= dueDate);
+  const planNext = nextPlanDue(activePlans);
+  const nextGameya = nextPlanDue(gameyas);
+  const nextDebt = debts?.nextDue ?? null;
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    const valid = requested === "installments" || requested === "gameya" || requested === "debts";
+    const stored = window.localStorage.getItem("masroof-daftar-tab");
+    const initial = valid ? requested : stored === "gameya" || stored === "debts" ? stored : "installments";
+    startTransition(() => setChapter(initial));
+    window.localStorage.setItem("masroof-daftar-tab", initial);
+    if (!valid && stored) window.history.replaceState(null, "", `/daftar?tab=${initial}`);
+  }, []);
+
+  const openedLink = useRef(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (openedLink.current || params.get("tab") !== chapter) return;
+    const id = Number(params.get("record"));
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const key = `${chapter === "debts" ? "debt" : chapter === "gameya" ? "gameya" : "plan"}-${id}`;
+    const record = document.getElementById(key);
+    if (!record) return;
+    openedLink.current = true;
+    const history = record.closest("details");
+    if (history) history.open = true;
+    startTransition(() => {
+      if (chapter === "debts") setExpandedDebtId(id);
+      else if (chapter === "gameya") setExpandedGameyaId(id);
+      else setExpandedPlanId(id);
+      setHighlightedRecord(key);
+    });
+  }, [chapter, daftar, debts, categoryData]);
+
+  useEffect(() => {
+    if (!highlightedRecord) return;
+    document.getElementById(highlightedRecord)?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    const timeout = window.setTimeout(() => setHighlightedRecord(null), 1800);
+    return () => window.clearTimeout(timeout);
+  }, [highlightedRecord]);
+
+  function chooseChapter(next: Chapter) {
+    if (next === chapter) return;
+    const hasDraft = showForm || editing !== null || showDebtForm || editingDebt !== null
+      || schedulingDebt !== null || gameyaDraftOpen || paying !== null || linking !== null
+      || action !== null || payingDebt !== null || linkingDebt !== null || waivingDebt !== null
+      || depositDebtId !== null || receiptSheet !== null;
+    if (hasDraft && !window.confirm(t.daftarDiscardDraft)) return;
+    setShowForm(false);
+    setGameyaDraftOpen(false);
+    setEditing(null);
+    setShowDebtForm(false);
+    setEditingDebt(null);
+    setSchedulingDebt(null);
+    setPaying(null);
+    setLinking(null);
+    setAction(null);
+    setPayingDebt(null);
+    setLinkingDebt(null);
+    setWaivingDebt(null);
+    setDepositDebtId(null);
+    setReceiptSheet(null);
+    setChapter(next);
+    window.localStorage.setItem("masroof-daftar-tab", next);
+    window.history.replaceState(null, "", `/daftar?tab=${next}`);
+  }
+
+  function togglePlan(planId: number) {
+    if (editing !== null && !window.confirm(t.daftarDiscardDraft)) return;
+    if (editing !== null) setEditing(null);
+    setExpandedPlanId((current) => current === planId ? null : planId);
+  }
+
+  function toggleGameya(planId: number | null) {
+    if (gameyaDraftOpen && !window.confirm(t.daftarDiscardDraft)) return;
+    if (gameyaDraftOpen) setGameyaDraftOpen(false);
+    setExpandedGameyaId(planId);
+  }
+
+  function toggleNewPlan() {
+    if ((showForm || editing !== null) && !window.confirm(t.daftarDiscardDraft)) return;
+    setEditing(null);
+    setShowForm((current) => !current);
+  }
+
+  function toggleDebtForm() {
+    if ((showDebtForm || schedulingDebt !== null) && !window.confirm(t.daftarDiscardDraft)) return;
+    setSchedulingDebt(null);
+    setEditingDebt(null);
+    setShowDebtForm(!showDebtForm || editingDebt !== null);
+  }
 
   /** Removes a link and keeps the expense: it goes back to being ordinary spending. */
   async function unlinkPayment(paymentId: number) {
@@ -738,12 +832,74 @@ export function DaftarView({ today }: { today: string }) {
     }
   }
 
+  function renderPlan(plan: InstallmentPlanDto) {
+    const expanded = expandedPlanId === plan.id;
+    return (
+      <section key={plan.id} id={`plan-${plan.id}`} className={cn("border-b border-rule py-3 motion-safe:transition-shadow", highlightedRecord === `plan-${plan.id}` && "ring-2 ring-green ring-offset-4 ring-offset-paper")}>
+        <button type="button" className="flex min-h-12 w-full flex-wrap items-baseline justify-between gap-2 text-start"
+          aria-expanded={expanded} onClick={() => togglePlan(plan.id)}>
+          <strong className="font-hand text-xl">{plan.name}</strong>
+          {plan.cancelled ? <span className="stamp">{t.daftarCancelled}</span> :
+            <span className="text-sm">{t.daftarRemaining} <Money value={plan.remainingAmount} lang={lang} /></span>}
+          {plan.nextDue && <span className="text-sm text-ink-2"><bdi>{namedDate(plan.nextDue.dueDate, lang)}</bdi></span>}
+          {plan.overdue && <span className="stamp">{t.daftarOverdue}</span>}
+        </button>
+        {expanded && (editing === plan.id ? (
+          <PlanForm t={t} lang={lang} today={today} categories={categories} plan={plan}
+            onDone={(id) => { setEditing(null); if (id) setHighlightedRecord(`plan-${id}`); }} />
+        ) : (
+          <PlanCard
+            plan={plan}
+            category={categoryById.get(plan.categoryId)}
+            t={t}
+            lang={lang}
+            onPay={(rowId) => setPaying({ planId: plan.id, rowId })}
+            onLink={(rowId) => setLinking({ planId: plan.id, rowId })}
+            onUnlink={(paymentId) => void unlinkPayment(paymentId)}
+            onEdit={setEditing}
+            onAction={(planId, action) => setAction({ planId, action })}
+            onUnlinkPayoff={(planId, settlementId) => void unlinkPayoffAction(planId, settlementId)}
+            onUndoPayoff={(planId, settlementId) => void undoPayoffAction(planId, settlementId)}
+          />
+        ))}
+      </section>
+    );
+  }
+
+  function renderDebtCard(debt: PersonalDebtDto) {
+    return (
+      <DebtCard
+        key={debt.id}
+        debt={debt}
+        t={t}
+        lang={lang}
+        today={today}
+        highlighted={highlightedRecord === `debt-${debt.id}`}
+        expanded={expandedDebtId === debt.id}
+        onExpand={() => setExpandedDebtId((current) => current === debt.id ? null : debt.id)}
+        onEdit={(debtId) => { setEditingDebt(debtId); setShowDebtForm(true); }}
+        onPay={(debtId) => setPayingDebt(debtId)}
+        onLink={(debtId) => setLinkingDebt(debtId)}
+        onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
+        onSchedule={(debtId) => setSchedulingDebt(debtId)}
+        onWaive={(debtId) => setWaivingDebt(debtId)}
+        onMatchDeposit={setDepositDebtId}
+        onConvertReceipt={convertToIncome}
+        onRecordReceipt={(debtId) => setReceiptSheet({ debtId })}
+        onEditReceipt={(receipt) => setReceiptSheet({ debtId: receipt.debtId, receipt })}
+        onDeleteReceipt={(receiptId) => void removeDebtReceipt(receiptId)}
+        onRestoreReceipt={(receiptId) => void bringBackDebtReceipt(receiptId)}
+        onSkipReceipt={(debtId) => setSkippedReceipts((current) => new Set(current).add(debtId))}
+        receiptSkipped={skippedReceipts.has(debt.id)}
+      />
+    );
+  }
+
   const required = [
     [t.daftarSection, daftarQuery],
     [t.categoryFilterLabel, categoryQuery],
-    [t.statementTitle, statementsQuery],
   ] as const;
-  if (!daftar || !categoryData || !statementsQuery.currentData || required.some(([, query]) => query.isError)) {
+  if (!daftar || !categoryData || required.some(([, query]) => query.isError)) {
     return <QueryStatus lang={lang} requests={required} />;
   }
 
@@ -751,146 +907,106 @@ export function DaftarView({ today }: { today: string }) {
     <div className="ruled pad-margin min-h-[60dvh] pb-16 wrap-anywhere">
       <header className="border-b-[3px] border-double border-ink pb-2">
         <p className="num text-sm text-ink-2">
-          {t.daftarSection} · {namedDate(today, lang)}
+          {t.daftarTitle} · {namedDate(today, lang)}
         </p>
         <h1 className="page-title">{t.daftarTitle}</h1>
-        <p className="mt-1 max-w-prose font-hand text-lg text-blue">{t.daftarIntro}</p>
       </header>
 
-      {debts && !debtsQuery.isError && <section className="mt-5 flex flex-wrap items-start justify-between gap-4" aria-live="polite">
+      <nav className="mt-5 grid grid-cols-3 border-b-2 border-ink" aria-label={t.daftarChapters}>
+        {(["installments", "gameya", "debts"] as const).map((key) => (
+          <button key={key} type="button" aria-current={chapter === key ? "page" : undefined}
+            className={cn("min-h-12 border-b-4 px-1 font-hand text-xs leading-tight sm:px-2 sm:text-xl", chapter === key ? "border-green text-green" : "border-transparent text-ink-2")}
+            onClick={() => chooseChapter(key)}>
+            {t[key === "installments" ? "daftarSection" : key === "gameya" ? "gameyaTab" : "debtSection"]}
+          </button>
+        ))}
+      </nav>
+
+      {chapter === "installments" && <section className="mt-5 flex flex-wrap items-start justify-between gap-4" aria-live="polite">
         <div>
-          <p className="kicker">{t.daftarDueBeforePayday}</p>
+          <p className="kicker text-ink-2">{t.daftarRemaining}</p>
           <strong className="font-display text-3xl">
-            <Money value={daftar.reservedThisCycle + debts.reservedThisCycle} lang={lang} />
+            <Money value={activePlans.reduce((sum, plan) => sum + plan.remainingAmount, 0)} lang={lang} />
           </strong>
         </div>
-        {billFirst ? (
-          <a href="#statements" className="paper-stock-2 block w-full max-w-xs px-4 py-3 text-start shadow-[var(--shadow-1)]">
-            <span className="kicker block">{t.statementNext}</span>
-            <Money value={nextBill.amount} lang={lang} /> · <bdi>{namedDate(nextBill.dueDate, lang)}</bdi>
-          </a>
-        ) : nextPlan || nextDebt ? (
+        {planNext ? (
           <button
             type="button"
             onClick={() => {
-              if (nextPlan) setPaying({ planId: nextPlan.planId, rowId: nextPlan.rowId });
-              else if (nextDebt) setPayingDebt(nextDebt.debtId);
+              setPaying({ planId: planNext.planId, rowId: planNext.rowId });
             }}
             className="paper-stock-2 relative w-full max-w-xs rotate-1 px-4 py-3 text-start shadow-[var(--shadow-1)]"
           >
             <span aria-hidden className="tape -top-2 start-6 -rotate-3" />
-            <span className="kicker block text-sm">{nextPlan && gameyas.some((plan) => plan.id === nextPlan.planId) ? t.gameyaDue : t.daftarNextUp}</span>
-            <b className="font-hand text-xl">{nextPlan ? nextPlan.planName : nextDebt!.debtName}</b>
+            <span className="kicker block text-sm">{t.daftarNextUp}</span>
+            <b className="font-hand text-xl">{planNext.planName}</b>
             <span className="mt-1 flex flex-wrap gap-x-2 text-sm">
-              <Money value={nextPlan ? nextPlan.amount : nextDebt!.amount} lang={lang} />
-              <bdi>{namedDate(nextPlan ? nextPlan.dueDate : nextDebt!.dueDate, lang)}</bdi>
+              <Money value={planNext.amount} lang={lang} />
+              <bdi>{namedDate(planNext.dueDate, lang)}</bdi>
             </span>
           </button>
         ) : (
           <span className="stamp">{t.daftarNothingDue}</span>
         )}
       </section>}
+      {chapter === "gameya" && <section className="mt-5 flex flex-wrap items-start justify-between gap-4" aria-live="polite">
+        <div>
+          <p className="kicker text-ink-2">{t.gameyaLeft}</p>
+          <strong className="font-display text-3xl">
+            <Money value={gameyas.filter((plan) => !plan.completed).reduce((sum, plan) => sum + plan.remainingAmount, 0)} lang={lang} />
+          </strong>
+        </div>
+        {nextGameya && <p className="text-sm text-ink-2">{t.daftarNextUp} · {nextGameya.planName} · <bdi>{namedDate(nextGameya.dueDate, lang)}</bdi></p>}
+      </section>}
+      {chapter === "debts" && <section className="mt-5 flex flex-wrap items-start justify-between gap-4" aria-live="polite">
+        <div>
+          <p className="kicker text-ink-2">{t.debtTotalOwed}</p>
+          <strong className="font-display text-3xl"><Money value={debts?.totalOwed ?? 0} lang={lang} /></strong>
+        </div>
+        {nextDebt && <p className="text-sm text-ink-2">{t.daftarNextUp} · {nextDebt.debtName} · <bdi>{namedDate(nextDebt.dueDate, lang)}</bdi></p>}
+      </section>}
 
-      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pb-1">
-        <span className="relative font-hand text-xl">
-          {t.daftarSection}
-          <svg aria-hidden viewBox="0 0 100 10" preserveAspectRatio="none" className="absolute -bottom-1 start-0 h-2 w-full text-margin">
-            <path d="M2 7Q41 -1 98 4Q63 4 21 9" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-          </svg>
-        </span>
-        <button type="button" className="ms-auto min-h-11 font-hand text-lg text-blue" onClick={() => setShowForm((value) => !value)}>
+      {chapter === "installments" && <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pb-1">
+        <button type="button" className="ms-auto min-h-11 font-hand text-lg text-blue" onClick={toggleNewPlan}>
           {t.daftarNew}
         </button>
-      </div>
+      </div>}
 
-      {showForm && !editingPlan && (
-        <PlanForm t={t} lang={lang} today={today} categories={categories} onDone={() => setShowForm(false)} />
+      {chapter === "installments" && showForm && !editingPlan && (
+        <PlanForm t={t} lang={lang} today={today} categories={categories}
+          onDone={(id) => { setShowForm(false); if (id) { setExpandedPlanId(id); setHighlightedRecord(`plan-${id}`); } }} />
       )}
 
-      {editingPlan && (
-        <PlanForm
-          key={editingPlan.id}
-          t={t}
-          lang={lang}
-          today={today}
-          categories={categories}
-          plan={editingPlan}
-          onDone={() => setEditing(null)}
-        />
-      )}
-
-      {installments.length === 0 ? (
+      {chapter === "installments" && !showForm && (installments.length === 0 ? (
         <section className="py-10">
           <h2 className="font-hand text-3xl text-green">{t.daftarEmptyTitle}</h2>
           <p className="mt-2 max-w-prose text-ink-2">{t.daftarEmptyBody}</p>
         </section>
       ) : (
         <>
-          {activePlans.map((plan) => (
-            <PlanCard
-              key={plan.id}
-              plan={plan}
-              category={categoryById.get(plan.categoryId)}
-              t={t}
-              lang={lang}
-              onPay={(rowId) => setPaying({ planId: plan.id, rowId })}
-              onLink={(rowId) => setLinking({ planId: plan.id, rowId })}
-              onUnlink={(paymentId) => void unlinkPayment(paymentId)}
-              onEdit={(planId) => {
-                setShowForm(false);
-                setEditing(planId);
-              }}
-              onAction={(planId, next) => {
-                setShowForm(false);
-                setEditing(null);
-                setAction({ planId, action: next });
-              }}
-              onUnlinkPayoff={(planId, settlementId) => void unlinkPayoffAction(planId, settlementId)}
-            onUndoPayoff={(planId, settlementId) => void undoPayoffAction(planId, settlementId)}
-            />
-          ))}
-          {cancelledPlans.length > 0 && (
-            <section aria-labelledby="daftar-cancelled-plans" className="mt-8">
-              <h2 id="daftar-cancelled-plans" className="border-b border-rule pb-1 font-hand text-xl text-ink-2">
-                {t.daftarCancelledSection}
-              </h2>
-              {cancelledPlans.map((plan) => (
-                <PlanCard
-                  key={plan.id}
-                  plan={plan}
-                  category={categoryById.get(plan.categoryId)}
-                  t={t}
-                  lang={lang}
-                  onPay={(rowId) => setPaying({ planId: plan.id, rowId })}
-                  onLink={(rowId) => setLinking({ planId: plan.id, rowId })}
-                  onUnlink={(paymentId) => void unlinkPayment(paymentId)}
-                  onEdit={(planId) => {
-                    setShowForm(false);
-                    setEditing(planId);
-                  }}
-                  onAction={(planId, next) => {
-                    setShowForm(false);
-                    setEditing(null);
-                    setAction({ planId, action: next });
-                  }}
-                  onUnlinkPayoff={(planId, settlementId) => void unlinkPayoffAction(planId, settlementId)}
-            onUndoPayoff={(planId, settlementId) => void undoPayoffAction(planId, settlementId)}
-                />
-              ))}
-            </section>
+          {activePlans.map(renderPlan)}
+          {historyPlans.length > 0 && (
+            <details className="mt-5">
+              <summary className="min-h-11 cursor-pointer border-b border-rule pb-1 font-hand text-xl text-ink-2">{t.daftarHistory} · {historyPlans.length}</summary>
+              {historyPlans.map(renderPlan)}
+            </details>
           )}
         </>
-      )}
+      ))}
 
-      <StatementSection plans={plans} today={today} lang={lang} t={t} data={statementsQuery.currentData} />
-
-      <GameyaSection
+      {chapter === "gameya" && <GameyaSection
         plans={gameyas}
         today={today}
         t={t}
         lang={lang}
         onPay={(planId, rowId) => setPaying({ planId, rowId })}
-      />
+        highlightedId={highlightedRecord?.startsWith("gameya-") ? Number(highlightedRecord.slice(7)) : null}
+        onCreated={(id) => { if (id) setHighlightedRecord(`gameya-${id}`); }}
+        expandedId={expandedGameyaId}
+        onExpandedChange={toggleGameya}
+        draftOpen={gameyaDraftOpen}
+        onDraftChange={setGameyaDraftOpen}
+      />}
 
       {paying && payingPlan && (
         <PaymentSheet
@@ -931,26 +1047,24 @@ export function DaftarView({ today }: { today: string }) {
         />
       )}
 
-      <section aria-labelledby="daftar-debts" className="mt-10">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pb-1">
-          <span id="daftar-debts" className="relative font-hand text-xl">
-            {t.debtSection}
-            <svg aria-hidden viewBox="0 0 100 10" preserveAspectRatio="none" className="absolute -bottom-1 start-0 h-2 w-full text-margin">
-              <path d="M2 7Q41 -1 98 4Q63 4 21 9" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-            </svg>
-          </span>
+      {chapter === "debts" && <section aria-labelledby="daftar-debts" className="mt-6">
+        <div id="daftar-debts" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pb-1">
           <button
             type="button"
             className="ms-auto min-h-11 font-hand text-lg text-blue"
-            onClick={() => setShowDebtForm((value) => !value)}
+            onClick={toggleDebtForm}
           >
             {t.debtNew}
           </button>
         </div>
-        <p className="mt-2 max-w-prose text-sm text-ink-2">{t.debtSectionIntro}</p>
 
         {showDebtForm && (
-          <DebtForm t={t} onDone={() => setShowDebtForm(false)} />
+          <DebtForm
+            key={editingDebt ?? "new"}
+            t={t}
+            debt={editingDebt === null ? undefined : debtList.find((debt) => debt.id === editingDebt)}
+            onDone={(id) => { setShowDebtForm(false); setEditingDebt(null); if (id) setHighlightedRecord(`debt-${id}`); }}
+          />
         )}
 
         {schedulingDebtRow && (
@@ -964,7 +1078,7 @@ export function DaftarView({ today }: { today: string }) {
           />
         )}
 
-        {!debts || debtsQuery.isError ? (
+        {!showDebtForm && !schedulingDebtRow && (!debts || debtsQuery.isError ? (
           <QueryStatus lang={lang} requests={[[t.debtSection, debtsQuery]]} />
         ) : debtList.length === 0 ? (
           <div className="py-10">
@@ -973,87 +1087,16 @@ export function DaftarView({ today }: { today: string }) {
           </div>
         ) : (
           <>
-            {debts && debts.totalOwed > 0 && (
-              <p className="mt-2 text-sm text-ink-2">
-                {t.debtTotalOwed} <Money value={debts.totalOwed} lang={lang} />
-                {debts.paidThisCycle > 0 && (
-                  <>
-                    {" · "}
-                    {t.debtThisCycle} <Money value={debts.paidThisCycle} lang={lang} />
-                  </>
-                )}
-                {debts.reservedThisCycle > 0 && (
-                  <>
-                    {" · "}
-                    {t.debtReservedLabel} <Money value={debts.reservedThisCycle} lang={lang} />
-                  </>
-                )}
-              </p>
-            )}
-            {scheduledDebts.length > 0 && (
-              <section aria-labelledby="daftar-scheduled-debts" className="mt-3">
-                <h3 id="daftar-scheduled-debts" className="border-b border-rule pb-1 font-hand text-xl text-ink-2">
-                  {t.debtScheduled}
-                </h3>
-                {scheduledDebts.map((debt) => (
-                  <DebtCard
-                    key={debt.id}
-                    debt={debt}
-                    t={t}
-                    lang={lang}
-                    onPay={(debtId) => setPayingDebt(debtId)}
-                    onLink={(debtId) => setLinkingDebt(debtId)}
-                    onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
-                    onSchedule={(debtId) => setSchedulingDebt(debtId)}
-                    onWaive={(debtId) => setWaivingDebt(debtId)}
-                    onMatchDeposit={setDepositDebtId}
-                    onConvertReceipt={convertToIncome}
-                    onRecordReceipt={(debtId) => setReceiptSheet({ debtId })}
-                    onEditReceipt={(receipt) => setReceiptSheet({ debtId: receipt.debtId, receipt })}
-                    onDeleteReceipt={(receiptId) => void removeDebtReceipt(receiptId)}
-                    onRestoreReceipt={(receiptId) => void bringBackDebtReceipt(receiptId)}
-                    onSkipReceipt={(debtId) => setSkippedReceipts((current) => new Set(current).add(debtId))}
-                    receiptSkipped={skippedReceipts.has(debt.id)}
-                  />
-                ))}
-              </section>
-            )}
-            {flexibleDebts.length > 0 && (
-              <section
-                aria-labelledby={scheduledDebts.length > 0 ? "daftar-flexible-debts" : undefined}
-                className="mt-3"
-              >
-                {scheduledDebts.length > 0 && (
-                  <h3 id="daftar-flexible-debts" className="border-b border-rule pb-1 font-hand text-xl text-ink-2">
-                    {t.debtFlexible}
-                  </h3>
-                )}
-                {flexibleDebts.map((debt) => (
-                  <DebtCard
-                    key={debt.id}
-                    debt={debt}
-                    t={t}
-                    lang={lang}
-                    onPay={(debtId) => setPayingDebt(debtId)}
-                    onLink={(debtId) => setLinkingDebt(debtId)}
-                    onUnlink={(repaymentId) => void unlinkDebtRepayment(repaymentId)}
-                    onSchedule={(debtId) => setSchedulingDebt(debtId)}
-                    onWaive={(debtId) => setWaivingDebt(debtId)}
-                    onMatchDeposit={setDepositDebtId}
-                    onConvertReceipt={convertToIncome}
-                    onRecordReceipt={(debtId) => setReceiptSheet({ debtId })}
-                    onEditReceipt={(receipt) => setReceiptSheet({ debtId: receipt.debtId, receipt })}
-                    onDeleteReceipt={(receiptId) => void removeDebtReceipt(receiptId)}
-                    onRestoreReceipt={(receiptId) => void bringBackDebtReceipt(receiptId)}
-                    onSkipReceipt={(debtId) => setSkippedReceipts((current) => new Set(current).add(debtId))}
-                    receiptSkipped={skippedReceipts.has(debt.id)}
-                  />
-                ))}
-              </section>
+            {activeDebts.map(renderDebtCard)}
+            {historyDebts.length > 0 && (
+              <details className="mt-4">
+                <summary className="min-h-11 cursor-pointer border-b border-rule pb-1 font-hand text-xl text-ink-2">{t.daftarHistory} · {historyDebts.length}</summary>
+                {historyDebts.map(renderDebtCard)}
+              </details>
             )}
           </>
-        )}
-      </section>
+        ))}
+      </section>}
 
       {payingDebtRow && (
         <DebtPaymentSheet

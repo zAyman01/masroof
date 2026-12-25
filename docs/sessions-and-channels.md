@@ -8,7 +8,7 @@ Keep a session across browser restarts for 30 days since last activity, with an 
 
 ## Failed requests
 
-Dashboard, Ledger, Insights, Installments and Statements must distinguish loading, successful empty results and failed requests. Provide Retry on failure. A month with a successful count and failed rows must show a row-loading error while preserving the count.
+Dashboard, Ledger, Insights and the Daftar chapters must distinguish loading, successful empty results and failed requests. Provide Retry on failure. A month with a successful count and failed rows must show a row-loading error while preserving the count.
 
 ## Channels → Manage
 

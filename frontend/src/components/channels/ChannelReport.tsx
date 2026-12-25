@@ -44,7 +44,6 @@ export function ChannelReport({ t, lang, overview }: { t: Dict; lang: Lang; over
                   <dd className="num text-ink">{money(channel.borrowedIn)}</dd>
                 </div>
                 {channel.gameyaIn ? <div className="flex justify-between gap-2"><dt>{t.gameyaChannelIn}</dt><dd className="num">{money(channel.gameyaIn)}</dd></div> : null}
-                {channel.statementDebit ? <div className="flex justify-between gap-2"><dt>{t.statementChannelOut}</dt><dd className="num">{money(channel.statementDebit)}</dd></div> : null}
                 <div className="flex justify-between gap-2">
                   <dt>{t.channelSpending}</dt>
                   <dd className="num text-ink">{money(channel.expenses)}</dd>
@@ -81,7 +80,6 @@ export function ChannelReport({ t, lang, overview }: { t: Dict; lang: Lang; over
               <th className="p-2 text-end">{t.transfersOut}</th>
               <th className="p-2 text-end">{t.borrowedMoneyIn}</th>
               <th className="p-2 text-end">{t.gameyaChannelIn}</th>
-              <th className="p-2 text-end">{t.statementChannelOut}</th>
               <th className="p-2 text-end">{t.channelSpending}</th>
               <th className="p-2 text-end">{t.channelRemaining}</th>
             </tr>
@@ -105,7 +103,6 @@ export function ChannelReport({ t, lang, overview }: { t: Dict; lang: Lang; over
                   <td className="num p-2 text-end">{money(channel.transfersOut)}</td>
                   <td className="num p-2 text-end">{money(channel.borrowedIn)}</td>
                   <td className="num p-2 text-end">{money(channel.gameyaIn ?? 0)}</td>
-                  <td className="num p-2 text-end">{money(channel.statementDebit ?? 0)}</td>
                   <td className="num p-2 text-end">{money(channel.expenses)}</td>
                   <td className="num p-2 text-end font-semibold">
                     {money(channel.remaining)}
@@ -121,7 +118,6 @@ export function ChannelReport({ t, lang, overview }: { t: Dict; lang: Lang; over
               <td className="p-2 text-end">–</td>
               <td className="p-2 text-end">–</td>
               <td className="p-2 text-end">–</td>
-              <td className="p-2 text-end">–</td>
               <td className="num p-2 text-end">{money(overview.unassigned.expenses)}</td>
               <td className="num p-2 text-end">{money(overview.unassigned.remaining)}</td>
             </tr>
@@ -132,7 +128,6 @@ export function ChannelReport({ t, lang, overview }: { t: Dict; lang: Lang; over
               <td className="p-2 text-end">–</td>
               <td className="num p-2 text-end">{money(overview.totals.borrowedIn)}</td>
               <td className="num p-2 text-end">{money(overview.channels.reduce((n, c) => n + (c.gameyaIn ?? 0), 0))}</td>
-              <td className="num p-2 text-end">{money(overview.channels.reduce((n, c) => n + (c.statementDebit ?? 0), 0))}</td>
               <td className="num p-2 text-end">{money(overview.totals.expenses)}</td>
               <td className="num p-2 text-end">{money(overview.totals.remaining)}</td>
             </tr>

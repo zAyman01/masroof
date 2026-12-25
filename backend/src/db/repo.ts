@@ -32,6 +32,7 @@ export type {
   BorrowedMoneyReceipt,
   BorrowedMoneyReceiptPatch,
   PersonalDebt,
+  PersonalDebtPatch,
   PersonalDebtRepaymentOrigin,
   PersonalDebtRepaymentRow,
   PersonalDebtSchedule,
@@ -84,6 +85,7 @@ import type {
   BorrowedMoneyReceipt,
   BorrowedMoneyReceiptPatch,
   PersonalDebt,
+  PersonalDebtPatch,
   PersonalDebtRepaymentRow,
   PersonalDebtSchedule,
   PersonalDebtScheduleRow,
@@ -451,19 +453,8 @@ export function deleteInstallmentSettlement(db: Db, userId: number, id: number):
   return db.deleteInstallmentSettlement(userId, id);
 }
 
-export async function listInstallmentSettlementAllocations(db: Db, userId: number, settlementId?: number): Promise<InstallmentSettlementAllocation[]> {
-  const rows = await db.listInstallmentSettlementAllocations(userId, settlementId);
-  if (settlementId !== undefined) return rows;
-  // A paid statement allocates its one Ledger payment across the matched rows.
-  for (const bill of await db.listStatements(userId)) {
-    const payment = bill.payment;
-    if (!payment || payment.transactionId == null) continue;
-    for (const match of bill.matches) rows.push({
-      id: -match.rowId, settlementId: -bill.id, scheduleId: match.rowId, amount: match.amount,
-      transactionId: payment.transactionId, date: payment.date, txnDeletedAt: null,
-    });
-  }
-  return rows;
+export function listInstallmentSettlementAllocations(db: Db, userId: number, settlementId?: number): Promise<InstallmentSettlementAllocation[]> {
+  return db.listInstallmentSettlementAllocations(userId, settlementId);
 }
 
 export function insertInstallmentSettlementAllocations(db: Db, userId: number, rows: NewInstallmentSettlementAllocation[]): Promise<void> {
@@ -495,6 +486,15 @@ export function getPersonalDebt(db: Db, userId: number, id: number): Promise<Per
 
 export function insertPersonalDebt(db: Db, userId: number, debt: NewPersonalDebt): Promise<number> {
   return db.insertPersonalDebt(userId, debt);
+}
+
+export function updatePersonalDebt(
+  db: Db,
+  userId: number,
+  id: number,
+  patch: PersonalDebtPatch,
+): Promise<boolean> {
+  return db.updatePersonalDebt(userId, id, patch);
 }
 
 /** The repayments of the user's debts, oldest first. */

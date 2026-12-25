@@ -21,8 +21,10 @@ import {
   syncDebtRepaymentAmount,
   undoDebtRepayment,
   unlinkDebtRepayment,
+  updatePersonalDebt,
   type NewPersonalDebtInput,
 } from "./debts";
+import { schedulePersonalDebt } from "./debt-schedule";
 import { buildSnapshot } from "./ledger";
 
 const TODAY = "2027-01-10"; // payday 25 -> cycle 2026-12-25 .. 2027-01-24
@@ -548,5 +550,90 @@ describe("the Ledger flow", () => {
       paidAmount: 750_000,
       remainingAmount: 50_000,
     });
+  });
+});
+
+describe("a debt's repay-by reminder", () => {
+  it("refuses to lower a debt below its still-standing schedule", async () => {
+    const created = await debt();
+    await schedulePersonalDebt(
+      db,
+      userId,
+      created.id,
+      {
+        schedule: [
+          { dueDate: "2027-01-20", plannedAmount: 400_000 },
+          { dueDate: "2027-02-20", plannedAmount: 400_000 },
+        ],
+        total: 800_000,
+        finishDate: "2027-02-20",
+      },
+      TODAY,
+    );
+
+    await expect(
+      updatePersonalDebt(db, userId, created.id, { originalAmount: 500_000 }, TODAY),
+    ).rejects.toThrow("amount is below the outstanding scheduled dues");
+    expect((await listDebts(db, userId, TODAY)).debts[0]).toMatchObject({ originalAmount: 800_000 });
+    await repay(created.id);
+    await expect(updatePersonalDebt(db, userId, created.id, { originalAmount: 799_999 }, TODAY))
+      .rejects.toThrow("amount is below the outstanding scheduled dues");
+    await updatePersonalDebt(db, userId, created.id, { originalAmount: 900_000 }, TODAY);
+    expect((await listDebts(db, userId, TODAY)).debts[0]).toMatchObject({
+      remainingAmount: 780_000,
+      schedule: { unpaidAmount: 680_000 },
+    });
+  });
+
+  it("stores an optional date, allows one that already passed, and clears it", async () => {
+    const created = await createPersonalDebt(db, userId, {
+      name: "Ahmed",
+      originalAmount: 800_000,
+      repayByDate: "2026-12-01",
+    });
+    expect(created.repayByDate).toBe("2026-12-01");
+
+    const moved = await updatePersonalDebt(db, userId, created.id, { repayByDate: "2027-02-01" }, TODAY);
+    expect(moved.repayByDate).toBe("2027-02-01");
+
+    const cleared = await updatePersonalDebt(db, userId, created.id, { repayByDate: null }, TODAY);
+    expect(cleared.repayByDate).toBeNull();
+    expect((await listDebts(db, userId, TODAY)).debts[0]!.repayByDate).toBeNull();
+  });
+
+  it("never reserves money or moves Safe-to-Spend", async () => {
+    const before = safeToSpend(await buildSnapshot(db, userId, TODAY));
+    const created = await createPersonalDebt(db, userId, {
+      name: "Ahmed",
+      originalAmount: 800_000,
+      repayByDate: "2026-12-01",
+    });
+    const view = await listDebts(db, userId, TODAY);
+    expect(view.reservedThisCycle).toBe(0);
+    expect(view.nextDue).toBeNull();
+    expect(view.debts[0]!.schedule).toBeNull();
+    expect(safeToSpend(await buildSnapshot(db, userId, TODAY))).toEqual(before);
+
+    await updatePersonalDebt(db, userId, created.id, { repayByDate: "2027-01-11" }, TODAY);
+    const after = await listDebts(db, userId, TODAY);
+    expect(after.reservedThisCycle).toBe(0);
+    expect(safeToSpend(await buildSnapshot(db, userId, TODAY))).toEqual(before);
+  });
+
+  it("refuses an impossible date and an amount below what was already repaid", async () => {
+    const created = await debt();
+    await expect(
+      createPersonalDebt(db, userId, { name: "Ahmed", originalAmount: 100, repayByDate: "2027-02-30" }),
+    ).rejects.toBeInstanceOf(DebtValidationError);
+    await expect(
+      updatePersonalDebt(db, userId, created.id, { repayByDate: "not-a-date" }, TODAY),
+    ).rejects.toBeInstanceOf(DebtValidationError);
+    await repay(created.id, { amount: 120_000 });
+    await expect(
+      updatePersonalDebt(db, userId, created.id, { originalAmount: 100_000 }, TODAY),
+    ).rejects.toBeInstanceOf(DebtValidationError);
+    await expect(
+      updatePersonalDebt(db, userId, 9999, { name: "Nobody" }, TODAY),
+    ).rejects.toBeInstanceOf(DebtNotFoundError);
   });
 });

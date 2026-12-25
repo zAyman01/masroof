@@ -32,7 +32,7 @@ export const incomeApi = apiSlice.injectEndpoints({
       query: (body) => ({ url: incomeUrl, method: "PATCH", body }),
       invalidatesTags: (_saved, error) => error ? [] : [
         "Channels", "Splits", "Profile", "Settings", "Dashboard", "Ledger",
-        "Insights", "Goals", "Statements", "Installments", "Debts",
+        "Insights", "Goals", "Installments", "Debts",
       ],
     }),
   }),

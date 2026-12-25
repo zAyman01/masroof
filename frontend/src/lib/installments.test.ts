@@ -110,6 +110,15 @@ describe("schedule drafts", () => {
     expect(last[last.length - 1]!.dueDate).toBe("2027-06-30");
   });
 
+  it("keeps an inline due date and unequal amount together when the regular amount changes", () => {
+    const base = equalDrafts("2027-01-31", 2, 100_000);
+    const edited = { ...base[1]!, dueDate: "2027-03-02", amount: 50_000 };
+    const changes = draftOverrides(base, [base[0]!, edited]);
+    expect(draftRows(equalDrafts("2027-01-31", 2, 120_000), changes)).toEqual([
+      { dueDate: "2027-01-31", amount: 120_000 }, edited,
+    ]);
+  });
+
   it("keeps the changes on top of the equal rows", () => {
     const base = equalDrafts("2027-01-31", 6, 100_000);
     const rows = applyDraftChange(base, { index: 0, scope: "one", amount: 150_000 });

@@ -1,24 +1,20 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { Money } from "@/components/Money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
 import { fill } from "@/lib/insights";
-import { applyDraftChange, draftTotal, namedDate, type ScheduleDraft } from "@/lib/installments";
+import { draftTotal, isScheduleDate, namedDate, type ScheduleDraft } from "@/lib/installments";
 import type { Dict, Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
  * The schedule being entered: every payment with its date and amount.
  *
- * The amount changes inline or through the First / Last / dated shortcuts, and the total and the
- * last date follow every change. The changed payments are highlighted, and one of them can go back
- * to the regular amount.
+ * The amount changes inline, and the total and last date follow every change.
  */
 export function ScheduleEditor({
   t,
@@ -40,35 +36,17 @@ export function ScheduleEditor({
   /** Told when a payment has no usable amount yet, so the review can wait. */
   onValidityChange?: (invalid: boolean) => void;
 }) {
-  const ids = useId();
-  const [targetChoice, setTargetChoice] = useState(0);
-  const [shortcutText, setShortcutText] = useState("");
   /** The payment being typed in, with the text as typed. */
   const [editing, setEditing] = useState<{ index: number; text: string } | null>(null);
-  const shortcutAmount = egpTextToPiasters(shortcutText);
   const total = draftTotal(rows);
   const last = rows[rows.length - 1];
-  /** The chosen payment, kept inside the schedule when the count changes. */
-  const target = Math.min(targetChoice, Math.max(0, rows.length - 1));
-  /** The amount typed in a payment cannot be read. */
-  const broken = editing !== null && editing.text !== "" && egpTextToPiasters(editing.text) === null;
-  /** The amount of a payment is still being typed. */
-  const typing = editing !== null && editing.text === "";
-  const invalid = rows.some((row) => row.amount <= 0) || broken || typing || (shortcutText !== "" && shortcutAmount === null);
+  const badDates = rows.map((row, index) => !isScheduleDate(row.dueDate)
+    || (index > 0 && row.dueDate <= rows[index - 1]!.dueDate));
+  const invalid = rows.some((row) => row.amount <= 0) || badDates.includes(true);
 
   useEffect(() => {
     onValidityChange?.(invalid);
   }, [invalid, onValidityChange]);
-
-  function apply(index: number, scope: "one" | "from", amount: number) {
-    onChange(applyDraftChange(rows, { index, scope, amount }));
-  }
-
-  function applyShortcut(scope: "one" | "from") {
-    if (shortcutAmount === null) return;
-    apply(target, scope, shortcutAmount);
-    setShortcutText("");
-  }
 
   function resetRow(index: number) {
     onChange(rows.map((row, position) => (position === index ? { ...row, amount: regularAmount } : row)));
@@ -89,7 +67,7 @@ export function ScheduleEditor({
         </div>
         <div className="text-end">
           <p className="kicker">{t.daftarFinalDate}</p>
-          <p className="font-semibold">{last ? <bdi>{namedDate(last.dueDate, lang)}</bdi> : "—"}</p>
+          <p className="font-semibold">{last && !badDates.includes(true) ? <bdi>{namedDate(last.dueDate, lang)}</bdi> : "—"}</p>
         </div>
       </div>
 
@@ -98,7 +76,7 @@ export function ScheduleEditor({
         <Button
           type="button"
           variant="link"
-          className="min-h-9 px-0 text-sm text-blue"
+          className="min-h-11 px-0 text-sm text-blue"
           onClick={() => {
             onChange(rows.map((row) => ({ ...row, amount: regularAmount })));
             setEditing(null);
@@ -108,105 +86,32 @@ export function ScheduleEditor({
         </Button>
       </div>
 
-      <details className="rounded-sm border border-rule bg-green-soft/40 p-3">
-        <summary className="cursor-pointer font-display text-lg font-bold">{t.daftarShortcutsTitle}</summary>
-        <div className="mt-3 space-y-3">
-          <div className="grid gap-2 sm:grid-cols-3">
-            <Button
-              type="button"
-              variant={target === 0 ? "default" : "outline"}
-              aria-pressed={target === 0}
-              onClick={() => setTargetChoice(0)}
-            >
-              {t.daftarFirstPayment}
-            </Button>
-            <div>
-              <Label htmlFor={`${ids}-target`} className="sr-only">
-                {t.daftarChoosePayment}
-              </Label>
-              <NativeSelect
-                id={`${ids}-target`}
-                value={target}
-                onChange={(event) => setTargetChoice(Number(event.target.value))}
-              >
-                {rows.map((row, index) => (
-                  <option key={row.id ?? `${row.dueDate}-${index}`} value={index}>
-                    {index + 1} · {namedDate(row.dueDate, lang)}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-            <Button
-              type="button"
-              variant={target === rows.length - 1 ? "default" : "outline"}
-              aria-pressed={target === rows.length - 1}
-              onClick={() => setTargetChoice(rows.length - 1)}
-            >
-              {t.daftarLastPayment}
-            </Button>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-shortcut`}>{t.daftarNewAmount}</Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id={`${ids}-shortcut`}
-                className="num h-11"
-                inputMode="decimal"
-                value={shortcutText}
-                placeholder={t.placeholderAmount}
-                aria-invalid={shortcutText !== "" && shortcutAmount === null ? true : undefined}
-                onChange={(event) => setShortcutText(event.target.value)}
-              />
-              <Button
-                type="button"
-                className="h-11 shrink-0"
-                disabled={shortcutAmount === null}
-                onClick={() => applyShortcut("one")}
-              >
-                {t.daftarApply}
-              </Button>
-            </div>
-            {rows.length > 1 && (
-              <Button
-                type="button"
-                variant="link"
-                className="min-h-9 px-0 text-sm text-blue"
-                disabled={shortcutAmount === null}
-                onClick={() => applyShortcut("from")}
-              >
-                {t.daftarFromHere}
-              </Button>
-            )}
-            {shortcutText !== "" && shortcutAmount === null && (
-              <p role="alert" className="text-sm text-margin">
-                {t.daftarErrAmount}
-              </p>
-            )}
-          </div>
-        </div>
-      </details>
-
-      <ol className="space-y-1">
+      <ol className="max-h-[18rem] space-y-1 overflow-y-auto overscroll-contain pe-2">
         {rows.map((row, index) => {
           const isChanged = changed[index] === true;
-          const isBroken = broken && editing?.index === index;
+          const isBroken = row.amount <= 0;
           const text = editing?.index === index ? editing.text : piastersToEgpText(row.amount);
           const canReset = row.amount !== regularAmount || isBroken;
           return (
             <li
-              key={row.id ?? `${row.dueDate}-${index}`}
+              key={row.id ?? `new-${index}`}
               className={cn(
-                "grid grid-cols-[1.5rem_1fr_auto] items-center gap-2 rounded-sm border-b border-rule/70 px-1 py-1.5",
+                "grid grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-2 rounded-sm border-b border-rule/70 px-1 py-1.5 sm:grid-cols-[1.5rem_1fr_auto]",
                 isChanged && "bg-note/30",
               )}
             >
               <span className="num text-sm text-ink-2">{index + 1}</span>
-              <bdi className="text-sm">{namedDate(row.dueDate, lang)}</bdi>
-              <div className="flex items-center gap-1">
+              {index === 0 ? <bdi className="text-sm">{namedDate(row.dueDate, lang)}</bdi> : <div>
+                <Input type="date" className="num h-11 min-w-0" aria-label={`${t.daftarHomeDue} ${index + 1}`}
+                  aria-invalid={badDates[index] || undefined} value={row.dueDate}
+                  onChange={(event) => onChange(rows.map((item, position) => position === index
+                    ? { ...item, dueDate: event.target.value } : item))} />
+                {badDates[index] && <p role="alert" className="text-sm text-margin">{t.daftarDateOrder}</p>}
+              </div>}
+              <div className="col-start-2 flex items-center gap-1 sm:col-start-3">
                 <Input
                   aria-label={`${t.daftarPayRow} ${index + 1}`}
-                  className="num h-10 w-28 text-end"
+                  className="num h-11 w-28 text-end"
                   inputMode="decimal"
                   value={text}
                   aria-invalid={isBroken ? true : undefined}
@@ -215,7 +120,7 @@ export function ScheduleEditor({
                     const next = event.target.value;
                     setEditing({ index, text: next });
                     const amount = egpTextToPiasters(next);
-                    if (amount !== null) apply(index, "one", amount);
+                    onChange(rows.map((item, position) => position === index ? { ...item, amount: amount ?? 0 } : item));
                   }}
                   onBlur={() => {
                     // A half-typed amount stays visible, so the user can finish it.
@@ -228,6 +133,7 @@ export function ScheduleEditor({
                     type="button"
                     variant="ghost"
                     size="icon"
+                    className="size-11"
                     aria-label={t.daftarResetPayment}
                     onClick={() => resetRow(index)}
                   >
@@ -236,7 +142,7 @@ export function ScheduleEditor({
                 )}
               </div>
               {isBroken && (
-                <p role="alert" className="col-span-3 text-sm text-margin">
+                <p role="alert" className="col-span-full text-sm text-margin">
                   {t.daftarErrAmount}
                 </p>
               )}

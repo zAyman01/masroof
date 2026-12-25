@@ -69,7 +69,7 @@ import {
 } from "./channel-ledger";
 import { buildSnapshot } from "./ledger";
 import { linkedExpenseIds } from "./debt-state";
-import { listContributionAllocations, pendingStatementAmount, InstallmentValidationError, linkedRowRoom, toInstallmentsState } from "./installment-state";
+import { listContributionAllocations, InstallmentValidationError, linkedRowRoom, toInstallmentsState } from "./installment-state";
 import type { InstallmentAttribution } from "./installment-state";
 
 export { InstallmentValidationError };
@@ -501,10 +501,7 @@ export async function listDaftar(db: Db, userId: number, today: string): Promise
     listContributionAllocations(db, userId),
   ]);
   const cycle = userCycle(today, user);
-  const impact = installmentImpact({
-    ...toInstallmentsState(rows, payments, { allocations, cancellations }),
-    statements: await db.listStatements(userId),
-  }, cycle, today);
+  const impact = installmentImpact(toInstallmentsState(rows, payments, { allocations, cancellations }), cycle, today);
   const planIdByRow = new Map(rows.map((row) => [row.id, row.planId]));
   const rowsByPlan = new Map<number, ScheduledInstallment[]>();
   for (const row of rows) {
@@ -801,13 +798,20 @@ export async function updateInstallmentPlan(
     if (!plan) throw new InstallmentNotFoundError();
     const rows = await listScheduledInstallments(tx, userId, planId);
     const payments = await listInstallmentPayments(tx, userId, planId);
-    await assertNoStatementMatches(tx, userId, rows);
     // The payoffs count as payments: a row a payoff settled is settled, not editable.
     const allocations = await planAllocations(tx, userId, planId, rows);
     const paid = paidByRow(toInstallmentsState(rows, payments, { allocations }).payments);
     const preserved = rows.filter((row) => (paid.get(row.id) ?? 0) > 0);
     const editable = rows.filter((row) => (paid.get(row.id) ?? 0) === 0);
-    if (editable.length === 0) throw new InstallmentValidationError("a settled plan is read-only");
+    if (
+      editable.length === 0 &&
+      preserved.every((row) => (paid.get(row.id) ?? 0) >= row.plannedAmount)
+    ) {
+      throw new InstallmentValidationError("a settled plan is read-only");
+    }
+    if (editable.length === 0 && input.schedule !== undefined) {
+      throw new InstallmentValidationError("paid payment terms cannot be changed");
+    }
     // A cancelled plan is read-only until it is restored: no edit brings it back.
     if (await currentCancellation(tx, userId, planId)) {
       throw new InstallmentValidationError("this plan is cancelled; restore it before editing it");
@@ -861,10 +865,14 @@ export async function updateInstallmentPlan(
     const notes = optionalText(input.notes, MAX_NOTES);
     if (notes !== undefined) patch.notes = notes;
 
-    const submitted = byDate(
-      input.schedule ?? editable.map((row) => ({ id: row.id, dueDate: row.dueDate, plannedAmount: row.plannedAmount })),
-    );
-    validateSchedule(submitted.map((row) => ({ dueDate: row.dueDate, plannedAmount: row.plannedAmount })));
+    const submitted = editable.length === 0
+      ? []
+      : byDate(
+          input.schedule ?? editable.map((row) => ({ id: row.id, dueDate: row.dueDate, plannedAmount: row.plannedAmount })),
+        );
+    if (editable.length > 0) {
+      validateSchedule(submitted.map((row) => ({ dueDate: row.dueDate, plannedAmount: row.plannedAmount })));
+    }
     const editableIds = new Set(editable.map((row) => row.id));
     const keptIds = new Set<number>();
     for (const row of submitted) {
@@ -986,7 +994,7 @@ async function loadPlanState(db: Db, userId: number, plan: InstallmentPlan, rowI
   const target = rowId === undefined ? nextUnpaidRow(state.rows, state.payments) : rows.find((row) => row.id === rowId && row.voidedAt === null) ?? null;
   if (!target) throw new InstallmentValidationError("no unpaid installment");
   const paidAmount = paid.get(target.id) ?? 0;
-  const unpaid = unpaidPortion(target.plannedAmount, paidAmount + await pendingStatementAmount(db, userId, target.id));
+  const unpaid = unpaidPortion(target.plannedAmount, paidAmount);
   if (unpaid <= 0) throw new InstallmentValidationError("installment is already settled");
   return { state, target, paidAmount, unpaid };
 }
@@ -1264,7 +1272,7 @@ export async function listLinkableExpenses(
   const target = input.rowId === undefined
     ? nextUnpaidRow(state.rows, state.payments)
     : state.rows.find((row) => row.id === input.rowId && !row.voided) ?? null;
-  const unpaid = target ? unpaidPortion(target.plannedAmount, (paid.get(target.id) ?? 0) + await pendingStatementAmount(db, userId, target.id)) : 0;
+  const unpaid = target ? unpaidPortion(target.plannedAmount, paid.get(target.id) ?? 0) : 0;
 
   const [txns, lookups, linked] = await Promise.all([
     listTxns(db, userId, ALL_DATES.from, ALL_DATES.to),
@@ -1374,9 +1382,6 @@ export async function linkInstallmentExpense(
     const expense = await getTxn(tx, userId, input.transactionId);
     if (!expense || expense.type !== "expense") throw new InstallmentNotFoundError("the expense is not the user's");
     // One expense pays one plan: an expense that already paid a plan off cannot pay another row.
-    if ((await tx.listStatements(userId)).some(bill => bill.payment?.transactionId === input.transactionId)) {
-      throw new InstallmentValidationError("expense already pays a statement");
-    }
     if (await tx.getInstallmentSettlementByTransaction(userId, input.transactionId)) {
       throw new InstallmentConflictError("this expense already paid an installment plan off");
     }
@@ -1389,7 +1394,7 @@ export async function linkInstallmentExpense(
     // The payoffs count too: a row a payoff settled has nothing left to link.
     const allocations = await planAllocations(tx, userId, planId, rows);
     const paid = paidByRow(toInstallmentsState(rows, payments, { allocations }).payments).get(row.id) ?? 0;
-    const unpaid = unpaidPortion(row.plannedAmount, paid + await pendingStatementAmount(tx, userId, row.id));
+    const unpaid = unpaidPortion(row.plannedAmount, paid);
     // The same expense twice: a retry of the same link returns the link it made, even when the
     // link itself settled the row, and an expense that already pays another installment is refused.
     const existing = await tx.getInstallmentPaymentByTransaction(userId, input.transactionId);
@@ -1587,13 +1592,6 @@ type PlanBundle = {
 };
 
 /** The plan with its rows, its payments, its payoffs and its cancellation periods. */
-async function assertNoStatementMatches(db: Db, userId: number, rows: ScheduledInstallment[]) {
-  const ids = new Set(rows.map(row => row.id));
-  if ((await db.listStatements(userId)).some(bill => bill.matches.some(match => ids.has(match.rowId)))) {
-    throw new InstallmentValidationError("remove statement matches before changing this plan");
-  }
-}
-
 async function loadPlanBundle(db: Db, userId: number, planId: number): Promise<PlanBundle> {
   const [rows, payments, allocations, cancellations, settlements] = await Promise.all([
     listScheduledInstallments(db, userId, planId),
@@ -1603,7 +1601,6 @@ async function loadPlanBundle(db: Db, userId: number, planId: number): Promise<P
     listInstallmentSettlements(db, userId, planId),
   ]);
   const rowIds = new Set(rows.map((row) => row.id));
-  await assertNoStatementMatches(db, userId, rows);
   const mine = allocations.filter((allocation) => rowIds.has(allocation.scheduleId));
   return {
     state: toInstallmentsState(rows, payments, { allocations: mine, cancellations }),

@@ -337,9 +337,12 @@ export type PersonalDebt = {
   originalAmount: Piasters;
   /** The user's own note. A promise or a note is never a payment. */
   notes: string | null;
+  /** An optional informational "Repay by" reminder date. It never reserves money. */
+  repayByDate: string | null;
   createdAt: number;
 };
 export type NewPersonalDebt = Omit<PersonalDebt, "id" | "createdAt">;
+export type PersonalDebtPatch = Partial<Pick<PersonalDebt, "name" | "originalAmount" | "notes" | "repayByDate">>;
 
 /**
  * Where a repayment's expense came from: the debt created it, or the user linked an expense that
@@ -803,6 +806,7 @@ export interface Db {
   listPersonalDebts(userId: number): Promise<PersonalDebt[]>;
   getPersonalDebt(userId: number, id: number): Promise<PersonalDebt | null>;
   insertPersonalDebt(userId: number, debt: NewPersonalDebt): Promise<number>;
+  updatePersonalDebt(userId: number, id: number, patch: PersonalDebtPatch): Promise<boolean>;
   /** The repayments of the user's debts, oldest first. */
   listPersonalDebtRepayments(userId: number, debtId?: number): Promise<PersonalDebtRepaymentRow[]>;
   getPersonalDebtRepayment(userId: number, id: number): Promise<PersonalDebtRepaymentRow | null>;

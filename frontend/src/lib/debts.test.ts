@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { debtBalance, remainingAfterDebtLink, repaymentProblem, repaymentReady } from "./debts";
+import { debtBalance, debtReminderState, remainingAfterDebtLink, repaymentProblem, repaymentReady } from "./debts";
 
 describe("the repayment the user typed", () => {
   it("reads an amount above zero", () => {
@@ -43,5 +43,14 @@ describe("the debt's balance", () => {
   it("never goes below zero after a link", () => {
     expect(remainingAfterDebtLink(680_000, 120_000)).toBe(560_000);
     expect(remainingAfterDebtLink(100_000, 120_000)).toBe(0);
+  });
+});
+
+describe("the informational repay-by reminder", () => {
+  it("warns for overdue dates and dates within seven days, but not after repayment", () => {
+    expect(debtReminderState("2027-01-09", "2027-01-10", false)).toBe("overdue");
+    expect(debtReminderState("2027-01-17", "2027-01-10", false)).toBe("soon");
+    expect(debtReminderState("2027-01-18", "2027-01-10", false)).toBeNull();
+    expect(debtReminderState("2027-01-09", "2027-01-10", true)).toBeNull();
   });
 });

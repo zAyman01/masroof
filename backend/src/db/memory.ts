@@ -39,6 +39,7 @@ import type {
   NewPersonalDebtSchedule,
   NewPersonalDebtScheduleRow,
   PersonalDebt,
+  PersonalDebtPatch,
   PersonalDebtRepaymentOrigin,
   PersonalDebtRepaymentRow,
   PersonalDebtSchedule,
@@ -1053,7 +1054,7 @@ export class MemoryDb implements Db {
       installment_settlements: ["id", "user_id", "plan_id", "transaction_id", "amount", "created_at"],
       installment_settlement_allocations: ["id", "settlement_id", "schedule_id", "amount"],
       fixed_item_retirements: ["id", "user_id", "fixed_item_id", "name", "category_id", "expected_amount", "retired_at", "retired_from", "plan_id", "request_id", "created_at"],
-      personal_debts: ["id", "user_id", "name", "original_amount", "notes", "created_at"],
+      personal_debts: ["id", "user_id", "name", "original_amount", "notes", "repay_by_date", "created_at"],
       personal_debt_repayments: ["id", "debt_id", "transaction_id", "amount", "origin", "created_at"],
       personal_debt_schedules: ["id", "user_id", "debt_id", "activated_on", "baseline_link_id", "created_at"],
       personal_debt_schedule_rows: ["id", "user_id", "schedule_id", "sequence", "due_date", "planned_amount", "waived_on", "waived_at_link_id", "created_at"],
@@ -1280,8 +1281,24 @@ export class MemoryDb implements Db {
 
   async insertPersonalDebt(userId: number, debt: NewPersonalDebt): Promise<number> {
     const id = nextId(this.data.personalDebts);
-    this.data.personalDebts.push({ ...clone(debt), userId, id, createdAt: nowSec() });
+    this.data.personalDebts.push({
+      ...clone(debt),
+      repayByDate: debt.repayByDate ?? null,
+      userId,
+      id,
+      createdAt: nowSec(),
+    });
     return id;
+  }
+
+  async updatePersonalDebt(userId: number, id: number, patch: PersonalDebtPatch): Promise<boolean> {
+    const debt = this.data.personalDebts.find((row) => row.userId === userId && row.id === id);
+    if (!debt) return false;
+    if (patch.name !== undefined) debt.name = patch.name;
+    if (patch.originalAmount !== undefined) debt.originalAmount = patch.originalAmount;
+    if (patch.notes !== undefined) debt.notes = patch.notes;
+    if (patch.repayByDate !== undefined) debt.repayByDate = patch.repayByDate;
+    return true;
   }
 
   private repaymentRow(

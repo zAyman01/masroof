@@ -59,6 +59,7 @@ import type {
   NewPersonalDebtSchedule,
   NewPersonalDebtScheduleRow,
   PersonalDebt,
+  PersonalDebtPatch,
   PersonalDebtRepaymentRow,
   PersonalDebtSchedule,
   PersonalDebtScheduleRow,
@@ -188,6 +189,7 @@ function toPersonalDebt(row: {
   name: string;
   originalAmount: number;
   notes: string | null;
+  repayByDate?: string | null;
   createdAt: number;
 }): PersonalDebt {
   return {
@@ -195,6 +197,7 @@ function toPersonalDebt(row: {
     name: row.name,
     originalAmount: row.originalAmount,
     notes: row.notes,
+    repayByDate: row.repayByDate ?? null,
     createdAt: row.createdAt,
   };
 }
@@ -1679,30 +1682,71 @@ export class PrismaDb implements Db {
    * The tables are added by hand, so the read asks the catalog instead of querying a table that is
    * not there: before the migration no debt was ever created, so the list is empty.
    */
+  private async personalDebtSelect() {
+    const withRepayBy = await this.optionalRelationExists(DEBT_TABLE, "repay_by_date");
+    return withRepayBy
+      ? ({ id: true, name: true, originalAmount: true, notes: true, repayByDate: true, createdAt: true } as const)
+      : ({ id: true, name: true, originalAmount: true, notes: true, createdAt: true } as const);
+  }
+
   async listPersonalDebts(userId: number): Promise<PersonalDebt[]> {
     if (!(await this.optionalRelationExists(DEBT_TABLE, "original_amount"))) return [];
-    const rows = await this.client.personalDebt.findMany({ where: { userId }, orderBy: { id: "asc" } });
+    const rows = await this.client.personalDebt.findMany({
+      where: { userId },
+      orderBy: { id: "asc" },
+      select: await this.personalDebtSelect(),
+    });
     return rows.map(toPersonalDebt);
   }
 
   async getPersonalDebt(userId: number, id: number): Promise<PersonalDebt | null> {
     if (!(await this.optionalRelationExists(DEBT_TABLE, "original_amount"))) return null;
-    const row = await this.client.personalDebt.findFirst({ where: { id, userId } });
+    const row = await this.client.personalDebt.findFirst({
+      where: { id, userId },
+      select: await this.personalDebtSelect(),
+    });
     return row ? toPersonalDebt(row) : null;
   }
 
   async insertPersonalDebt(userId: number, debt: NewPersonalDebt): Promise<number> {
+    const withRepayBy =
+      debt.repayByDate != null && (await this.optionalRelationExists(DEBT_TABLE, "repay_by_date"));
     const row = await this.client.personalDebt.create({
       data: {
         userId,
         name: debt.name,
         originalAmount: debt.originalAmount,
         notes: debt.notes,
+        ...(withRepayBy ? { repayByDate: debt.repayByDate } : {}),
         createdAt: nowSec(),
       },
       select: { id: true },
     });
     return row.id;
+  }
+
+  async updatePersonalDebt(userId: number, id: number, patch: PersonalDebtPatch): Promise<boolean> {
+    if (!(await this.optionalRelationExists(DEBT_TABLE, "original_amount"))) return false;
+    const data: {
+      name?: string;
+      originalAmount?: number;
+      notes?: string | null;
+      repayByDate?: string | null;
+    } = {};
+    if (patch.name !== undefined) data.name = patch.name;
+    if (patch.originalAmount !== undefined) data.originalAmount = patch.originalAmount;
+    if (patch.notes !== undefined) data.notes = patch.notes;
+    if (patch.repayByDate !== undefined) {
+      if (patch.repayByDate !== null && !(await this.optionalRelationExists(DEBT_TABLE, "repay_by_date"))) {
+        throw new Error("personal debt repay-by dates are not available yet");
+      }
+      if (await this.optionalRelationExists(DEBT_TABLE, "repay_by_date")) data.repayByDate = patch.repayByDate;
+    }
+    if (Object.keys(data).length === 0) {
+      return (await this.client.personalDebt.count({ where: { id, userId } })) > 0;
+    }
+    const result = await this.client.personalDebt.updateMany({ where: { id, userId }, data });
+    return result.count > 0;
   }
 
   /**

@@ -584,6 +584,49 @@ describe("entering a schedule", () => {
 });
 
 describe("forward edits", () => {
+  it("allows facts-only edits when every remaining row is partly paid without changing its terms", async () => {
+    const created = await plan({ paymentsRemaining: 1 });
+    const [txnId] = await db.insertTxns(userId, "partly-paid-only", [
+      {
+        date: TODAY,
+        amount: 50_000,
+        type: "expense",
+        categoryId: shoppingId,
+        spendingChannelId: cash,
+        merchantNorm: "phone",
+        note: "",
+        source: "form",
+      },
+    ]);
+    await db.insertInstallmentPayment(userId, { scheduleId: created.rows[0]!.id, transactionId: txnId, amount: 50_000 });
+
+    const updated = await updateInstallmentPlan(
+      db,
+      userId,
+      created.id,
+      { name: "Phone from Ahmed", paidRowIds: [created.rows[0]!.id] },
+      TODAY,
+    );
+
+    expect(updated.name).toBe("Phone from Ahmed");
+    expect(updated.rows).toMatchObject([
+      { id: created.rows[0]!.id, dueDate: created.rows[0]!.dueDate, plannedAmount: 150_000, paidAmount: 50_000, status: "partially_paid" },
+    ]);
+    expect(await listInstallmentPayments(db, userId, created.id)).toHaveLength(1);
+    await expect(
+      updateInstallmentPlan(
+        db,
+        userId,
+        created.id,
+        {
+          paidRowIds: [created.rows[0]!.id],
+          schedule: [{ id: created.rows[0]!.id, dueDate: "2027-02-24", plannedAmount: 150_000 }],
+        },
+        TODAY,
+      ),
+    ).rejects.toThrow("paid payment terms cannot be changed");
+  });
+
   it("changes the unpaid payments only and keeps the settled one", async () => {
     const created = await plan({ paymentsRemaining: 3 });
     await pay(created.id);

@@ -1,4 +1,3 @@
-import type { StatementList, StatementInput, StatementPayment } from "@/services/statements";
 import { createApi, fetchBaseQuery, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
 import { API_URL } from "@/lib/api-url";
 import { isPublicPath } from "@/lib/public-paths";
@@ -10,6 +9,7 @@ import type { SpendingChannelOption } from "@/components/SpendingChannelPicker";
 import type { GoalView } from "@/services/goals";
 import type {
   CreateDebtBody,
+  UpdateDebtBody,
   DebtsDto,
   DebtPaymentPreviewDto,
   DebtReceiptDto,
@@ -203,7 +203,7 @@ async function refreshSession(api: Parameters<typeof rawBaseQuery>[1], extra: Pa
  * retry the request, and only redirect when the server confirms the session is invalid.
  */
 const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (args, api, extra) => {
-  let result = await rawBaseQuery(args, api, extra);
+  const result = await rawBaseQuery(args, api, extra);
   const onPublicPage = typeof window !== "undefined" && isPublicPath(window.location.pathname);
   const url = typeof args === "string" ? args : args.url;
   if (result.error?.status !== 401 || typeof window === "undefined" || onPublicPage || url === "auth/refresh") return result;
@@ -217,7 +217,7 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
 export const apiSlice = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Statements", "Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence", "Installments", "Debts"],
+  tagTypes: ["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence", "Installments", "Debts"],
   endpoints: (builder) => ({
     // ---- reads -------------------------------------------------------------
     profile: builder.query<{ profile: ProfileDto | null }, void>({
@@ -451,30 +451,6 @@ export const apiSlice = createApi({
       query: ({ id, amount }) => ({ url: `goals/${id}/contribute`, method: "POST", body: { amount } }),
       invalidatesTags: ["Goals", "Dashboard", "Channels", "Ledger"],
     }),
-    statements: builder.query<StatementList, void>({
-      query: () => "statements",
-      providesTags: ["Statements", "Installments", "Ledger"],
-    }),
-    saveStatement: builder.mutation<{ ok: true }, StatementInput & { id?: number }>({
-      query: ({ id, ...body }) => ({
-        url: id ? `statements/${id}` : "statements",
-        method: id ? "PUT" : "POST",
-        body,
-      }),
-      invalidatesTags: ["Statements", "Installments", "Dashboard"],
-    }),
-    removeStatement: builder.mutation<{ ok: true }, number>({
-      query: (id) => ({ url: `statements/${id}`, method: "DELETE" }),
-      invalidatesTags: ["Statements", "Installments", "Dashboard"],
-    }),
-    payStatement: builder.mutation<{ ok: true }, StatementPayment & { id: number }>({
-      query: ({ id, ...body }) => ({ url: `statements/${id}/pay`, method: "POST", body }),
-      invalidatesTags: ["Statements", "Installments", "Dashboard", "Channels", "Ledger", "Insights"],
-    }),
-    undoStatement: builder.mutation<{ ok: true }, { id: number; requestId: string }>({
-      query: ({ id, requestId }) => ({ url: `statements/${id}/undo`, method: "POST", body: { requestId } }),
-      invalidatesTags: ["Statements", "Installments", "Dashboard", "Channels", "Ledger", "Insights"],
-    }),
     createGameya: builder.mutation<{ plan: InstallmentPlanDto }, GameyaBody>({
       query: (body) => ({ url: "installments/gameya", method: "POST", body }),
       invalidatesTags: ["Installments", "Dashboard"],
@@ -597,8 +573,12 @@ export const apiSlice = createApi({
       invalidatesTags: ["Installments", "Settings", "Dashboard", "Ledger", "Channels"],
     }),
     /** Creates a debt. No funds are recorded: only what is owed. */
-    createDebt: builder.mutation<{ debt: unknown }, CreateDebtBody>({
+    createDebt: builder.mutation<{ debt: PersonalDebtDto }, CreateDebtBody>({
       query: (body) => ({ url: "debts", method: "POST", body }),
+      invalidatesTags: ["Debts", "Dashboard"],
+    }),
+    updateDebt: builder.mutation<{ debt: PersonalDebtDto }, { debtId: number } & UpdateDebtBody>({
+      query: ({ debtId, ...body }) => ({ url: `debts/${debtId}`, method: "PATCH", body }),
       invalidatesTags: ["Debts", "Dashboard"],
     }),
     /** What a repayment would do. Nothing is written. */
@@ -772,11 +752,6 @@ export const {
   useDeleteRecurringSplitMutation,
   useCreateGoalMutation,
   useContributeGoalMutation,
-  useStatementsQuery,
-  useSaveStatementMutation,
-  useRemoveStatementMutation,
-  usePayStatementMutation,
-  useUndoStatementMutation,
   useCreateGameyaMutation,
   useRecordGameyaPayoutMutation,
   useCompleteGameyaPayoutMutation,
@@ -799,6 +774,7 @@ export const {
   usePreviewFixedItemMoveMutation,
   useMoveFixedItemToInstallmentsMutation,
   useCreateDebtMutation,
+  useUpdateDebtMutation,
   usePreviewDebtRepaymentMutation,
   usePayDebtMutation,
   useLinkDebtExpenseMutation,
