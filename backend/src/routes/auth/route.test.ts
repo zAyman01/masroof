@@ -566,7 +566,7 @@ describe("changing the password", () => {
     await signIn("mona@example.com", NEW_PASSWORD);
   });
 
-  it("keeps this session when the access token was refreshed in the same request", async () => {
+  it("keeps this session after an explicit refresh renews an expired access token", async () => {
     await createVerifiedAccount();
     const cookies = await signIn();
     const refresh = setCookieValue(cookies, REFRESH_COOKIE)!;
@@ -576,13 +576,15 @@ describe("changing the password", () => {
       { authAccountId: row!.authAccountId, sessionId: row!.id },
       { nowSec: Math.floor(Date.now() / 1000) - 1_000, secret: jwtSecret() },
     );
+    const stale = `${SESSION_COOKIE}=${expiredAccess}; ${REFRESH_COOKIE}=${refresh}`;
 
-    const before = await post("/api/auth/password", body, {
-      cookie: `${SESSION_COOKIE}=${expiredAccess}; ${REFRESH_COOKIE}=${refresh}`,
-    });
-    expect(before.status).toBe(200);
-    expect(await before.json()).toEqual({ ok: true });
-    const rotated = activeCookies(before.headers.getSetCookie());
+    const renewed = await post("/api/auth/refresh", {}, { cookie: stale, origin: ORIGIN });
+    expect(renewed.status).toBe(200);
+    const rotated = activeCookies(renewed.headers.getSetCookie());
+
+    const res = await post("/api/auth/password", body, { cookie: rotated, origin: ORIGIN });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
 
     const after = await get("/api/auth/session", { cookie: rotated, origin: ORIGIN });
     expect(after.status).toBe(200);
@@ -677,18 +679,17 @@ describe("cookie-authenticated api requests", () => {
     expect(await res.json()).toEqual({ profile: null });
   });
 
-  it("renews an idle browser with only a refresh cookie once for concurrent requests", async () => {
+  it("renews an idle browser with only a refresh cookie once for concurrent refresh requests", async () => {
     const accountId = await createVerifiedAccount();
     const nowSec = Math.floor(Date.now() / 1000) - 29 * 24 * 60 * 60;
     const idle = await createSession(db, accountId, { nowSec });
     const headers = { cookie: `${REFRESH_COOKIE}=${idle.refreshToken}`, origin: ORIGIN };
-    const requests = await Promise.all([get("/api/auth/session", headers), get("/api/profile", headers)]);
+    const requests = await Promise.all([post("/api/auth/refresh", {}, headers), post("/api/auth/refresh", {}, headers)]);
     const cookies = requests.map((response) => response.headers.getSetCookie());
     expect(requests.map((response) => response.status)).toEqual([200, 200]);
     const successor = setCookieValue(cookies[0], REFRESH_COOKIE);
     expect(successor).toBeTruthy();
     expect(successor).not.toBe(idle.refreshToken);
-    expect(setCookieValue(cookies[1], REFRESH_COOKIE)).toBe(successor);
     expect((await get("/api/profile", { ...headers, cookie: activeCookies(cookies[0]) })).status).toBe(200);
   });
 
@@ -697,42 +698,25 @@ describe("cookie-authenticated api requests", () => {
     const refresh = setCookieValue(await signIn(), REFRESH_COOKIE)!;
     const headers = { cookie: `${REFRESH_COOKIE}=${refresh}`, origin: ORIGIN };
     vi.spyOn(db, "getAuthSessionByTokenHash").mockRejectedValueOnce(new Error("unavailable"));
-    const unavailable = await get("/api/auth/session", headers);
+    const unavailable = await post("/api/auth/refresh", {}, headers);
     expect(unavailable.status).toBe(503);
     expect(unavailable.headers.getSetCookie()).toEqual([]);
-    expect((await get("/api/auth/session", headers)).status).toBe(200);
+    expect((await post("/api/auth/refresh", {}, headers)).status).toBe(200);
   });
 
-  it("rotates an expiring access token and detects refresh-token reuse", async () => {
+  it("does not let a delayed old cookie log out an already-renewed session", async () => {
     const accountId = await createVerifiedAccount();
-    const cookies = await signIn();
-    const refresh = setCookieValue(cookies, REFRESH_COOKIE)!;
-    const row = await db.getAuthSessionByTokenHash(hashToken(refresh));
-    expect(row).not.toBeNull();
+    const nowSec = Math.floor(Date.now() / 1000) - 29 * 24 * 60 * 60;
+    const idle = await createSession(db, accountId, { nowSec });
+    const oldCookie = `${REFRESH_COOKIE}=${idle.refreshToken}`;
+    const renewed = await post("/api/auth/refresh", {}, { cookie: oldCookie, origin: ORIGIN });
+    expect(renewed.status).toBe(200);
+    const renewedCookie = activeCookies(renewed.headers.getSetCookie());
+    expect(renewedCookie).not.toContain(idle.refreshToken);
 
-    const nowSec = Math.floor(Date.now() / 1000);
-    const expiredAccess = await signAccessToken(
-      { authAccountId: accountId, sessionId: row!.id },
-      { nowSec: nowSec - 1_000, secret: jwtSecret() },
-    );
-    const cookie = `${SESSION_COOKIE}=${expiredAccess}; ${REFRESH_COOKIE}=${refresh}`;
-
-    const rotated = await app.request("/api/profile", { headers: { cookie, origin: ORIGIN } });
-    expect(rotated.status).toBe(200);
-    const rotatedCookies = rotated.headers.getSetCookie();
-    const nextRefresh = setCookieValue(rotatedCookies, REFRESH_COOKIE);
-    expect(nextRefresh).toBeTruthy();
-    expect(nextRefresh).not.toBe(refresh);
-
-    // Replaying the already-rotated refresh token revokes the entire family.
-    const reuse = await app.request("/api/profile", { headers: { cookie, origin: ORIGIN } });
-    expect(reuse.status).toBe(401);
-
-    // The session minted moments ago is revoked too.
-    const afterReuse = await app.request("/api/profile", {
-      headers: { cookie: activeCookies(rotatedCookies), origin: ORIGIN },
-    });
-    expect(afterReuse.status).toBe(401);
+    const delayed = await post("/api/auth/refresh", {}, { cookie: oldCookie, origin: ORIGIN });
+    expect(delayed.status).toBe(200);
+    expect((await get("/api/profile", { cookie: renewedCookie, origin: ORIGIN })).status).toBe(200);
   });
 
   it("starts a recovery-safe profile and returns the profile once one exists", async () => {

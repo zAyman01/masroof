@@ -178,21 +178,39 @@ const rawBaseQuery = fetchBaseQuery({
   credentials: "include",
 });
 
+const refreshBaseQuery = fetchBaseQuery({
+  baseUrl: `${API_URL}/api`,
+  credentials: "include",
+  responseHandler: "text",
+});
+
+let refreshing: Promise<boolean | null> | null = null;
+async function refreshSession(api: Parameters<typeof rawBaseQuery>[1], extra: Parameters<typeof rawBaseQuery>[2]) {
+  if (!refreshing) {
+    refreshing = (async () => {
+      const refreshed = await refreshBaseQuery({ url: "auth/refresh", method: "POST" }, api, extra);
+      if (!refreshed.error) return true;
+      return refreshed.error.status === 401 ? false : null;
+    })().finally(() => {
+      refreshing = null;
+    });
+  }
+  return refreshing;
+}
+
 /**
- * A 401 means the session is gone (revoked, signed out elsewhere): ask the API to drop its
- * cookies and send the user to the sign-in page instead of showing a generic error.
- *
- * On a public page a 401 is the normal answer to "who am I" for a signed-out visitor, so it is
- * left alone. Treating it as a lost session there signed the visitor out and reloaded the page,
- * which cancelled an in-flight sign-in and left the user staring at the sign-in form.
+ * A 401 can also mean the access token expired while Render was asleep. Try one explicit refresh,
+ * retry the request, and only redirect when the server confirms the session is invalid.
  */
 const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (args, api, extra) => {
-  const result = await rawBaseQuery(args, api, extra);
+  let result = await rawBaseQuery(args, api, extra);
   const onPublicPage = typeof window !== "undefined" && isPublicPath(window.location.pathname);
-  if (result.error?.status === 401 && typeof window !== "undefined" && !onPublicPage) {
-    void rawBaseQuery({ url: "auth/signout", method: "POST" }, api, extra);
-    window.location.assign("/login");
-  }
+  const url = typeof args === "string" ? args : args.url;
+  if (result.error?.status !== 401 || typeof window === "undefined" || onPublicPage || url === "auth/refresh") return result;
+
+  const refreshed = await refreshSession(api, extra);
+  if (refreshed) return rawBaseQuery(args, api, extra);
+  if (refreshed === false) window.location.assign("/login");
   return result;
 };
 

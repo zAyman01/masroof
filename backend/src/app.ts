@@ -9,7 +9,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { CONFIG } from "@masroof/domain/config";
 import { getDb as defaultGetDb, type Db } from "./db/client";
 import { sweepExpired } from "./db/sweep";
-import { provideDb, requireAuth, resolveUser, type AppEnv, type RefreshSession } from "./auth/middleware";
+import { provideDb, requireAuth, resolveUser, type AppEnv } from "./auth/middleware";
 import { originsFromEnv } from "./auth/origins";
 import { sessionVerifier, type VerifyToken } from "./auth/verify";
 import { authOriginGuard, authRoute } from "./routes/auth/route";
@@ -41,7 +41,6 @@ export type AppOptions = {
   getDb?: () => Promise<Db>;
   verify?: VerifyToken;
   origins?: string[];
-  refresh?: RefreshSession;
 };
 
 export { originsFromEnv };
@@ -57,6 +56,7 @@ const PUBLIC_API_PATHS = [
   "/api/auth/recovery",
   "/api/auth/confirm",
   "/api/auth/reset",
+  "/api/auth/refresh",
   "/api/auth/signout",
 ];
 
@@ -181,7 +181,7 @@ export function createApp(opts: AppOptions = {}) {
     if (db) void sweepExpired(db).catch(() => undefined);
   });
   app.use("/api/auth/*", authOriginGuard(allowedOrigins));
-  app.use("/api/*", except(PUBLIC_API_PATHS, requireAuth(getVerify, opts.refresh, allowedOrigins)));
+  app.use("/api/*", except(PUBLIC_API_PATHS, requireAuth(getVerify, allowedOrigins)));
   // Runs on every /api path, including the public ones, so `c.var.userId` is always a number
   // or null and never undefined. See resolveUser.
   app.use("/api/*", resolveUser);

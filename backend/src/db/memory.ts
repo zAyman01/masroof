@@ -29,7 +29,6 @@ import type {
   NewInstallmentSettlementAllocation,
   NewFixedItemRetirement,
   NewScheduledInstallment,
-  Statement,
   Gameya,
   GameyaPayout,
   NewBorrowedMoneyReceipt,
@@ -95,8 +94,6 @@ type Data = {
   categories: CategoryRow[];
   fixedItems: (FixedItem & { userId: number })[];
   fixedItemRetirements: (NewFixedItemRetirement & { id: number; userId: number; createdAt: number })[];
-  statementRequests: { userId: number; requestId: string; transactionId: number | null }[];
-  statements: (Statement & { userId: number })[];
   gameyas: (Gameya & { userId: number })[];
   payouts: (GameyaPayout & { userId: number })[];
   borrowedMoneyReceipts: (NewBorrowedMoneyReceipt & { id: number; userId: number; createdAt: number })[];
@@ -140,8 +137,6 @@ export class MemoryDb implements Db {
     categories: [],
     fixedItems: [],
     fixedItemRetirements: [],
-    statementRequests: [],
-    statements: [],
     gameyas: [],
     payouts: [],
     borrowedMoneyReceipts: [],
@@ -563,8 +558,7 @@ export class MemoryDb implements Db {
     const openingReferences = this.data.channelOpenings.filter((entry) => entry.userId === userId && entry.channelId === id).length;
     const receiptReferences = this.data.borrowedMoneyReceipts.filter((receipt) => receipt.userId === userId && receipt.channelId === id).length;
     return incomeReceivingReferences + transactionReferences + transferReferences + recurringReferences + allocationReferences + goalReferences + openingReferences + receiptReferences +
-      this.data.payouts.filter(p => p.userId === userId && p.spendingChannelId === id).length +
-      this.data.statements.filter(s => s.userId === userId && s.payment?.channelId === id).length;
+      this.data.payouts.filter(p => p.userId === userId && p.spendingChannelId === id).length;
   }
 
   async listChannelTransfers(userId: number, from: string, to: string): Promise<ChannelTransfer[]> {
@@ -887,38 +881,6 @@ export class MemoryDb implements Db {
     const id = nextId(this.data.fixedItemRetirements);
     this.data.fixedItemRetirements.push({ ...clone(row), id, userId, createdAt: nowSec() });
     return id;
-  }
-
-  async statementRequestUsed(userId: number, requestId: string) {
-    return this.data.statementRequests.some(r => r.userId === userId && r.requestId === requestId);
-  }
-
-  async rememberStatementRequest(userId: number, requestId: string, transactionId: number | null) {
-    this.data.statementRequests.push({ userId, requestId, transactionId });
-  }
-
-  async isStatementExpense(userId: number, transactionId: number) {
-    return this.data.statementRequests.some(r => r.userId === userId && r.transactionId === transactionId);
-  }
-
-  async listStatements(userId: number) {
-    return clone(this.data.statements.filter(s => s.userId === userId).map(({ userId: _user, ...s }) => s));
-  }
-
-  async insertStatement(userId: number, data: Omit<Statement, "id">) {
-    const id = nextId(this.data.statements);
-    this.data.statements.push({ ...clone(data), id, userId });
-    return id;
-  }
-
-  async updateStatement(userId: number, data: Statement) {
-    const row = this.data.statements.find(s => s.userId === userId && s.id === data.id);
-    if (!row) throw new Error("Unknown statement");
-    Object.assign(row, clone(data));
-  }
-
-  async deleteStatement(userId: number, id: number) {
-    this.data.statements = this.data.statements.filter(s => s.userId !== userId || s.id !== id);
   }
 
   async listGameyas(userId: number): Promise<Gameya[]> {
@@ -1754,6 +1716,13 @@ export class MemoryDb implements Db {
 
   async getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null> {
     const row = this.data.authSessions.find((x) => x.refreshTokenHash === refreshTokenHash);
+    return row ? clone(row) : null;
+  }
+
+  async getActiveAuthSessionByFamily(familyId: string): Promise<AuthSessionRow | null> {
+    const row = this.data.authSessions
+      .filter((x) => x.familyId === familyId && x.revokedAt === null)
+      .sort((a, b) => b.lastUsedAt - a.lastUsedAt || b.createdAt - a.createdAt)[0];
     return row ? clone(row) : null;
   }
 

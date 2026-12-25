@@ -49,7 +49,6 @@ import type {
   NewInstallmentSettlementAllocation,
   NewFixedItemRetirement,
   NewScheduledInstallment,
-  Statement,
   Gameya,
   GameyaPayout,
   NewBorrowedMoneyReceipt,
@@ -805,7 +804,6 @@ export class PrismaDb implements Db {
       withReceipts ? this.client.borrowedMoneyReceipt.count({ where: { userId, channelId: id } }) : 0,
     ]);
     return incomeReceiving + transactions + transfers + recurringSources + recurringDestinations + allocations + openings + goals + lastUsed + receipts +
-      (await this.listStatements(userId)).filter(s => s.payment?.channelId === id).length +
       (await this.optionalRelationExists("gameya_payouts", "amount") ? await this.client.gameyaPayout.count({ where: { userId, spendingChannelId: id } }) : 0);
   }
 
@@ -1170,38 +1168,6 @@ export class PrismaDb implements Db {
       select: { id: true },
     });
     return created.id;
-  }
-
-  async statementRequestUsed(userId: number, requestId: string) {
-    return (await this.client.statementRequest.count({ where: { userId, requestId } })) > 0;
-  }
-
-  async rememberStatementRequest(userId: number, requestId: string, transactionId: number | null) {
-    await this.client.statementRequest.create({ data: { userId, requestId, transactionId } });
-  }
-
-  async isStatementExpense(userId: number, transactionId: number) {
-    if (!(await this.optionalRelationExists("statement_requests", "transaction_id"))) return false;
-    return (await this.client.statementRequest.count({ where: { userId, transactionId } })) > 0;
-  }
-
-  async listStatements(userId: number): Promise<Statement[]> {
-    if (!(await this.optionalRelationExists("card_statements", "amount"))) return [];
-    const rows = await this.client.cardStatement.findMany({ where: { userId }, omit: { userId: true }, orderBy: { id: "asc" } });
-    return rows.map(row => ({ ...row, matches: row.matches as Statement["matches"], payment: row.payment as Statement["payment"] }));
-  }
-
-  async insertStatement(userId: number, data: Omit<Statement, "id">) {
-    const row = await this.client.cardStatement.create({ data: { ...data, userId, payment: data.payment ?? Prisma.DbNull } });
-    return row.id;
-  }
-
-  async updateStatement(userId: number, { id, ...data }: Statement) {
-    await this.client.cardStatement.update({ where: { id, userId }, data: { ...data, payment: data.payment ?? Prisma.DbNull } });
-  }
-
-  async deleteStatement(userId: number, id: number) {
-    await this.client.cardStatement.delete({ where: { id, userId } });
   }
 
   async listGameyas(userId: number): Promise<Gameya[]> {
@@ -2212,6 +2178,13 @@ export class PrismaDb implements Db {
 
   async getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null> {
     return this.client.authSession.findUnique({ where: { refreshTokenHash } });
+  }
+
+  async getActiveAuthSessionByFamily(familyId: string): Promise<AuthSessionRow | null> {
+    return this.client.authSession.findFirst({
+      where: { familyId, revokedAt: null },
+      orderBy: [{ lastUsedAt: "desc" }, { createdAt: "desc" }],
+    });
   }
 
   async revokeAuthSessionIfActive(id: string, revokedAt: number): Promise<boolean> {
