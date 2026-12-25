@@ -18,11 +18,19 @@ import {
   listBorrowedMoneyReceipts,
   listTxns,
   listTxnsByIds,
+  updatePersonalDebt as updatePersonalDebtRow,
   type PersonalDebt,
+  type PersonalDebtPatch,
   type PersonalDebtRepaymentRow,
 } from "../db/repo";
-import { cycleFor } from "@masroof/domain/cycle";
-import { debtImpact, debtPaid, EMPTY_DEBTS } from "@masroof/domain/debts";
+import { userCycle } from "@/db/income-plan";
+import {
+  debtImpact,
+  debtPaid,
+  debtProgressById,
+  debtStandingRows,
+  EMPTY_DEBTS,
+} from "@masroof/domain/debts";
 import { safeToSpend, type SafeToSpend } from "@masroof/domain/formulas";
 import type { LedgerSnapshot } from "@masroof/domain/snapshot";
 import { normalizeMerchant } from "@masroof/domain/text";
@@ -198,7 +206,7 @@ export async function listDebts(db: Db, userId: number, today: string): Promise<
     listPersonalDebtScheduleRows(db, userId),
     listBorrowedMoneyReceipts(db, userId),
   ]);
-  const cycle = cycleFor(today, user.payDay);
+  const cycle = userCycle(today, user);
   const byDebt = new Map<number, PersonalDebtRepaymentRow[]>();
   for (const repayment of repayments) {
     const list = byDebt.get(repayment.debtId) ?? [];
@@ -266,6 +274,18 @@ function debtNotes(value: string | null | undefined): string | null {
   return trimmed;
 }
 
+/**
+ * The optional "Repay by" reminder date: blank means none, and any real date is allowed, including
+ * one that has already passed. The date is informational only and never reserves money.
+ */
+function debtRepayByDate(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  if (!isRealDate(trimmed)) throw new DebtValidationError("the repay-by date must be a real date");
+  return trimmed;
+}
+
 export type NewPersonalDebtInput = {
   /** The person the money is owed to, or what it was borrowed for. */
   name: string;
@@ -273,6 +293,8 @@ export type NewPersonalDebtInput = {
   originalAmount: Piasters;
   /** The user's own note. Blank means none. */
   notes?: string | null;
+  /** An optional informational "Repay by" reminder date. */
+  repayByDate?: string | null;
 };
 
 /**
@@ -295,10 +317,15 @@ export async function createPersonalDebt(
   if (!Number.isSafeInteger(input.originalAmount) || input.originalAmount <= 0) {
     throw new DebtValidationError("the amount owed must be positive");
   }
+  const repayByDate = debtRepayByDate(input.repayByDate);
+  if (repayByDate !== null && !(await db.columnExists(DEBT_TABLE, "repay_by_date"))) {
+    throw new DebtValidationError("personal debt deadlines are not available yet");
+  }
   const debtId = await insertPersonalDebt(db, userId, {
     name,
     originalAmount: input.originalAmount,
     notes: debtNotes(input.notes),
+    repayByDate,
   });
   const debt = await getPersonalDebt(db, userId, debtId);
   if (!debt) throw new DebtNotFoundError();
@@ -311,6 +338,91 @@ export async function createPersonalDebt(
     schedule: null,
     receipts: [],
   };
+}
+
+export type UpdatePersonalDebtInput = {
+  name?: string;
+  originalAmount?: Piasters;
+  notes?: string | null;
+  repayByDate?: string | null;
+};
+
+/**
+ * Changes a debt's own facts: its name, what was owed, its note and its "Repay by" reminder date.
+ * The reminder date stays informational: it never enters the schedule, the budget or a reserve.
+ */
+export async function updatePersonalDebt(
+  db: Db,
+  userId: number,
+  id: number,
+  input: UpdatePersonalDebtInput,
+  today: string,
+): Promise<PersonalDebt> {
+  return runChannelLedgerTransaction(db, userId, (tx) => editDebt(tx, userId, id, input, today));
+}
+
+async function editDebt(
+  db: Db,
+  userId: number,
+  id: number,
+  input: UpdatePersonalDebtInput,
+  today: string,
+): Promise<PersonalDebt> {
+  if (!(await db.columnExists(DEBT_TABLE, DEBT_COLUMN))) {
+    throw new DebtValidationError("personal debts are not available yet");
+  }
+  const existing = await getPersonalDebt(db, userId, id);
+  if (!existing) throw new DebtNotFoundError();
+  const patch: PersonalDebtPatch = {};
+  if (input.name !== undefined) {
+    const name = input.name.trim();
+    if (!name) throw new DebtValidationError("name is required");
+    if (name.length > MAX_NAME) throw new DebtValidationError("name is too long");
+    patch.name = name;
+  }
+  if (input.originalAmount !== undefined && input.originalAmount !== existing.originalAmount) {
+    if (!Number.isSafeInteger(input.originalAmount) || input.originalAmount <= 0) {
+      throw new DebtValidationError("the amount owed must be positive");
+    }
+    const repayments = await listPersonalDebtRepayments(db, userId, id);
+    const scheduleState = toDebtsState(
+      [existing],
+      repayments,
+      await listPersonalDebtSchedules(db, userId),
+      await listPersonalDebtScheduleRows(db, userId, id),
+    );
+    const paid = debtPaid(scheduleState.repayments);
+    if (input.originalAmount < paid) {
+      throw new DebtValidationError("the amount owed cannot be less than what was already repaid");
+    }
+    const progress = debtProgressById(
+      scheduleState.schedules,
+      id,
+      scheduleState.repayments,
+      today,
+    );
+    const scheduledUnpaid = debtStandingRows(scheduleState.schedules, id, today).reduce(
+      (sum, row) => sum + (progress.get(row.id)?.unpaid ?? row.plannedAmount),
+      0,
+    );
+    if (input.originalAmount - paid < scheduledUnpaid) {
+      throw new DebtValidationError("amount is below the outstanding scheduled dues");
+    }
+    patch.originalAmount = input.originalAmount;
+  }
+  if (input.notes !== undefined) patch.notes = debtNotes(input.notes);
+  if (input.repayByDate !== undefined) {
+    const next = debtRepayByDate(input.repayByDate);
+    if (next !== null && !(await db.columnExists(DEBT_TABLE, "repay_by_date"))) {
+      throw new DebtValidationError("personal debt deadlines are not available yet");
+    }
+    patch.repayByDate = next;
+  }
+  if (Object.keys(patch).length === 0) return existing;
+  if (!(await updatePersonalDebtRow(db, userId, id, patch))) throw new DebtNotFoundError();
+  const updated = await getPersonalDebt(db, userId, id);
+  if (!updated) throw new DebtNotFoundError();
+  return updated;
 }
 
 /** An expense category of this profile: the named one, or the first active one. */
@@ -405,7 +517,7 @@ export async function previewDebtRepayment(
   const amount = validateRepayment(input.amount ?? room.remaining, room.remaining, input.date, today);
   const category = await expenseCategory(db, userId, input.categoryId);
   const user = await getUser(db, userId);
-  const cycle = cycleFor(input.date, user.payDay);
+  const cycle = userCycle(input.date, user);
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
   const before = safeToSpend(snapshot);
   const after = safeToSpend(withRepayment(snapshot, { debtId, amount, date: input.date }));
@@ -472,7 +584,7 @@ export async function payPersonalDebt(
       validateRepayment(input.amount, room.remaining, input.date, today);
       await expenseCategory(tx, userId, input.categoryId);
       const user = await getUser(tx, userId);
-      await ensureSalary(tx, userId, cycleFor(today, user.payDay), { user });
+      await ensureSalary(tx, userId, userCycle(today, user), { user });
     }
     const [transactionId] = await insertChannelAwareTxnsInTransaction(
       tx,
@@ -674,9 +786,6 @@ export async function linkDebtExpense(
       throw new DebtValidationError("this expense is dated in the future; it is not a payment yet");
     }
     // One expense pays one thing: an installment, a payoff or a debt.
-    if ((await tx.listStatements(userId)).some(bill => bill.payment?.transactionId === expense.id)) {
-      throw new DebtConflictError("expense already pays a statement");
-    }
     if (await tx.getInstallmentPaymentByTransaction(userId, expense.id)) {
       throw new DebtConflictError("this expense already pays an installment");
     }

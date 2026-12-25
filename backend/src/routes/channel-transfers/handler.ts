@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cycleFor } from "@masroof/domain/cycle";
+import { userCycle } from "@/db/income-plan";
 import type { Db } from "@/db/client";
 import { getUser } from "@/db/repo";
 import { isRealDate, todayCairo } from "@/lib/today";
@@ -58,7 +58,7 @@ export async function handleListChannelTransfers(userId: number | null, db: Db, 
   if (userId === null) return error(409, "no profile");
   if (!isRealDate(date)) return error(400, "invalid date");
   const user = await getUser(db, userId);
-  const payCycle = cycleFor(date, user.payDay);
+  const payCycle = userCycle(date, user);
   const transfers = await db.listChannelTransfers(userId, payCycle.start, payCycle.end);
   return Response.json({ transfers, payCycle });
 }

@@ -22,3 +22,7 @@ CREATE TABLE gameya_payouts (
   UNIQUE(user_id,request_id),
   CHECK ((withheld_row_id IS NULL AND withheld_amount = 0) OR (withheld_row_id IS NOT NULL AND withheld_amount > 0))
 );
+
+-- Only the backend should access financial records through the owning role.
+ALTER TABLE gameyas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gameya_payouts ENABLE ROW LEVEL SECURITY;

@@ -11,6 +11,7 @@ export type User = {
   name: string;
   language: Language;
   salary: Piasters;
+  incomePlan?: import("./income-plan").IncomePlan;
   payDay: number;
   incomeReceivingChannelId: number | null;
   lastSpendingChannelId: number | null;
@@ -336,9 +337,12 @@ export type PersonalDebt = {
   originalAmount: Piasters;
   /** The user's own note. A promise or a note is never a payment. */
   notes: string | null;
+  /** An optional informational "Repay by" reminder date. It never reserves money. */
+  repayByDate: string | null;
   createdAt: number;
 };
 export type NewPersonalDebt = Omit<PersonalDebt, "id" | "createdAt">;
+export type PersonalDebtPatch = Partial<Pick<PersonalDebt, "name" | "originalAmount" | "notes" | "repayByDate">>;
 
 /**
  * Where a repayment's expense came from: the debt created it, or the user linked an expense that
@@ -599,37 +603,12 @@ export type GameyaPayout = {
   requestId: string;
 };
 
-export type Statement = {
-  id: number;
-  amount: number;
-  dueDate: string;
-  matches: { rowId: number; amount: number }[];
-  recorded: number;
-  debited: number;
-  fresh: number;
-  requestId: string;
-  payment: null | {
-    date: string;
-    channelId: number | null;
-    transactionId: number | null;
-    requestId: string;
-    linked: boolean;
-  };
-};
-
 /**
  * Storage seam used by every repository function. The memory implementation powers the
  * deterministic offline tests; the Prisma implementation talks to PostgreSQL in the server.
  * All reads/writes are async so the same domain code works against a remote database.
  */
 export interface Db {
-  statementRequestUsed(userId: number, requestId: string): Promise<boolean>;
-  rememberStatementRequest(userId: number, requestId: string, transactionId: number | null): Promise<void>;
-  isStatementExpense(userId: number, transactionId: number): Promise<boolean>;
-  listStatements(userId: number): Promise<Statement[]>;
-  insertStatement(userId: number, data: Omit<Statement, "id">): Promise<number>;
-  updateStatement(userId: number, data: Statement): Promise<void>;
-  deleteStatement(userId: number, id: number): Promise<void>;
   listGameyas(userId: number): Promise<Gameya[]>;
   insertGameya(userId: number, data: Gameya): Promise<void>;
   updateGameya(userId: number, planId: number, patch: Partial<Pick<Gameya, "expectedGross" | "completedGross">>): Promise<void>;
@@ -827,6 +806,7 @@ export interface Db {
   listPersonalDebts(userId: number): Promise<PersonalDebt[]>;
   getPersonalDebt(userId: number, id: number): Promise<PersonalDebt | null>;
   insertPersonalDebt(userId: number, debt: NewPersonalDebt): Promise<number>;
+  updatePersonalDebt(userId: number, id: number, patch: PersonalDebtPatch): Promise<boolean>;
   /** The repayments of the user's debts, oldest first. */
   listPersonalDebtRepayments(userId: number, debtId?: number): Promise<PersonalDebtRepaymentRow[]>;
   getPersonalDebtRepayment(userId: number, id: number): Promise<PersonalDebtRepaymentRow | null>;
@@ -910,6 +890,7 @@ export interface Db {
   insertAuthSession(row: AuthSessionRow): Promise<void>;
   getAuthSessionById(id: string): Promise<AuthSessionRow | null>;
   getAuthSessionByTokenHash(refreshTokenHash: string): Promise<AuthSessionRow | null>;
+  getActiveAuthSessionByFamily(familyId: string): Promise<AuthSessionRow | null>;
   /** Revokes one active session; false when it was already revoked. */
   revokeAuthSessionIfActive(id: string, revokedAt: number): Promise<boolean>;
   revokeAuthSessionFamily(familyId: string, revokedAt: number): Promise<number>;

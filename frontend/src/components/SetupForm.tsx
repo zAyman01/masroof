@@ -315,8 +315,9 @@ export function SetupForm({ t, lang, categories }: { t: Dict; lang: Lang; catego
               value={salary}
               onChange={setSalary}
               aria-invalid={!!errors.salary}
-              aria-describedby={errors.salary ? errId("salary") : undefined}
+              aria-describedby={[fieldId("salary-hint"), errors.salary && errId("salary")].filter(Boolean).join(" ")}
             />
+            <p id={fieldId("salary-hint")} className="text-xs text-ink-2">{t.incomeEstimateHint}</p>
             <FieldError id={errId("salary")} text={errors.salary} />
           </div>
 

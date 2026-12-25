@@ -39,6 +39,16 @@ export function debtBalance(debt: {
   };
 }
 
+/** Deadline reminders are informational only; settled debts never show a warning. */
+export function debtReminderState(date: string | null, today: string, settled: boolean): "overdue" | "soon" | null {
+  if (!date || settled) return null;
+  const due = Date.parse(`${date}T00:00:00Z`);
+  const now = Date.parse(`${today}T00:00:00Z`);
+  if (!Number.isFinite(due) || !Number.isFinite(now)) return null;
+  const days = Math.round((due - now) / 86_400_000);
+  return days < 0 ? "overdue" : days <= 7 ? "soon" : null;
+}
+
 /**
  * Whether a repayment may be confirmed: the amount is readable and fits what the debt still owes,
  * and the category and the channel are known.

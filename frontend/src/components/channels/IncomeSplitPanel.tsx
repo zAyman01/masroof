@@ -110,7 +110,7 @@ export function IncomeSplitPanel({ t, lang, overview }: { t: Dict; lang: Lang; o
   }
 
   return (
-    <details className="rounded-lg border border-dashed border-rule p-4" open={saved === null}>
+    <details id="income-split" className="scroll-mt-20 rounded-lg border border-dashed border-rule p-4" open={saved === null}>
       <summary className="flex min-h-11 cursor-pointer items-center font-display text-xl font-bold">{t.incomeSplit}</summary>
       <p className="mt-1 text-sm text-ink-2">{t.incomeSplitHint}</p>
 

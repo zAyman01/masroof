@@ -45,13 +45,22 @@ describe("sessions", () => {
     expect(await isSessionActive(db, claims.sessionId, T0 + 60)).toBe(true);
   });
 
-  it("revokes the whole family when a rotated token is replayed", async () => {
+  it("revokes the whole family when a rotated token is replayed outside the grace window", async () => {
     const db = await freshDb();
     const first = await createSession(db, ACCOUNT, { nowSec: T0, secret: SECRET });
     const second = await rotateSession(db, first.refreshToken, { nowSec: T0 + 60, secret: SECRET });
     // The attacker replays the old token; the legitimate successor must die too.
-    await expect(rotateSession(db, first.refreshToken, { nowSec: T0 + 90, secret: SECRET })).resolves.toBeNull();
-    await expect(rotateSession(db, second!.refreshToken, { nowSec: T0 + 120, secret: SECRET })).resolves.toBeNull();
+    await expect(rotateSession(db, first.refreshToken, { nowSec: T0 + 90, secret: SECRET, reuseGraceSec: 10 })).resolves.toBeNull();
+    await expect(rotateSession(db, second!.refreshToken, { nowSec: T0 + 120, secret: SECRET, reuseGraceSec: 10 })).resolves.toBeNull();
+  });
+
+  it("accepts a just-rotated token during the grace window so delayed tabs can catch up", async () => {
+    const db = await freshDb();
+    const first = await createSession(db, ACCOUNT, { nowSec: T0, secret: SECRET });
+    const second = await rotateSession(db, first.refreshToken, { nowSec: T0 + 60, secret: SECRET });
+    const replay = await rotateSession(db, first.refreshToken, { nowSec: T0 + 65, secret: SECRET, reuseGraceSec: 60 });
+    expect(replay).not.toBeNull();
+    await expect(rotateSession(db, second!.refreshToken, { nowSec: T0 + 70, secret: SECRET, reuseGraceSec: 60 })).resolves.not.toBeNull();
   });
 
   it("slides the 30-day refresh expiry and caps the session at 90 days", async () => {

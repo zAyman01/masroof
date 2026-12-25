@@ -21,22 +21,33 @@ import {
   setRecoveryCookie,
 } from "../../auth/recovery";
 import { safeNext } from "../../auth/safe-next";
-import { clearSessionCookies, readSessionTokens, setSessionCookies } from "../../auth/session";
+import { clearSessionCookies, needsRefresh, readSessionTokens, setSessionCookies } from "../../auth/session";
 import {
   createSession,
   familyIdForRefreshToken,
   isSessionActive,
   revokeAccountSessions,
   revokeSessionByRefreshToken,
+  rotateSession,
   sessionByRefreshToken,
 } from "../../auth/sessions";
-import { newId } from "../../auth/tokens";
+import { hashToken, newId } from "../../auth/tokens";
 import { getUser } from "../../db/repo";
 
 export const authRoute = new Hono<AppEnv>();
 
 /** The frontend language cookie; Arabic is the default and English is explicit. */
 const LANG_COOKIE = "masroof-lang";
+
+const REFRESH_GRACE_MS = 60_000;
+const refreshes = new Map<string, Promise<{ ok: true; tokens: { accessToken: string; refreshToken: string } } | { ok: false }>>();
+const recentRefreshes = new Map<string, { tokens: { accessToken: string; refreshToken: string }; until: number }>();
+
+function pruneRecentRefreshes(nowMs = Date.now()) {
+  for (const [key, value] of recentRefreshes) {
+    if (value.until <= nowMs) recentRefreshes.delete(key);
+  }
+}
 
 /**
  * The auth endpoints mint sessions, so a state-changing call to them must come from an allowed
@@ -578,6 +589,46 @@ authRoute.post("/signout", async (c) => {
   clearSessionCookies(c);
   clearRecoveryCookie(c);
   return c.json({ ok: true });
+});
+
+async function refreshOnce(c: Context<AppEnv>, refreshToken: string) {
+  pruneRecentRefreshes();
+  const key = hashToken(refreshToken);
+  const recent = recentRefreshes.get(key);
+  if (recent && recent.until > Date.now()) return { ok: true as const, tokens: recent.tokens };
+  const pending = refreshes.get(key);
+  if (pending) return pending;
+  const run = (async () => {
+    const rotated = await rotateSession(c.var.db, refreshToken, { ...sessionContext(c), reuseGraceSec: 60 });
+    if (!rotated) return { ok: false as const };
+    recentRefreshes.set(key, { tokens: rotated, until: Date.now() + REFRESH_GRACE_MS });
+    return { ok: true as const, tokens: rotated };
+  })().finally(() => {
+    if (refreshes.get(key) === run) refreshes.delete(key);
+  });
+  refreshes.set(key, run);
+  return run;
+}
+
+/** Renews an access token. Refresh-token rotation is idempotent for a short grace window. */
+authRoute.post("/refresh", async (c) => {
+  const tokens = readSessionTokens(c);
+  if (!tokens) return c.json({ ok: false, reason: "session_invalid" }, 401);
+  try {
+    if (tokens.accessToken && !needsRefresh(tokens.accessToken)) {
+      return c.json({ ok: true });
+    }
+    const result = await refreshOnce(c, tokens.refreshToken);
+    if (!result.ok) {
+      clearSessionCookies(c);
+      return c.json({ ok: false, reason: "session_invalid" }, 401);
+    }
+    setSessionCookies(c, result.tokens);
+    return c.json({ ok: true });
+  } catch (e) {
+    console.error("session refresh failed", e instanceof Error ? e.name : typeof e);
+    return c.json({ ok: false, reason: "auth_unavailable" }, 503);
+  }
 });
 
 /**

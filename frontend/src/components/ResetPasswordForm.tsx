@@ -10,7 +10,8 @@ import { useReduced } from "@/components/motion/MotionRoot";
 import { NotebookLoader } from "@/components/NotebookLoader";
 import { PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, passwordStrength } from "@masroof/domain/password-strength";
 import { PasswordStrengthMeter } from "@/components/auth/PasswordStrengthMeter";
-import { apiFailureReason, useCompleteResetMutation, useSignOutMutation } from "@/store/api";
+import { apiFailureReason, useCompleteResetMutation } from "@/store/api";
+import { useSignOut } from "@/lib/use-sign-out";
 import type { Dict, Lang } from "@/lib/i18n";
 
 /**
@@ -25,7 +26,7 @@ export function ResetPasswordForm({ t, lang }: { t: Dict; lang: Lang }) {
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [completeReset] = useCompleteResetMutation();
-  const [signOut] = useSignOutMutation();
+  const signOut = useSignOut();
 
   function mapPasswordError(
     reason:
@@ -161,10 +162,7 @@ export function ResetPasswordForm({ t, lang }: { t: Dict; lang: Lang }) {
         <p className="text-center text-sm text-ink-2">
           <button
             type="button"
-            onClick={() => {
-              void signOut();
-              window.location.assign("/login");
-            }}
+            onClick={signOut}
             className="font-bold text-ink-2 underline decoration-rule underline-offset-4 hover:text-ink"
           >
             {t.cancelAndSignOut}

@@ -4,10 +4,9 @@ import type { Context } from "hono";
 import type { Db } from "../db/client";
 import { userIdByAuthAccountId } from "../db/repo";
 import { isAllowedOrigin } from "./origins";
-import { extractClientIp } from "./rate-limit";
 import { clearRecoveryCookie, parseRecoveryCookie, readRecoveryTokens, RECOVERY_COOKIE } from "./recovery";
-import { clearSessionCookies, needsRefresh, readSessionTokens, setSessionCookies } from "./session";
-import { rotateSession, sessionByRefreshToken } from "./sessions";
+import { needsRefresh, readSessionTokens } from "./session";
+import { sessionByRefreshToken } from "./sessions";
 import { AuthUnavailableError, type VerifyToken } from "./verify";
 
 /** Hono context variables set by the /api middleware chain. */
@@ -20,7 +19,6 @@ export type AppEnv = {
     userId: number | null;
   };
 };
-export type RefreshSession = (refreshToken: string) => Promise<{ accessToken: string; refreshToken: string } | null>;
 
 /** Sets `c.var.db` for every /api route. */
 export function provideDb(getDb: () => Promise<Db>) {
@@ -28,10 +26,6 @@ export function provideDb(getDb: () => Promise<Db>) {
     c.set("db", await getDb());
     await next();
   });
-}
-
-function clientIp(c: Context): string {
-  return extractClientIp({ get: (name: string) => c.req.header(name) ?? null });
 }
 
 /**
@@ -86,7 +80,7 @@ async function recoveryInProgress(c: Context<AppEnv>, getVerify: () => VerifyTok
  * Bearer token -> `c.var.authAccountId`. Missing, malformed or rejected token -> 401;
  * auth infrastructure unreachable -> 503. Identity comes only from this header.
  */
-export function requireAuth(getVerify: () => VerifyToken, refreshSession?: RefreshSession, allowedOrigins?: string[]) {
+export function requireAuth(getVerify: () => VerifyToken, allowedOrigins?: string[]) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const match = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "");
     if (match) {
@@ -124,24 +118,10 @@ export function requireAuth(getVerify: () => VerifyToken, refreshSession?: Refre
     // A pending password recovery is isolated from the rest of the API until it is completed.
     if (await recoveryInProgress(c, getVerify)) return c.json({ error: "password reset required" }, 403);
 
-    let accessToken = tokens.accessToken;
-    if (needsRefresh(accessToken)) {
-      const refresh =
-        refreshSession ??
-        ((refreshToken: string) =>
-          rotateSession(c.var.db, refreshToken, { userAgent: c.req.header("user-agent"), ip: clientIp(c) }));
-      let refreshed: { accessToken: string; refreshToken: string } | null = null;
-      try {
-        refreshed = await refresh(tokens.refreshToken);
-      } catch (e) {
-        console.error("session refresh failed", e instanceof Error ? e.name : typeof e);
-      }
-      if (!refreshed) {
-        clearSessionCookies(c);
-        return c.json({ error: "unauthorized" }, 401);
-      }
-      setSessionCookies(c, refreshed);
-      accessToken = refreshed.accessToken;
+    // Renewal is explicit (POST /api/auth/refresh). Protected requests do not rotate refresh
+    // tokens here, so delayed tab requests cannot revoke a session that another tab just renewed.
+    if (!tokens.accessToken || needsRefresh(tokens.accessToken)) {
+      return c.json({ error: "unauthorized" }, 401);
     }
 
     const verify = getVerify();
@@ -149,7 +129,7 @@ export function requireAuth(getVerify: () => VerifyToken, refreshSession?: Refre
     let authEmail: string | null = null;
     let authSessionId: string | null = null;
     try {
-      const verified = await verify(accessToken);
+      const verified = await verify(tokens.accessToken);
       authAccountId = verified.authAccountId;
       authEmail = verified.email ?? null;
       authSessionId = verified.sessionId ?? null;
@@ -158,7 +138,6 @@ export function requireAuth(getVerify: () => VerifyToken, refreshSession?: Refre
         console.error("auth verifier unavailable");
         return c.json({ error: "auth unavailable" }, 503);
       }
-      clearSessionCookies(c);
       return c.json({ error: "unauthorized" }, 401);
     }
     c.set("authAccountId", authAccountId);

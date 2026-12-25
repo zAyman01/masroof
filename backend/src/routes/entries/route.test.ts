@@ -72,6 +72,19 @@ beforeEach(async () => {
 });
 
 describe("POST /api/entries", async () => {
+  it.each(["text", "form", "voice"])("offers a correction instead of duplicating salary via %s", async source => {
+    await ensureSalary(db, userId, cycleFor("2026-03-10", 25));
+    const income = entry({ type: "income", categoryKey: "salary" });
+    const save = (categoryKey: string) => handleEntries(post({
+      batchId: "extra", source, entries: [{ ...income, categoryKey }],
+    }), userId, deps());
+    const duplicate = await save("salary");
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.json()).toMatchObject({ code: "salary_already_recorded", amount: 1_000_000 });
+    expect(await rows()).toHaveLength(1);
+    expect((await save("other_income")).status).toBe(200);
+    expect(await rows()).toHaveLength(2);
+  });
   it("saves a batch and returns ids", async () => {
     const res = await handleEntries(post({ batchId: "b1", entries: [entry(), entry({ amount: 5000 })] }), userId, deps());
     expect(res.status).toBe(200);

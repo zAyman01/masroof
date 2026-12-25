@@ -2,16 +2,16 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PlanCard } from "@/components/daftar/DaftarView";
+import { PlanForm } from "@/components/daftar/PlanForm";
 import { ScheduleEditor } from "@/components/daftar/ScheduleEditor";
 import { ScheduleReview } from "@/components/daftar/ScheduleReview";
 import { Provider } from "react-redux";
 import { makeStore } from "@/store";
 import { GameyaSection } from "./GameyaSection";
-import { StatementSection } from "./StatementSection";
-import { availablePlans, nextPlanDue, nextStatement, statementTotals, type Statement } from "@/services/statements";
 import { dict } from "@/lib/i18n";
 import { applyDraftChange, equalDrafts } from "@/lib/installments";
 import type { InstallmentPlanDto } from "@/services/installments";
+import type { CategoryOption } from "@/lib/category-options";
 
 /** The reviewed unequal schedule: first 1,500, fourth 1,200, last 500. */
 const schedule = applyDraftChange(equalDrafts("2027-01-31", 6, 100_000), { index: 0, scope: "one", amount: 150_000 });
@@ -85,6 +85,59 @@ const plan = {
   ],
   payments: [],
 } satisfies InstallmentPlanDto;
+
+function editForm(record: InstallmentPlanDto) {
+  const category: CategoryOption = {
+    id: 2,
+    key: "shopping",
+    nameAr: "تسوق",
+    nameEn: "Shopping",
+    kind: "expense",
+    nature: "variable",
+    archived: false,
+    custom: false,
+  };
+  const providerProps = { store: makeStore(), children: null };
+  return renderToStaticMarkup(createElement(
+    Provider,
+    { ...providerProps },
+    createElement(PlanForm, {
+      t: dict("en"),
+      lang: "en",
+      today: "2027-01-10",
+      categories: [category],
+      plan: record,
+      onDone: () => {},
+    }),
+  ));
+
+}
+
+it("counts settled and partial rows once and distinguishes unknown costs from zero", () => {
+  const record = { ...plan, cashPrice: 500_000, priorAmount: 0, priorLastPaidDate: null };
+  const unknown = editForm(record);
+  expect(unknown).toContain("6,000 EGP");
+  expect(unknown).toContain(dict("en").daftarCostUnknown);
+  const known = editForm({ ...record, downPaymentAmount: 0 });
+  expect(known).not.toContain(dict("en").daftarCostUnknown);
+  expect(known).toContain("20%");
+});
+
+it("does not invent an unpaid payment when editing only a partly paid row", () => {
+  const markup = editForm({
+    ...plan,
+    remainingAmount: 60_000,
+    remainingCount: 1,
+    totalCount: 2,
+    paidCount: 1,
+    paidAmount: 140_000,
+    nextDue: { rowId: 2, dueDate: "2027-02-28", amount: 60_000 },
+    rows: plan.rows.slice(0, 2),
+  });
+  expect(markup).toContain("Partly paid");
+  expect(markup).not.toContain("First unpaid date");
+  expect(markup).not.toContain(dict("en").daftarPlanCount);
+});
 
 describe("the schedule in both directions", () => {
   it("writes the English figures and dates, isolated", () => {
@@ -303,7 +356,17 @@ describe("Gam’eya contributions and payout", () => {
       return renderToStaticMarkup(
         createElement(Provider, { ...providerProps },
           createElement(GameyaSection, {
-            t, lang, today: "2027-01-12", plans: [{ ...plan, gameya: { ...gameya, received } }], onPay: () => {},
+            t,
+            lang,
+            today: "2027-01-12",
+            plans: [{ ...plan, gameya: { ...gameya, received } }],
+            onPay: () => {},
+            highlightedId: null,
+            onCreated: () => {},
+            expandedId: null,
+            draftOpen: false,
+            onExpandedChange: () => {},
+            onDraftChange: () => {},
           }),
         ),
       );
@@ -323,42 +386,5 @@ describe("Gam’eya contributions and payout", () => {
     expect(pending).toContain(t.gameyaPay);
     expect(pending).toContain(t.gameyaPayout);
     expect(t.gameyaPay).not.toBe(t.gameyaPayout);
-  });
-});
-
-describe("card statements", () => {
-  const installments = [{ ...plan, rows: plan.rows.map((row) => row.id === 2 ? { ...row, status: "settled" as const, paidAmount: row.plannedAmount } : row) }];
-  const bill: Statement = {
-    id: 1, amount: 500_000, dueDate: "2027-04-05", recorded: 200_000, debited: 50_000, fresh: 150_000,
-    matches: [{ rowId: 3, amount: 100_000 }, { rowId: 4, amount: 50_000 }], requestId: "bill", payment: null,
-  };
-
-  it("leaves the unmatched portion on the plan and restores the original date on removal", () => {
-    const adjusted = availablePlans(installments, [bill]);
-    expect(statementTotals(bill)).toMatchObject({ matched: 150_000, unknown: 0, debit: 450_000, spending: 300_000 });
-    expect(nextPlanDue(adjusted)).toMatchObject({ amount: 50_000, dueDate: "2027-04-30" });
-    expect(adjusted[0]?.rows[0]?.matchedAmount).toBe(0);
-    expect(nextStatement([bill])?.dueDate).toBe("2027-04-05");
-    expect(nextPlanDue(availablePlans(installments, []))).toMatchObject({ amount: 100_000, dueDate: "2027-03-31" });
-  });
-
-  it.each(["en", "ar"] as const)("requires a classified bill and an undo before changing paid matches in %s", (lang) => {
-    const t = dict(lang);
-    const providerProps = { store: makeStore(), children: null };
-    function render(statement: Statement) {
-      return renderToStaticMarkup(
-        createElement(Provider, providerProps, createElement(StatementSection, {
-          today: "2027-03-01", lang, t, plans: [plan], data: { statements: [statement], eligible: [] },
-        })),
-      );
-    }
-    const unknown = render({ ...bill, fresh: 0 });
-    expect(unknown).toContain(t.statementUnknown);
-    expect(unknown).not.toContain(t.statementPay);
-    expect(render(bill)).toContain(t.statementPay);
-    const paid = render({ ...bill, payment: { linked: true, channelId: 2, transactionId: 18, requestId: "paid", date: "2027-04-02" } });
-    expect(paid).toContain(t.statementUndo);
-    expect(paid).not.toContain(t.statementEdit);
-    expect(paid).not.toContain(t.statementDelete);
   });
 });

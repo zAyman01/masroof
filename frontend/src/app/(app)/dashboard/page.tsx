@@ -1,6 +1,8 @@
 "use client";
 
-import { DashboardView, type InsightsSlice } from "@/components/dashboard/DashboardView";
+import { DashboardView } from "@/components/dashboard/DashboardView";
+import { QueryStatus } from "@/components/QueryStatus";
+import { dict } from "@/lib/i18n";
 import { todayCairo } from "@/lib/today";
 import { useLang } from "@/lib/use-dict";
 import { useRequireProfile } from "@/lib/use-profile";
@@ -12,11 +14,24 @@ export default function DashboardPage() {
   const profile = useRequireProfile();
   const lang = useLang();
   const today = todayCairo();
-  const { data } = useDashboardQuery({ today }, { skip: !profile });
-  const { data: insights } = useInsightsQuery({ today }, { skip: !profile });
-  if (!profile || !data) return null;
-  const slice: InsightsSlice = { findings: insights?.findings ?? [], categories: insights?.categories ?? [] };
+  const dashboard = useDashboardQuery({ today }, { skip: !profile });
+  const insights = useInsightsQuery({ today }, { skip: !profile });
+  if (!profile) return null;
+  const t = dict(lang);
   return (
-    <DashboardView data={data} insights={slice} name={profile.name} lang={lang} today={today} hour={Number(CAIRO_HOUR.format(new Date()))} userId={profile.id} />
+    <>
+      <QueryStatus lang={lang} requests={[[t.navHome, dashboard], [t.navInsights, insights]]} />
+      {dashboard.currentData && (
+        <DashboardView
+          data={dashboard.currentData}
+          insights={insights.currentData}
+          name={profile.name}
+          lang={lang}
+          today={today}
+          hour={Number(CAIRO_HOUR.format(new Date()))}
+          userId={profile.id}
+        />
+      )}
+    </>
   );
 }

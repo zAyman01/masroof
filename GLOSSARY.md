@@ -9,7 +9,7 @@ A person's Masroof login (email and password, with the password stored only as a
 _Avoid_: User, profile, Supabase user
 
 **User Profile**:
-A person's Masroof identity holding their display name, language preference, monthly salary, and payday, linked to an **Auth Account**.
+A person's Masroof identity linked to an **Auth Account**, with a display name, language preference and income arrangements.
 _Avoid_: Account, auth user
 
 **Sign-In**:
@@ -49,8 +49,23 @@ The personal record of expenses, **Fixed Commitments**, targets, and goals belon
 _Avoid_: Account, wallet
 
 **Pay Cycle**:
-The salary-to-salary budgeting window anchored on a **User Profile**'s payday, used by the dashboard, insights, and targets.
+The budgeting period from one payday or chosen budget start date through the day before the next. Each date belongs to one period.
 _Avoid_: Calendar month, billing cycle
+
+**Monthly Income**:
+The exact or estimated amount a person expects to receive regularly each **Pay Cycle**. A change can take effect in the current cycle or on the next payday.
+_Avoid_: Total income, remaining balance
+
+**Salary Entry**:
+The single **Ledger** record of regular income for one **Pay Cycle**. It starts at the expected **Monthly Income** and can be corrected to the amount received. It supplies the amount for the **Income Split**.
+_Avoid_: Expected salary, total income
+
+**Delayed Salary**:
+A **Salary Entry** marked as awaiting payment. It contributes nothing to available spending until the person confirms receipt.
+
+**Additional Income**:
+Income outside the regular **Salary Entry**, such as a one-off bonus. It stays in its assigned **Spending Channel** unless the person moves it.
+_Avoid_: Salary, channel transfer
 
 **Spending Channel**:
 An optional kind of place a **User Profile** receives, holds, transfers, or spends money from, identified by user-chosen kind name; no separate bank, provider, visa, card number, or account name is required.
@@ -65,11 +80,11 @@ The amount recorded for a **Spending Channel** within one **Pay Cycle**, not a v
 _Avoid_: Bank balance, credit limit, opening balance
 
 **Income Receiving Channel**:
-The active **Spending Channel** where regular income lands first (default `Payroll card`, renameable); required once any channel exists, and the root of the **Channel Tree** and **Income Split**.
+The active **Spending Channel** designated to receive the **Salary Entry**. It is the root of the **Channel Tree** and **Income Split**.
 _Avoid_: Bank, provider, card number, default source
 
 **Income Split**:
-The allocation rule applied automatically to the current **Pay Cycle**, splitting the **Income Receiving Channel**'s income into destination **Spending Channels** by percentage shares or flat amounts (applied proportionally when it exceeds income). It creates no **Channel Transfers**; each cycle's result is frozen in a **Channel Allocation** snapshot.
+The rule that divides the **Salary Entry** in the **Income Receiving Channel** among destination **Spending Channels** by percentage or flat amount. Flat amounts scale proportionally when their sum exceeds salary, and **Additional Income** stays outside the split.
 _Avoid_: Extra income, automatic bank transfer, recurring transfer
 
 **Channel Transfer**:
@@ -77,7 +92,7 @@ A separate movement of positive amount between two **Spending Channels** in one 
 _Avoid_: Income, expense, Savings Goal contribution
 
 **Channel Allocation**:
-A per-**Pay Cycle** snapshot of an applied **Income Split** destination, storing the rule used and its requested + applied amounts. Past cycles read only their frozen rows; the current cycle is re-derived when its income or split changes.
+A destination's requested and applied share of an **Income Split** for one **Pay Cycle**. The share can change with the current cycle's **Salary Entry** or split and stays fixed once the cycle ends.
 _Avoid_: Transfer, shadow balance, opening balance
 
 **Unassigned**:
@@ -128,6 +143,14 @@ _Avoid_: Installment, loan, subscription
 A user-owned **Fixed Commitment** for a finite purchase or loan: a name, one expense category, a positive monthly amount, a next due date, and at least one payment remaining, with optional contract facts left blank when unknown. It generates a forward schedule and creates no historical expenses.
 _Avoid_: Fixed Cost, bill, subscription, debt
 
+**Daftar**:
+The notebook view for three separate chapters: **Installment Plans**, **Gam’eya** contributions, and **Personal Debts**. The selected chapter is remembered; changing chapters does not merge their records.
+_Avoid_: Installments page, debts dashboard
+
+**Gam’eya**:
+A savings-circle commitment tracked through its own contribution schedule. The expected payout is optional; only a payout actually recorded as received enters the spending channel, and a contribution withheld from it is recorded separately.
+_Avoid_: Savings goal, loan
+
 **Scheduled Installment**:
 One dated row of an **Installment Plan**'s forward schedule, with a due date and planned amount. Its paid amount and status derive from linked payments; a voided row keeps its record but stops counting.
 _Avoid_: Expense, transaction, installment payment
@@ -147,6 +170,10 @@ _Avoid_: Delete, refund, waiver
 **Personal Debt**:
 Money owed to a person. It keeps the original amount, the actual repayments and what is left, and it moves between flexible repayment and an agreed schedule without ever becoming two debts.
 _Avoid_: Installment Plan, Fixed Cost, scheduled loan
+
+**Repay-by Reminder**:
+An optional date attached to a **Personal Debt** for an in-app reminder. It may already be overdue, stops warning when the debt is paid, and never reserves money; a **Debt Schedule** remains the separate way to reserve firm repayment dues.
+_Avoid_: Debt Schedule, reserved payment
 
 **Debt Schedule**:
 One agreement about a **Personal Debt**'s repayment: the dated dues for exactly what it still owed, and the day it was made. The dues that are due reserve the money, and a date the lender waives gives that money back to flexible repayment. When no remaining date is still unpaid - every one is paid or waived - the debt is flexible again, and a new agreement may be made for what is left: the earlier ones stay as history.

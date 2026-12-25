@@ -13,11 +13,6 @@ export const REFRESH_COOKIE = "masroof-refresh";
 
 /** Refresh a minute early so a request never races expiry. */
 const REFRESH_MARGIN_MS = 60_000;
-// The access cookie outlives its 15-minute token on purpose: the refresh flow needs the
-// (possibly expired) token present to decide to rotate, so expiring the cookie first would
-// sign an idle user out instead of refreshing them.
-const ACCESS_COOKIE_MAX_AGE = 60 * 60;
-const REFRESH_COOKIE_MAX_AGE = REFRESH_TOKEN_TTL_SEC;
 
 export type SessionTokens = { accessToken: string; refreshToken: string };
 
@@ -34,8 +29,9 @@ function cookieOptions() {
 }
 
 export function setSessionCookies(c: Context, tokens: SessionTokens): void {
-  setCookie(c, SESSION_COOKIE, tokens.accessToken, { ...cookieOptions(), maxAge: ACCESS_COOKIE_MAX_AGE });
-  setCookie(c, REFRESH_COOKIE, tokens.refreshToken, { ...cookieOptions(), maxAge: REFRESH_COOKIE_MAX_AGE });
+  const options = { ...cookieOptions(), maxAge: REFRESH_TOKEN_TTL_SEC };
+  setCookie(c, SESSION_COOKIE, tokens.accessToken, options);
+  setCookie(c, REFRESH_COOKIE, tokens.refreshToken, options);
 }
 
 export function clearSessionCookies(c: Context): void {
@@ -43,10 +39,11 @@ export function clearSessionCookies(c: Context): void {
   deleteCookie(c, REFRESH_COOKIE, cookieOptions());
 }
 
-export function readSessionTokens(c: Context): SessionTokens | null {
+export function readSessionTokens(c: Context): { accessToken?: string; refreshToken: string } | null {
   const accessToken = getCookie(c, SESSION_COOKIE);
   const refreshToken = getCookie(c, REFRESH_COOKIE);
-  if (!accessToken || !refreshToken) return null;
+  // Older browsers may still have a valid refresh cookie after the one-hour cookie expired.
+  if (!refreshToken) return null;
   return { accessToken, refreshToken };
 }
 

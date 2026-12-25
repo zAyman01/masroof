@@ -8,6 +8,7 @@ import { Affordability } from "./Affordability";
 import { ScheduleEditor } from "@/components/daftar/ScheduleEditor";
 import { ScheduleReview, type ReviewRow } from "@/components/daftar/ScheduleReview";
 import { Button } from "@/components/ui/button";
+import { Money } from "@/components/Money";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { activeCategories, type CategoryOption } from "@/lib/category-options";
@@ -25,6 +26,7 @@ import {
 import type { Dict, DictKey, Lang } from "@/lib/i18n";
 import { useCreateInstallmentPlanMutation, useUpdateInstallmentPlanMutation } from "@/store/api";
 import type { InstallmentPlanDto } from "@/services/installments";
+import { toPiasters } from "@masroof/domain/money";
 
 type Errors = Partial<
   Record<
@@ -34,7 +36,6 @@ type Errors = Partial<
     | "date"
     | "count"
     | "cashPrice"
-    | "financed"
     | "downPayment"
     | "priorCount"
     | "priorAmount",
@@ -46,26 +47,33 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const COUNT_RE = /^\d{1,3}$/;
 
 /** An optional amount: blank stays unknown, a readable one is saved. */
-function optionalEgp(text: string): string | null {
-  const piasters = egpTextToPiasters(text);
-  return piasters === null ? null : piastersToEgpText(piasters);
+function optionalPiasters(text: string): number | null {
+  if (text.trim() === "") return null;
+  try {
+    return toPiasters(text.replace(/[,٬\s]/g, "").replace(/٫/g, "."));
+  } catch {
+    return null;
+  }
 }
 
-/** The count of payments made before tracking: blank stays unknown, a readable one is saved. */
-function optionalCount(text: string): number | null {
-  const value = Number(text);
-  return text.trim() === "" || !Number.isInteger(value) || value < 0 ? null : value;
+function optionalEgp(text: string): string | null {
+  const piasters = optionalPiasters(text);
+  return piasters === null ? null : `${Math.floor(piasters / 100)}${piasters % 100 ? `.${String(piasters % 100).padStart(2, "0")}` : ""}`;
+}
+
+function optionalInputText(value: number | null | undefined): string {
+  return value === null || value === undefined ? "" : value === 0 ? "0" : piastersToEgpText(value);
 }
 
 /** True when an optional amount cannot be read, so the user is told instead of losing it. */
 function brokenAmount(text: string): boolean {
-  return text.trim() !== "" && egpTextToPiasters(text) === null;
+  return text.trim() !== "" && optionalPiasters(text) === null;
 }
 
 /**
  * The plan form: the required facts, the optional ones, and the payment schedule.
  *
- * The schedule is generated at once and can be changed inline or through the shortcuts. Nothing is
+ * The schedule is generated at once and can be changed inline. Nothing is
  * saved before the user reviews the whole list and confirms it, and leaving the form writes nothing.
  */
 export function PlanForm({
@@ -82,7 +90,7 @@ export function PlanForm({
   categories: CategoryOption[];
   /** The plan to change. A new plan when it is absent. */
   plan?: InstallmentPlanDto;
-  onDone: () => void;
+  onDone: (savedPlanId?: number) => void;
 }) {
   const ids = useId();
   /** The payments of the plan that carry no payment: the ones the user can change. */
@@ -108,18 +116,15 @@ export function PlanForm({
   );
   const [amountText, setAmountText] = useState(plan ? piastersToEgpText(plan.monthlyAmount) : "");
   const [nextDueDate, setNextDueDate] = useState(() => editableRows[0]?.dueDate ?? plan?.nextDueDate ?? today);
-  const [countText, setCountText] = useState(() => String(editableRows.length || 1));
+  const scheduleEditable = plan === undefined || editableRows.length > 0;
+  const [countText, setCountText] = useState(() => String(plan ? editableRows.length : 1));
   const [anchorDay, setAnchorDay] = useState(() => plan?.anchorDay ?? Number(today.slice(8, 10)));
   const [provider, setProvider] = useState(plan?.provider ?? "");
   const [purchaseDate, setPurchaseDate] = useState(plan?.purchaseDate ?? "");
-  const [cashPriceText, setCashPriceText] = useState(plan?.cashPrice != null ? piastersToEgpText(plan.cashPrice) : "");
-  const [financedText, setFinancedText] = useState(plan?.financedAmount != null ? piastersToEgpText(plan.financedAmount) : "");
-  const [downPaymentText, setDownPaymentText] = useState(
-    plan?.downPaymentAmount != null ? piastersToEgpText(plan.downPaymentAmount) : "",
-  );
+  const [cashPriceText, setCashPriceText] = useState(() => optionalInputText(plan?.cashPrice));
+  const [downPaymentText, setDownPaymentText] = useState(() => optionalInputText(plan?.downPaymentAmount));
   const [downPaymentDate, setDownPaymentDate] = useState(plan?.downPaymentDate ?? "");
-  const [priorCountText, setPriorCountText] = useState(plan?.priorCount != null ? String(plan.priorCount) : "");
-  const [priorAmountText, setPriorAmountText] = useState(plan?.priorAmount != null ? piastersToEgpText(plan.priorAmount) : "");
+  const [priorAmountText, setPriorAmountText] = useState(() => optionalInputText(plan?.priorAmount));
   const [priorLastPaidDate, setPriorLastPaidDate] = useState(plan?.priorLastPaidDate ?? "");
   const [notes, setNotes] = useState(plan?.notes ?? "");
   const [overrides, setOverrides] = useState<ScheduleOverrides>(() =>
@@ -145,6 +150,13 @@ export function PlanForm({
   }, [storedRows, amountPiasters, countNumber, nextDueDate, anchorDay]);
 
   const rows = useMemo(() => draftRows(base, overrides), [base, overrides]);
+  const cashPrice = optionalPiasters(cashPriceText);
+  const downPayment = optionalPiasters(downPaymentText);
+  const priorPaid = optionalPiasters(priorAmountText);
+  const installmentTotal = rows.reduce((sum, row) => sum + row.amount, 0)
+    + lockedRows.reduce((sum, row) => sum + row.plannedAmount, 0);
+  const knownTotal = installmentTotal + (downPayment ?? 0) + (priorPaid ?? 0);
+  const comparisonComplete = downPayment !== null && priorPaid !== null;
 
   /** What the payments looked like when the editor opened: the highlight is the difference. */
   const loaded = useMemo<ScheduleDraft[]>(() => (plan ? storedRows : base), [plan, storedRows, base]);
@@ -172,14 +184,14 @@ export function PlanForm({
     if (!name.trim()) found.name = "daftarErrName";
     if (!category || category.kind !== "expense" || category.archived) found.category = "daftarErrCategory";
     if (amountPiasters === null || amountPiasters <= 0) found.amount = "daftarErrAmount";
-    if (!DATE_RE.test(nextDueDate)) found.date = "daftarErrDate";
-    if (countNumber < 1 || countNumber > 600) found.count = "daftarErrCount";
-    if (rows.length === 0 || rows.some((row) => row.amount <= 0)) found.amount = "daftarErrAmount";
+    if (scheduleEditable) {
+      if (!DATE_RE.test(nextDueDate)) found.date = "daftarErrDate";
+      if (countNumber < 1 || countNumber > 600) found.count = "daftarErrCount";
+      if (rows.length === 0 || rows.some((row) => row.amount <= 0)) found.amount = "daftarErrAmount";
+    }
     if (brokenAmount(cashPriceText)) found.cashPrice = "daftarErrOptionalAmount";
-    if (brokenAmount(financedText)) found.financed = "daftarErrOptionalAmount";
     if (brokenAmount(downPaymentText)) found.downPayment = "daftarErrOptionalAmount";
     if (brokenAmount(priorAmountText)) found.priorAmount = "daftarErrOptionalAmount";
-    if (priorCountText.trim() !== "" && optionalCount(priorCountText) === null) found.priorCount = "daftarErrOptionalCount";
     return found;
   }
 
@@ -196,12 +208,12 @@ export function PlanForm({
       provider: provider.trim() || null,
       purchaseDate: purchaseDate || null,
       cashPrice: optionalEgp(cashPriceText),
-      financedAmount: optionalEgp(financedText),
+      financedAmount: plan?.financedAmount == null ? null : piastersToEgpText(plan.financedAmount),
       downPaymentAmount: optionalEgp(downPaymentText),
-      downPaymentDate: downPaymentDate || null,
-      priorCount: optionalCount(priorCountText),
+      downPaymentDate: downPayment === 0 ? null : downPaymentDate || null,
+      priorCount: plan?.priorCount ?? null,
       priorAmount: optionalEgp(priorAmountText),
-      priorLastPaidDate: priorLastPaidDate || null,
+      priorLastPaidDate: priorPaid === 0 ? null : priorLastPaidDate || null,
       notes: notes.trim() || null,
     };
     try {
@@ -211,22 +223,25 @@ export function PlanForm({
           ...facts,
           anchorDay,
           paidRowIds: lockedRows.map((row) => row.id),
-          schedule: rows.map((row) => ({
-            ...(row.id === undefined ? {} : { id: row.id }),
-            dueDate: row.dueDate,
-            plannedAmount: piastersToEgpText(row.amount),
-          })),
+          ...(scheduleEditable && {
+            schedule: rows.map((row) => ({
+              ...(row.id === undefined ? {} : { id: row.id }),
+              dueDate: row.dueDate,
+              plannedAmount: piastersToEgpText(row.amount),
+            })),
+          }),
         }).unwrap();
+        onDone(plan.id);
       } else {
-        await createPlan({
+        const created = await createPlan({
           ...facts,
           nextDueDate,
           paymentsRemaining: rows.length,
           schedule: rows.map((row) => ({ dueDate: row.dueDate, plannedAmount: piastersToEgpText(row.amount) })),
         }).unwrap();
+        onDone(created.plan.id);
       }
       toast.success(t.daftarPlanSaved);
-      onDone();
     } catch (cause) {
       const status = (cause as { status?: number })?.status;
       setConflict(status === 409);
@@ -258,6 +273,7 @@ export function PlanForm({
 
   return (
     <section aria-labelledby={`${ids}-title`} className="paper-stock-2 relative mt-5 space-y-4 px-4 py-6 shadow-[var(--shadow-1)] sm:rotate-[0.3deg] sm:px-6">
+      <h2 id={`${ids}-title`} className="sr-only">{plan ? plan.name : t.daftarNew}</h2>
       <span aria-hidden className="tape -top-3 start-1/3 -rotate-2" />
       <form
         noValidate
@@ -267,7 +283,7 @@ export function PlanForm({
           setErrors(found);
           setFailed(false);
           setConflict(false);
-          if (Object.keys(found).length > 0) return;
+          if (scheduleInvalid || Object.keys(found).length > 0) return;
           setStage("review");
         }}
         className="grid gap-x-5 gap-y-4 sm:grid-cols-2"
@@ -302,7 +318,7 @@ export function PlanForm({
           {error("category")}
         </div>
 
-        <div className="space-y-1.5">
+        {scheduleEditable && <div className="space-y-1.5">
           <Label htmlFor={`${ids}-amount`}>{t.daftarPlanAmount}</Label>
           <Input
             id={`${ids}-amount`}
@@ -315,9 +331,9 @@ export function PlanForm({
             onChange={(event) => setAmountText(event.target.value)}
           />
           {error("amount")}
-        </div>
+        </div>}
 
-        <div className="space-y-1.5">
+        {scheduleEditable && <div className="space-y-1.5">
           <Label htmlFor={`${ids}-date`}>{plan ? t.daftarPlanNextDueUnpaid : t.daftarPlanNextDue}</Label>
           <Input
             id={`${ids}-date`}
@@ -333,9 +349,9 @@ export function PlanForm({
             }}
           />
           {error("date")}
-        </div>
+        </div>}
 
-        <div className="space-y-1.5">
+        {scheduleEditable && <div className="space-y-1.5">
           <Label htmlFor={`${ids}-count`}>{t.daftarPlanCount}</Label>
           <Input
             id={`${ids}-count`}
@@ -354,7 +370,7 @@ export function PlanForm({
             {t.daftarPlanCountHint}
           </p>
           {error("count")}
-        </div>
+        </div>}
 
         {lockedRows.length > 0 && (
           <div className="sm:col-span-2">
@@ -370,7 +386,7 @@ export function PlanForm({
           </div>
         )}
 
-        <ScheduleEditor
+        {scheduleEditable && <ScheduleEditor
           t={t}
           lang={lang}
           rows={rows}
@@ -378,10 +394,10 @@ export function PlanForm({
           regularAmount={amountPiasters ?? 0}
           onChange={(next) => setOverrides(draftOverrides(base, next))}
           onValidityChange={handleValidity}
-        />
+        />}
 
         <details className="sm:col-span-2">
-          <summary className="cursor-pointer font-display text-lg font-bold text-blue">{t.daftarMoreDetails}</summary>
+          <summary className="min-h-11 cursor-pointer font-display text-lg font-bold text-blue">{t.daftarMoreDetails}</summary>
           <div className="mt-3 grid gap-x-5 gap-y-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor={`${ids}-provider`}>{t.daftarProvider}</Label>
@@ -392,17 +408,6 @@ export function PlanForm({
                 maxLength={120}
                 disabled={saving}
                 onChange={(event) => setProvider(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-purchase`}>{t.daftarPurchaseDate}</Label>
-              <Input
-                id={`${ids}-purchase`}
-                type="date"
-                className="num h-11"
-                value={purchaseDate}
-                disabled={saving}
-                onChange={(event) => setPurchaseDate(event.target.value)}
               />
             </div>
             <div className="space-y-1.5">
@@ -419,20 +424,11 @@ export function PlanForm({
               />
               {error("cashPrice")}
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-financed`}>{t.daftarFinancedAmount}</Label>
-              <Input
-                id={`${ids}-financed`}
-                className="num h-11"
-                inputMode="decimal"
-                value={financedText}
-                placeholder={t.placeholderAmount}
-                disabled={saving}
-                aria-invalid={errors.financed ? true : undefined}
-                onChange={(event) => setFinancedText(event.target.value)}
-              />
-              {error("financed")}
-            </div>
+            {(purchaseDate || (cashPrice !== null && cashPrice > 0)) && <div className="space-y-1.5">
+              <Label htmlFor={`${ids}-purchase`}>{t.daftarPurchaseDate}</Label>
+              <Input id={`${ids}-purchase`} type="date" className="num h-11" value={purchaseDate} disabled={saving}
+                onChange={(event) => setPurchaseDate(event.target.value)} />
+            </div>}
             <div className="space-y-1.5">
               <Label htmlFor={`${ids}-down`}>{t.daftarDownPayment}</Label>
               <Input
@@ -447,7 +443,7 @@ export function PlanForm({
               />
               {error("downPayment")}
             </div>
-            <div className="space-y-1.5">
+            {(downPaymentDate || (downPayment !== null && downPayment > 0)) && <div className="space-y-1.5">
               <Label htmlFor={`${ids}-down-date`}>{t.daftarDownPaymentDate}</Label>
               <Input
                 id={`${ids}-down-date`}
@@ -457,22 +453,7 @@ export function PlanForm({
                 disabled={saving}
                 onChange={(event) => setDownPaymentDate(event.target.value)}
               />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-prior-count`}>{t.daftarPriorCount}</Label>
-              <Input
-                id={`${ids}-prior-count`}
-                type="number"
-                min={0}
-                inputMode="numeric"
-                className="num h-11"
-                value={priorCountText}
-                disabled={saving}
-                aria-invalid={errors.priorCount ? true : undefined}
-                onChange={(event) => setPriorCountText(event.target.value)}
-              />
-              {error("priorCount")}
-            </div>
+            </div>}
             <div className="space-y-1.5">
               <Label htmlFor={`${ids}-prior-amount`}>{t.daftarPriorAmount}</Label>
               <Input
@@ -487,17 +468,11 @@ export function PlanForm({
               />
               {error("priorAmount")}
             </div>
-            <div className="space-y-1.5">
+            {(priorLastPaidDate || (priorPaid !== null && priorPaid > 0)) && <div className="space-y-1.5">
               <Label htmlFor={`${ids}-prior-date`}>{t.daftarPriorLastPaid}</Label>
-              <Input
-                id={`${ids}-prior-date`}
-                type="date"
-                className="num h-11"
-                value={priorLastPaidDate}
-                disabled={saving}
-                onChange={(event) => setPriorLastPaidDate(event.target.value)}
-              />
-            </div>
+              <Input id={`${ids}-prior-date`} type="date" className="num h-11" value={priorLastPaidDate} disabled={saving}
+                onChange={(event) => setPriorLastPaidDate(event.target.value)} />
+            </div>}
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor={`${ids}-notes`}>{t.daftarNotes}</Label>
               <Input
@@ -509,6 +484,26 @@ export function PlanForm({
                 onChange={(event) => setNotes(event.target.value)}
               />
             </div>
+            {cashPrice !== null && (
+              <div className="rounded-sm border border-rule bg-green-soft/40 p-3 text-sm sm:col-span-2">
+                <p className="font-medium">{t.daftarCostCompare}</p>
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+                  <dt>{t.daftarCostCash}</dt><dd className="text-end"><Money value={cashPrice} lang={lang} /></dd>
+                  <dt>{t.daftarCostDown}</dt><dd className="text-end">{downPayment === null ? t.daftarCostUnknown : <Money value={downPayment} lang={lang} />}</dd>
+                  <dt>{t.daftarCostPrior}</dt><dd className="text-end">{priorPaid === null ? t.daftarCostUnknown : <Money value={priorPaid} lang={lang} />}</dd>
+                  <dt>{t.daftarCostInstallments}</dt><dd className="text-end"><Money value={installmentTotal} lang={lang} /></dd>
+                  <dt className="border-t border-rule pt-1 font-medium">{t.daftarCostPlan}</dt>
+                  <dd className="border-t border-rule pt-1 text-end font-medium"><Money value={knownTotal} lang={lang} /></dd>
+                  <dt>{t.daftarCostExtra}</dt>
+                  <dd className="text-end">
+                    {!comparisonComplete ? t.daftarCostUnknown : <>
+                      <Money value={Math.max(0, knownTotal - cashPrice)} lang={lang} />
+                      {cashPrice > 0 && knownTotal > cashPrice && <> · {Math.round(((knownTotal - cashPrice) / cashPrice) * 100)}%</>}
+                    </>}
+                  </dd>
+                </dl>
+              </div>
+            )}
           </div>
         </details>
 
@@ -524,7 +519,7 @@ export function PlanForm({
         )}
 
         <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
-          <Button type="button" variant="ghost" className="h-12" onClick={onDone} disabled={saving}>
+          <Button type="button" variant="ghost" className="h-12" onClick={() => onDone()} disabled={saving}>
             {t.cancel}
           </Button>
           <Button

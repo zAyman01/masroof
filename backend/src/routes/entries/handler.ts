@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { getCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
-import { attachEvidence, batchExists, getEvidence, setMerchantMemory, type NewTxn } from "@/db/repo";
+import { attachEvidence, batchExists, getEvidence, getUser, listTxns, setMerchantMemory, type NewTxn } from "@/db/repo";
+import { userCycle } from "@/db/income-plan";
 import { enforceRateLimit, rateLimitResponse } from "@/rate-limit";
-import { isRealDate } from "@/lib/today";
+import { isRealDate, todayCairo } from "@/lib/today";
 import { CONFIG } from "@masroof/domain/config";
 import { normalizeMerchant } from "@masroof/domain/text";
 import { insertChannelAwareTxnsInTransaction, isChannelLedgerConflict, runChannelLedgerTransaction } from "@/services/channel-ledger";
@@ -17,6 +18,25 @@ const MAX_ENTRIES = 20;
 const MAX_BATCH_ID = 100;
 const MAX_NOTE = 200;
 const MAX_MERCHANT = 60;
+
+class SalaryAlreadyRecorded extends Error {
+  constructor(readonly amount: number, readonly date: string) {
+    super("salary_already_recorded");
+  }
+}
+
+async function checkSalary(tx: Db, userId: number, dates: string[], today: string) {
+  if (!dates.length) return;
+  const user = await getUser(tx, userId);
+  const cycle = userCycle(today, user);
+  const matching = dates.filter(date => date >= cycle.start && date <= cycle.end);
+  if (!matching.length) return;
+  const entries = await listTxns(tx, userId, cycle.start, cycle.end);
+  const salary = entries.find(row => row.source === "salary" && row.type === "income");
+  if (salary || user.salary > 0) {
+    throw new SalaryAlreadyRecorded(salary?.amount ?? user.salary, matching[0]!);
+  }
+}
 
 // Only the fields the server trusts are read; draftId, confidence and flags are stripped.
 const entrySchema = z.object({
@@ -101,6 +121,10 @@ export async function handleEntries(req: Request, userId: number | null, deps: E
     }
 
     const ids = await runChannelLedgerTransaction(db, userId, async (tx) => {
+      const salaryDates = body.entries.filter(entry => entry.categoryKey === "salary").map(entry => entry.date);
+      if (salaryDates.length && !await batchExists(tx, userId, body.batchId)) {
+        await checkSalary(tx, userId, salaryDates, todayCairo(deps.now()));
+      }
       const saved = await insertChannelAwareTxnsInTransaction(tx, userId, body.batchId, rows);
       if (evidenceIds.length > 0) await attachEvidence(tx, userId, saved, evidenceIds);
       for (const c of body.corrected) {
@@ -113,6 +137,9 @@ export async function handleEntries(req: Request, userId: number | null, deps: E
 
     return Response.json({ ids });
   } catch (e) {
+    if (e instanceof SalaryAlreadyRecorded) {
+      return Response.json({ code: e.message, amount: e.amount, date: e.date }, { status: 409 });
+    }
     if (isChannelLedgerConflict(e)) return channelConflictResponse(e);
     console.error("entries failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not save entries");

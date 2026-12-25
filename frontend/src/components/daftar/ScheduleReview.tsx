@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { Check } from "lucide-react";
 import { Money } from "@/components/Money";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,11 @@ export function ScheduleReview({
   const total = rows.reduce((sum, row) => sum + row.amount, 0);
   const paid = rows.reduce((sum, row) => sum + row.paidAmount, 0);
   const last = rows[rows.length - 1];
+  const next = rows.findIndex((row) => row.status !== "settled");
+  const nextRow = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    nextRow.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [next]);
 
   return (
     <section className="paper-stock-2 relative mt-5 space-y-4 px-4 py-6 shadow-[var(--shadow-1)] sm:px-6">
@@ -59,6 +65,7 @@ export function ScheduleReview({
         {rows.map((row, index) => (
           <li
             key={`${row.dueDate}-${index}`}
+            ref={index === next ? nextRow : undefined}
             className="flex items-baseline justify-between gap-3 border-b border-rule/60 py-1 last:border-0"
           >
             <span className="num text-ink-2">{index + 1}</span>

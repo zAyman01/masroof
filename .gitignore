@@ -31,3 +31,4 @@ yarn-debug.log*
 
 # local Claude/preview config
 .claude/
+.agent-review/

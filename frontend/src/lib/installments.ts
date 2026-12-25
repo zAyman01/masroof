@@ -15,13 +15,15 @@ export type ScheduleDraft = {
 };
 
 /** The user's changes to the schedule, by payment index. */
-export type ScheduleOverrides = Record<number, { amount?: number }>;
+export type ScheduleOverrides = Record<number, { amount?: number; dueDate?: string }>;
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** A real calendar date, so a cleared or half-typed date never reaches the schedule. */
 export function isScheduleDate(value: string): boolean {
-  return DATE.test(value);
+  if (!DATE.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
 }
 
 /** The equal rows a plan starts from: one per remaining payment, each for the regular amount. */
@@ -98,8 +100,7 @@ export function applyDraftChange(
 /** The payments of the schedule: the rows with the user's changes on top. */
 export function draftRows(base: ScheduleDraft[], overrides: ScheduleOverrides): ScheduleDraft[] {
   return base.map((row, index) => {
-    const amount = overrides[index]?.amount;
-    return amount === undefined ? row : { ...row, amount };
+    return overrides[index] ? { ...row, ...overrides[index] } : row;
   });
 }
 
@@ -110,6 +111,7 @@ export function draftOverrides(base: ScheduleDraft[], rows: ScheduleDraft[]): Sc
     const original = base[index];
     if (!original) return;
     if (row.amount !== original.amount) overrides[index] = { amount: row.amount };
+    if (row.dueDate !== original.dueDate) overrides[index] = { ...overrides[index], dueDate: row.dueDate };
   });
   return overrides;
 }

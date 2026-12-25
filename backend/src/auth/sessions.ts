@@ -18,6 +18,8 @@ export type SessionContext = {
   ip?: string | null;
   nowSec?: number;
   secret?: Uint8Array;
+  /** Accept a just-rotated token for this many seconds so overlapping tabs do not revoke the family. */
+  reuseGraceSec?: number;
 };
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -57,6 +59,17 @@ export async function rotateSession(
   const current = await db.getAuthSessionByTokenHash(hashToken(rawRefreshToken));
   if (!current) return null;
   if (current.revokedAt !== null) {
+    const graceSec = context.reuseGraceSec ?? 0;
+    if (graceSec > 0 && (current.revokedAt ?? 0) >= now - graceSec) {
+      const successor = await db.getActiveAuthSessionByFamily(current.familyId);
+      if (successor) {
+        const accessToken = await signAccessToken(
+          { authAccountId: successor.authAccountId, sessionId: successor.id },
+          { nowSec: now, secret: context.secret },
+        );
+        return { accessToken, refreshToken: rawRefreshToken };
+      }
+    }
     await db.revokeAuthSessionFamily(current.familyId, now);
     return null;
   }
@@ -68,6 +81,20 @@ export async function rotateSession(
   return db.transaction(async (tx) => {
     const revoked = await tx.revokeAuthSessionIfActive(current.id, now);
     if (!revoked) {
+      const graceSec = context.reuseGraceSec ?? 0;
+      if (graceSec > 0) {
+        const latest = await tx.getAuthSessionByTokenHash(hashToken(rawRefreshToken));
+        if (latest?.revokedAt && latest.revokedAt >= now - graceSec) {
+          const successor = await tx.getActiveAuthSessionByFamily(latest.familyId);
+          if (successor) {
+            const accessToken = await signAccessToken(
+              { authAccountId: successor.authAccountId, sessionId: successor.id },
+              { nowSec: now, secret: context.secret },
+            );
+            return { accessToken, refreshToken: rawRefreshToken };
+          }
+        }
+      }
       // A concurrent request rotated this token first; treat it as reuse.
       await tx.revokeAuthSessionFamily(current.familyId, now);
       return null;

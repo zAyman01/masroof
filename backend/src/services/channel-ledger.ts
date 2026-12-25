@@ -1,9 +1,10 @@
 import { findNegativeChannelBalances, projectChannelCycle, type ChannelAllocationFlow, type ChannelBorrowedInflow, type ChannelConflict, type ChannelOpeningBalance } from "@masroof/domain/channel-ledger";
 import { buildChannelAllocation, type ChannelSplitMode } from "@masroof/domain/channel-split";
-import { completedCycles, cycleFor, monthsBetween } from "@masroof/domain/cycle";
+import { previousCycles, userCycle } from "@/db/income-plan";
+import { monthsBetween } from "@masroof/domain/cycle";
 import { foldText } from "@masroof/domain/text";
 import type { Db } from "../db/client";
-import { batchExists, getUser, insertTxns, listBorrowedMoneyReceipts, listFixedItems, listGoals, listTxns, type NewTxn, type TxnPatch } from "../db/repo";
+import { batchExists, ensureSalary, getUser, insertTxns, listBorrowedMoneyReceipts, listFixedItems, listGoals, listTxns, type NewTxn, type TxnPatch } from "../db/repo";
 import type {
   BorrowedMoneyReceipt,
   ChannelAllocationRow,
@@ -14,6 +15,7 @@ import type {
   RecurringSplitDestination,
   RecurringSplitMode,
   SpendingChannel,
+  User,
 } from "../db/types";
 import { todayCairo } from "../lib/today";
 import { assertRestoredDebtRepaymentFits } from "./debt-state";
@@ -97,16 +99,17 @@ export async function updateChannelAwareTxn(db: Db, userId: number, id: number, 
   return runChannelLedgerTransaction(db, userId, (tx) => updateChannelAwareTxnInTransaction(tx, userId, id, patch));
 }
 
-async function protectStatementPayment(tx: Db, userId: number, id: number) {
-  if ((await tx.listStatements(userId)).some(bill => bill.payment?.transactionId === id)) {
-    throw staleRecord(id);
+async function protectSalaryEntry(tx: Db, userId: number, id: number) {
+  const entry = await tx.getTxn(userId, id);
+  if (entry?.source === "salary") {
+    throw new ChannelLedgerConflict("stale_record", "Manage regular income in Channels");
   }
 }
 
 export async function updateChannelAwareTxnInTransaction(tx: Db, userId: number, id: number, patch: ChannelAwareTxnPatch): Promise<boolean> {
   const existing = await tx.getTxnChannelState(userId, id);
   if (!existing || existing.deletedAt !== null) return false;
-  await protectStatementPayment(tx, userId, id);
+  await protectSalaryEntry(tx, userId, id);
   if (patch.expectedRevision !== undefined && patch.expectedRevision !== existing.revision) throw staleRecord(id);
 
   const affectedDates = [existing.date];
@@ -135,7 +138,7 @@ export async function deleteChannelAwareTxn(db: Db, userId: number, id: number):
     const existing = await tx.getTxnChannelState(userId, id);
     if (!existing) return false;
     if (existing.deletedAt !== null) return true;
-    await protectStatementPayment(tx, userId, id);
+    await protectSalaryEntry(tx, userId, id);
     await tx.softDeleteTxn(userId, id);
     await validateAffectedPayCycles(tx, userId, [existing.date]);
     return true;
@@ -150,7 +153,7 @@ export async function deleteChannelAwareTxns(db: Db, userId: number, ids: number
     for (const id of [...new Set(ids)]) {
       const existing = await tx.getTxnChannelState(userId, id);
       if (!existing || existing.deletedAt !== null) continue;
-      await protectStatementPayment(tx, userId, id);
+      await protectSalaryEntry(tx, userId, id);
       await tx.softDeleteTxn(userId, id);
       affectedDates.push(existing.date);
       deletedIds.push(id);
@@ -170,7 +173,7 @@ export async function undoChannelAwareTxns(db: Db, userId: number, idsToDelete: 
     for (const id of deleteIds) {
       const existing = await tx.getTxnChannelState(userId, id);
       if (!existing || existing.deletedAt !== null) continue;
-      await protectStatementPayment(tx, userId, id);
+      await protectSalaryEntry(tx, userId, id);
       await tx.softDeleteTxn(userId, id);
       affectedDates.push(existing.date);
     }
@@ -205,7 +208,6 @@ export async function restoreChannelAwareTxn(db: Db, userId: number, id: number)
  * expense deleted and the channel untouched.
  */
 async function assertRestoredPaymentFits(tx: Db, userId: number, transactionId: number): Promise<void> {
-  if (await tx.isStatementExpense(userId, transactionId)) throw staleRecord(transactionId);
   const receipts = await listBorrowedMoneyReceipts(tx, userId);
   if (receipts.some((receipt) => receipt.transactionId === transactionId)) {
     throw new ChannelLedgerConflict("stale_record", "convert the borrowed-money receipt back to income first");
@@ -236,7 +238,7 @@ export function isChannelTransferValidationError(error: unknown): error is Chann
 
 export async function findRecoverableIncome(db: Db, userId: number, today: string) {
   const user = await getUser(db, userId);
-  const payCycle = cycleFor(today, user.payDay);
+  const payCycle = userCycle(today, user);
   const transactions = await listTxns(db, userId, payCycle.start, payCycle.end);
   return transactions
     .filter((transaction) => transaction.type === "income" && (transaction.spendingChannelId ?? null) === null)
@@ -251,12 +253,18 @@ export async function recoverIncomeReceivingChannel(db: Db, userId: number, inco
     if (existing.spendingChannelId !== null) throw new ChannelTransferValidationError("income is already assigned");
 
     const user = await getUser(tx, userId);
-    const payCycle = cycleFor(today, user.payDay);
+    const payCycle = userCycle(today, user);
     if (existing.date < payCycle.start || existing.date > payCycle.end) throw new ChannelTransferValidationError("income is not in current Pay Cycle");
 
     await assertChannelCanReceiveNewRecord(tx, userId, sourceChannelId);
-    await updateChannelAwareTxnInTransaction(tx, userId, incomeId, { spendingChannelId: sourceChannelId });
-    await tx.updateUser(userId, { incomeReceivingChannelId: sourceChannelId });
+    const entry = await tx.getTxn(userId, incomeId);
+    if (entry?.source === "salary") {
+      await tx.updateTxn(userId, incomeId, { spendingChannelId: sourceChannelId });
+      await tx.updateUser(userId, { incomeReceivingChannelId: sourceChannelId });
+      await assertNonNegativeCycles(tx, userId, [today], today);
+    } else {
+      await updateChannelAwareTxnInTransaction(tx, userId, incomeId, { spendingChannelId: sourceChannelId });
+    }
   });
 }
 
@@ -361,6 +369,10 @@ export async function deleteRecurringChannelSplit(db: Db, userId: number, source
 }
 
 async function validateRecurringSplit(tx: Db, userId: number, input: RecurringChannelSplitInput): Promise<RecurringSplitDestination[]> {
+  const user = await getUser(tx, userId);
+  if (input.sourceChannelId === user.incomePlan?.pending?.channelId && input.sourceChannelId !== user.incomeReceivingChannelId) {
+    throw new ChannelTransferValidationError("channel is scheduled to receive salary");
+  }
   if (!Number.isInteger(input.sourceChannelId) || input.sourceChannelId <= 0) throw new ChannelTransferValidationError("invalid source channel");
   await assertChannelCanReceiveNewRecord(tx, userId, input.sourceChannelId);
   if (input.destinations.length === 0) throw new ChannelTransferValidationError("at least one destination is required");
@@ -460,6 +472,10 @@ async function replaceSpendingChannelsInTransaction(tx: Db, userId: number, kind
   }
 
   const existing = await tx.listSpendingChannels(userId, true);
+  const pendingSource = (await getUser(tx, userId)).incomePlan?.pending?.channelId;
+  if (existing.some(channel => channel.id === pendingSource && !selected.has(channel.normalizedKindName))) {
+    throw new ChannelTransferValidationError("channel is scheduled to receive salary");
+  }
   const existingByKind = new Map(existing.map((channel) => [channel.normalizedKindName, channel]));
 
   for (const [normalizedName, kindName] of selected) {
@@ -532,12 +548,19 @@ export async function saveChannelSetup(db: Db, userId: number, input: SaveChanne
 }
 
 /** Assigns this cycle's still-unassigned income to the chosen source, without touching past cycles. */
+export async function ensureChannelSalary(tx: Db, user: User, cycle: ReturnType<typeof userCycle>) {
+  await ensureSalary(tx, user.id, cycle, { user });
+  if (user.incomeReceivingChannelId !== null) {
+    await adoptCurrentCycleIncome(tx, user.id, user.incomeReceivingChannelId, cycle.start);
+  }
+}
+
 async function adoptCurrentCycleIncome(tx: Db, userId: number, sourceChannelId: number, today: string): Promise<void> {
   const user = await getUser(tx, userId);
-  const cycle = cycleFor(today, user.payDay);
+  const cycle = userCycle(today, user);
   const transactions = await listTxns(tx, userId, cycle.start, cycle.end);
   for (const transaction of transactions) {
-    if (transaction.type !== "income" || (transaction.spendingChannelId ?? null) !== null) continue;
+    if (transaction.source !== "salary" || transaction.type !== "income" || transaction.spendingChannelId != null) continue;
     await tx.updateTxn(userId, transaction.id, { spendingChannelId: sourceChannelId });
   }
 }
@@ -596,7 +619,7 @@ function channelConflict(reason: "unknown_channel" | "archived_channel", channel
 }
 
 type CycleContext = {
-  cycle: ReturnType<typeof cycleFor>;
+  cycle: ReturnType<typeof userCycle>;
   transactions: Awaited<ReturnType<typeof listTxns>>;
   transfers: Awaited<ReturnType<Db["listChannelTransfers"]>>;
   channels: SpendingChannel[];
@@ -605,7 +628,7 @@ type CycleContext = {
   receipts: ChannelReceipt[];
 };
 
-async function loadCycleContext(tx: Db, userId: number, cycle: ReturnType<typeof cycleFor>): Promise<CycleContext> {
+export async function loadCycleContext(tx: Db, userId: number, cycle: ReturnType<typeof userCycle>): Promise<CycleContext> {
   const [transactions, transfers, channels, openings, receipts] = await Promise.all([
     listTxns(tx, userId, cycle.start, cycle.end),
     tx.listChannelTransfers(userId, cycle.start, cycle.end),
@@ -624,7 +647,7 @@ function allocationFlows(rows: ChannelAllocationRow[]): ChannelAllocationFlow[] 
   return rows.filter((row) => row.appliedAmount > 0).map((row) => ({ fromChannelId: row.sourceChannelId, channelId: row.channelId, amount: row.appliedAmount }));
 }
 
-function cycleOpenings(openings: ChannelOpeningEntry[], cycle: ReturnType<typeof cycleFor>): ChannelOpeningBalance[] {
+function cycleOpenings(openings: ChannelOpeningEntry[], cycle: ReturnType<typeof userCycle>): ChannelOpeningBalance[] {
   return openings
     .filter((opening) => opening.date >= cycle.start && opening.date <= cycle.end)
     .map((opening) => ({ channelId: opening.channelId, amount: opening.amount }));
@@ -642,18 +665,11 @@ type ChannelReceipt = Pick<BorrowedMoneyReceipt, "id" | "channelId" | "date" | "
 };
 
 export async function channelReceipts(tx: Db, userId: number): Promise<ChannelReceipt[]> {
-  const [receipts, payouts, bills] = await Promise.all([
+  const [receipts, payouts] = await Promise.all([
     listBorrowedMoneyReceipts(tx, userId),
     tx.listGameyaPayouts(userId),
-    tx.listStatements(userId),
   ]);
-  const debits: ChannelReceipt[] = [];
-  for (const bill of bills) {
-    if (!bill.payment || bill.payment.linked || bill.recorded === bill.debited) continue;
-    debits.push({ id: bill.id, date: bill.payment.date, amount: bill.recorded - bill.debited,
-      channelId: bill.payment.channelId, deletedAt: null, kind: "statementDebit" });
-  }
-  return [...receipts, ...debits, ...payouts.map((p) => ({
+  return [...receipts, ...payouts.map((p) => ({
     id: p.id, date: p.date, amount: p.amount, channelId: p.spendingChannelId, deletedAt: null, kind: "gameya" as const,
   }))];
 }
@@ -668,43 +684,20 @@ export function borrowedInflows(receipts: ChannelReceipt[], window: { start: str
   return inflows;
 }
 
-/**
- * The Income Split as applied to one Pay Cycle. While the cycle is current the rows are re-derived
- * from the split and this cycle's income; afterwards the frozen snapshot is read verbatim.
- */
-async function loadOrDeriveAllocations(
-  tx: Db,
-  userId: number,
-  cycle: ReturnType<typeof cycleFor>,
-  today: string,
-  context?: CycleContext,
-): Promise<ChannelAllocationRow[]> {
-  if (today < cycle.start || today > cycle.end) return tx.listChannelAllocations(userId, cycle.start);
+function salaryEntries(context: CycleContext) {
+  return context.transactions.filter(row => row.type === "income" && row.source === "salary");
+}
 
-  const splits = await tx.listRecurringChannelSplits(userId);
-  if (splits.length === 0) {
-    await tx.replaceChannelAllocations(userId, cycle.start, []);
-    return [];
-  }
-
-  const ctx = context ?? (await loadCycleContext(tx, userId, cycle));
-  const raw = projectChannelCycle(
-    ctx.channels.map((channel) => channel.id),
-    ctx.transactions,
-    transferFlows(ctx.transfers),
-    [],
-    [],
-    borrowedInflows(ctx.receipts, cycle),
-  );
+function deriveAllocations(context: CycleContext, splits: RecurringChannelSplit[]) {
   const rows: ChannelAllocationRow[] = [];
   const seenDestinations = new Set<number>();
 
   for (const split of splits) {
-    const source = raw.channels.find((channel) => channel.channelId === split.sourceChannelId);
-    if (!source) continue;
+    const income = salaryEntries(context).filter(row => row.spendingChannelId === split.sourceChannelId)
+      .reduce((total, row) => total + row.amount, 0);
     const built = buildChannelAllocation({
       mode: split.mode,
-      income: source.incomeReceived,
+      income,
       destinations: split.destinations.map((destination) => ({
         channelId: destination.channelId,
         ...(split.mode === "percentage" ? { shareBasisPoints: destination.shareBasisPoints ?? 0 } : { flatAmount: destination.flatAmount ?? 0 }),
@@ -725,8 +718,28 @@ async function loadOrDeriveAllocations(
     }
   }
 
-  await tx.replaceChannelAllocations(userId, cycle.start, rows);
   return rows;
+}
+
+function allocationConflicts(context: CycleContext, allocations: ChannelAllocationRow[]) {
+  return findNegativeChannelBalances(
+    context.channels.map(channel => channel.id), context.transactions, transferFlows(context.transfers),
+    allocationFlows(allocations), cycleOpenings(context.openings, context.cycle),
+    borrowedInflows(context.receipts, context.cycle),
+  );
+}
+
+export async function cycleAllocations(tx: Db, userId: number, context: CycleContext, today: string) {
+  const { cycle } = context;
+  if (today < cycle.start || today > cycle.end) {
+    return { rows: await tx.listChannelAllocations(userId, cycle.start), conflict: false };
+  }
+  const rows = deriveAllocations(context, await tx.listRecurringChannelSplits(userId));
+  if (allocationConflicts(context, rows).length) {
+    return { rows: await tx.listChannelAllocations(userId, cycle.start), conflict: true };
+  }
+  await tx.replaceChannelAllocations(userId, cycle.start, rows);
+  return { rows, conflict: false };
 }
 
 async function validateAffectedPayCycles(
@@ -738,23 +751,19 @@ async function validateAffectedPayCycles(
 ): Promise<void> {
   if (dates.length === 0) return;
   const user = await getUser(tx, userId);
-  const cycleStarts = [...new Set(dates.map((date) => cycleFor(date, user.payDay).start))].sort();
+  const cycleStarts = [...new Set(dates.map((date) => userCycle(date, user).start))].sort();
 
   for (const payCycle of cycleStarts) {
-    const cycle = cycleFor(payCycle, user.payDay);
+    const cycle = userCycle(payCycle, user);
     const context = await loadCycleContext(tx, userId, cycle);
-    const allocations = await loadOrDeriveAllocations(tx, userId, cycle, today, context);
-    const conflicts = findNegativeChannelBalances(
-      context.channels.map((channel) => channel.id),
-      context.transactions,
-      transferFlows(context.transfers),
-      allocationFlows(allocations),
-      cycleOpenings(context.openings, cycle),
-      borrowedInflows(context.receipts, cycle),
-    );
+    const current = today >= cycle.start && today <= cycle.end;
+    const allocations = current ? deriveAllocations(context, await tx.listRecurringChannelSplits(userId))
+      : await tx.listChannelAllocations(userId, cycle.start);
+    const conflicts = allocationConflicts(context, allocations);
     if (conflicts.length > 0) {
       throw new ChannelLedgerConflict(reason, "channel Pay Cycle would contain negative remaining", { payCycle, conflicts });
     }
+    if (current) await tx.replaceChannelAllocations(userId, cycle.start, allocations);
   }
 }
 
@@ -779,7 +788,7 @@ export type ChannelOverviewGoal = {
 
 export type ChannelOverview = {
   today: string;
-  payCycle: ReturnType<typeof cycleFor>;
+  payCycle: ReturnType<typeof userCycle>;
   isCurrent: boolean;
   incomeReceivingChannelId: number | null;
   channels: Array<{
@@ -793,7 +802,6 @@ export type ChannelOverview = {
     /** Borrowed money received on this channel: recorded money, but not income. */
     borrowedIn: number;
     gameyaIn?: number;
-    statementDebit?: number;
     expenses: number;
     remaining: number;
     requested: number;
@@ -803,7 +811,7 @@ export type ChannelOverview = {
   }>;
   unassigned: { income: number; expenses: number; remaining: number };
   totals: { income: number; expenses: number; remaining: number; borrowedIn: number };
-  allocation: { allocated: number; requested: number; sourceRetained: number };
+  allocation: { salary: number; delayed: boolean; allocated: number; requested: number; sourceRetained: number };
   transfers: Array<{ id: number; date: string; amount: number; fromChannelId: number; toChannelId: number; note: string }>;
   openingEntries: ChannelOpeningEntry[];
   /** Recorded income or spending in this cycle that still has no channel (legacy records). */
@@ -825,9 +833,11 @@ const ALL_DATES = { from: "0000-01-01", to: "9999-12-31" } as const;
 export async function channelOverview(db: Db, userId: number, date: string = todayCairo(), today: string = todayCairo()): Promise<ChannelOverview> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
     const user = await getUser(tx, userId);
-    const cycle = cycleFor(date, user.payDay);
+    const cycle = userCycle(date, user);
+    if (today >= cycle.start && today <= cycle.end) await ensureChannelSalary(tx, user, cycle);
     const context = await loadCycleContext(tx, userId, cycle);
-    const allocations = await loadOrDeriveAllocations(tx, userId, cycle, today, context);
+    const salary = salaryEntries(context).reduce((total, row) => total + row.amount, 0);
+    const { rows: allocations } = await cycleAllocations(tx, userId, context, today);
     const projection = projectChannelCycle(
       context.channels.map((channel) => channel.id),
       context.transactions,
@@ -882,7 +892,6 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
           transfersOut: row.transfersOut,
           borrowedIn: row.borrowedIn,
           gameyaIn: row.gameyaIn,
-          statementDebit: row.statementDebit,
           expenses: row.expenses,
           remaining: row.remaining,
           requested: allocation?.requestedAmount ?? 0,
@@ -931,8 +940,8 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
       .filter((channel) => fundingChannelIds.includes(channel.channelId))
       .reduce((total, channel) => total + channel.expenses, 0);
 
-    const current = cycleFor(today, user.payDay);
-    const cycles = [current, ...completedCycles(today, user.payDay, 11)].map((c) => ({ start: c.start, end: c.end }));
+    const current = userCycle(today, user);
+    const cycles = [current, ...previousCycles(today, user, 11)].map((c) => ({ start: c.start, end: c.end }));
 
     const allocatedTotal = allocations.reduce((total, row) => total + row.appliedAmount, 0);
     const splits = await tx.listRecurringChannelSplits(userId);
@@ -953,7 +962,7 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
       today,
       payCycle: cycle,
       isCurrent: today >= cycle.start && today <= cycle.end,
-      incomeReceivingChannelId: user.incomeReceivingChannelId,
+      incomeReceivingChannelId: salaryEntries(context)[0]?.spendingChannelId ?? allocations[0]?.sourceChannelId ?? user.incomeReceivingChannelId,
       channels,
       unassigned: projection.unassigned,
       totals: {
@@ -965,7 +974,9 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
       allocation: {
         allocated: allocatedTotal,
         requested: allocations.reduce((total, row) => total + row.requestedAmount, 0),
-        sourceRetained: Math.max(0, projectionByChannel.get(user.incomeReceivingChannelId ?? -1)?.incomeReceived ?? 0),
+        salary,
+        delayed: user.incomePlan?.delayed?.[cycle.start] !== undefined,
+        sourceRetained: Math.max(0, salary - allocatedTotal),
       },
       transfers: context.transfers.map((transfer) => ({
         id: transfer.id,
