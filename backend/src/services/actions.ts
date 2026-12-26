@@ -2,8 +2,9 @@ import { createPersonalDebt, payPersonalDebt } from "./debts";
 import { createGoal } from "./goals";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { createInstallmentPlan, updateInstallmentPlan, InstallmentConflictError, payInstallment, linkInstallmentExpense, previewInstallmentPayment, previewInstallmentExpenseLink } from "./installments";
-import { installmentPaymentToken } from "./assistant-installment-preview";
+import { createInstallmentPlan, updateInstallmentPlan, InstallmentConflictError, payInstallment, linkInstallmentExpense, previewInstallmentPayment, previewInstallmentExpenseLink,
+  settleInstallmentPlan, cancelInstallmentPlan, restoreInstallmentPlan, previewInstallmentSettlement, previewInstallmentCancellation, previewInstallmentRestore } from "./installments";
+import { installmentPaymentToken, installmentPlanLifecycleToken } from "./assistant-installment-preview";
 import { installmentPlanToken, previewInstallmentPlanCreation, previewInstallmentPlanUpdate } from "./installment-plan-preview";
 import { runChannelLedgerTransaction } from "./channel-ledger";
 import { parseNewGoal } from "./goal-input";
@@ -56,6 +57,37 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
   const viewer = { authAccountId: `user:${userId}`, userId };
 
   switch (action.kind) {
+    case "settle_installment_plan": {
+      const batchId = createHash("sha256").update(creationKey ?? JSON.stringify([userId, action])).digest("hex");
+      await settleInstallmentPlan(db, userId, action.planId, { ...action.input, batchId }, today(), async (tx) => {
+        const preview = await previewInstallmentSettlement(tx, userId, action.planId, action.input, today());
+        if (!isDeepStrictEqual(preview, action.preview) ||
+          installmentPlanLifecycleToken(userId, action.kind, action.planId, action.input, preview) !== action.previewToken) {
+          throw new InstallmentConflictError();
+        }
+      });
+      return { kind: action.kind };
+    }
+    case "cancel_installment_plan": {
+      await cancelInstallmentPlan(db, userId, action.planId, action.input, today(), async (tx) => {
+        const preview = await previewInstallmentCancellation(tx, userId, action.planId, today());
+        if (!isDeepStrictEqual(preview, action.preview) ||
+          installmentPlanLifecycleToken(userId, action.kind, action.planId, action.input, preview) !== action.previewToken) {
+          throw new InstallmentConflictError();
+        }
+      });
+      return { kind: action.kind };
+    }
+    case "restore_installment_plan": {
+      await restoreInstallmentPlan(db, userId, action.planId, today(), async (tx) => {
+        const preview = await previewInstallmentRestore(tx, userId, action.planId, today());
+        if (!isDeepStrictEqual(preview, action.preview) ||
+          installmentPlanLifecycleToken(userId, action.kind, action.planId, null, preview) !== action.previewToken) {
+          throw new InstallmentConflictError();
+        }
+      });
+      return { kind: action.kind };
+    }
     case "pay_installment": {
       const batchId = createHash("sha256").update(creationKey ?? JSON.stringify([userId, action])).digest("hex");
       await payInstallment(db, userId, action.planId, { ...action.input, batchId }, today(), async (tx) => {

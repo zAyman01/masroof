@@ -57,9 +57,37 @@ const linkPreview = paymentPreview.extend({ transactionId: id, expense: z.strict
   categoryId: id, spendingChannelId: id.nullable(), merchantNorm: z.string(), note: z.string(),
 }) });
 const token = z.string().regex(/^[a-f0-9]{64}$/);
+const cycle = z.strictObject({ start: date, end: date, lengthDays: z.number().int().positive() });
+const planRow = z.strictObject({
+  rowId: id, sequence: count, dueDate: date, plannedAmount: amount, paidAmount: aggregate, unpaid: aggregate,
+});
+const lifecycle = {
+  planId: id, planName: z.string().max(120), today: date, cycle,
+  reserveBefore: aggregate, reserveAfter: aggregate,
+  safeToSpendBefore: paymentEffect, safeToSpendAfter: paymentEffect,
+};
+const settlementPreview = z.strictObject({
+  ...lifecycle, date, amount: aggregate, allocations: z.array(planRow),
+  defaultCategoryId: id, defaultChannelId: id.nullable(),
+});
+const cancellationPreview = z.strictObject({
+  ...lifecycle, unpaidAmount: aggregate, paidAmount: aggregate, linkedPaymentCount: count,
+  blocked: z.strictObject({ transactionId: id, date, amount, merchantNorm: z.string() }).nullable(),
+  rows: z.array(planRow),
+});
+const restorePreview = z.strictObject({
+  ...lifecycle, unpaidAmount: aggregate, overdueAmount: aggregate, becomesCompleted: z.boolean(), rows: z.array(planRow),
+});
 
 // Add each reviewed action here as its confirmation contract becomes available.
 export const reviewedActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("settle_installment_plan"), planId: id,
+    input: z.strictObject({ date, amount, categoryId: id, spendingChannelId: id.nullable() }),
+    preview: settlementPreview, previewToken: token }),
+  z.strictObject({ kind: z.literal("cancel_installment_plan"), planId: id,
+    input: z.strictObject({ reason: z.string().max(300).nullable() }),
+    preview: cancellationPreview, previewToken: token }),
+  z.strictObject({ kind: z.literal("restore_installment_plan"), planId: id, preview: restorePreview, previewToken: token }),
   z.strictObject({ kind: z.literal("pay_installment"), planId: id,
     input: z.strictObject({ rowId: id, amount, date, categoryId: id, spendingChannelId: id.nullable() }),
     preview: paymentPreview, previewToken: token, categoryNameAr: z.string().optional(), categoryNameEn: z.string().optional(), channelName: z.string().nullable().optional() }),

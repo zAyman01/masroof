@@ -27,6 +27,13 @@ Masroof is a personal expense and pay-cycle budgeting assistant. It helps one au
 - Confirm posts to `/api/entries` with `batchId`, entries, optional corrections, and optional `evidenceIds`.
 - Save is idempotent by `batchId`.
 
+### Installment plan actions
+
+- The assistants can propose a payoff, cancellation, or restoration of an ordinary installment plan. Each proposal uses the same preview as the manual flow.
+- A payoff records one expense and allocates it to the unpaid rows. Cancellation keeps linked payments and releases unpaid reserves. Restoration resumes the plan's reserves without creating an expense.
+- Confirmation rechecks the displayed effects and selected inputs within the plan mutation transaction. Changed effects require a new proposal and confirmation. Retrying the same reviewed confirmation does not repeat the mutation.
+- A future-dated linked expense blocks cancellation until its date or link is corrected, or the expense is deleted.
+
 ### Receipt Photos
 
 - Users can attach up to 3 optional receipt images per message, via chat composer, manual add, or Telegram; the assistant never asks for a receipt photo when none is attached.

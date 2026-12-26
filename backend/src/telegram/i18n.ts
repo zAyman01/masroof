@@ -78,6 +78,37 @@ export function formatActionLine(
   const ar = locale === "ar";
   const n = index + 1;
   switch (action.kind) {
+    case "settle_installment_plan":
+    case "cancel_installment_plan":
+    case "restore_installment_plan": {
+      const p = action.preview;
+      const money = (value: number) => formatMoney(value, locale);
+      const verb = action.kind === "settle_installment_plan" ? (ar ? "سداد الخطة بالكامل" : "Pay off installment plan")
+        : action.kind === "cancel_installment_plan" ? (ar ? "إلغاء خطة الأقساط" : "Cancel installment plan")
+        : (ar ? "استعادة خطة الأقساط" : "Restore installment plan");
+      const details: string[] = [];
+      if (action.kind === "settle_installment_plan") {
+        details.push(ar ? `المبلغ ${money(action.input.amount)} · ${action.input.date} · التصنيف #${action.input.categoryId} · القناة ${action.input.spendingChannelId ?? "—"}`
+          : `Amount ${money(action.input.amount)} · ${action.input.date} · Category #${action.input.categoryId} · Channel ${action.input.spendingChannelId ?? "—"}`);
+      } else {
+        details.push(ar ? `المتبقي ${money(action.preview.unpaidAmount)}` : `Unpaid ${money(action.preview.unpaidAmount)}`);
+        if (action.kind === "cancel_installment_plan") {
+          details.push(ar ? `المدفوع يبقى كما هو · ${action.preview.linkedPaymentCount} دفعات`
+            : `Existing payments stay · ${action.preview.linkedPaymentCount} payments`);
+          if (action.input.reason) details.push(ar ? `السبب: ${action.input.reason}` : `Reason: ${action.input.reason}`);
+        } else {
+          details.push(ar ? `المتأخر ${money(action.preview.overdueAmount)}` : `Overdue ${money(action.preview.overdueAmount)}`);
+          if (action.preview.becomesCompleted) details.push(ar ? "تعود الخطة مكتملة" : "Plan returns as completed");
+        }
+      }
+      const rows = action.kind === "settle_installment_plan" ? action.preview.allocations : action.preview.rows;
+      return [`${n}. ${verb} · ${p.planName}`, ...details,
+        ...rows.map((row) => `${row.dueDate} · ${money(row.unpaid)}`),
+        ar ? `المحجوز ${money(p.reserveBefore)} ← ${money(p.reserveAfter)}` : `Reserved ${money(p.reserveBefore)} → ${money(p.reserveAfter)}`,
+        ar ? `المتاح للإنفاق ${money(p.safeToSpendBefore.available)} ← ${money(p.safeToSpendAfter.available)} · الآمن يوميًا ${money(p.safeToSpendBefore.safePerDay)} ← ${money(p.safeToSpendAfter.safePerDay)}`
+          : `Available to spend ${money(p.safeToSpendBefore.available)} → ${money(p.safeToSpendAfter.available)} · Safe per day ${money(p.safeToSpendBefore.safePerDay)} → ${money(p.safeToSpendAfter.safePerDay)}`,
+      ].join("\n");
+    }
     case "pay_installment":
     case "link_installment_expense": {
       const p = action.preview;

@@ -1866,6 +1866,7 @@ export async function settleInstallmentPlan(
   planId: number,
   input: SettleInstallmentPlanInput,
   today: string,
+  review?: (tx: Db) => Promise<void>,
 ): Promise<SettleResult> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
     await requireOrdinaryPlan(tx, userId, planId);
@@ -1886,6 +1887,7 @@ export async function settleInstallmentPlan(
     const bundle = await loadPlanBundle(tx, userId, planId);
     const allocations = replay ? [] : settlementAllocations(bundle.state.rows, bundle.state.payments);
     if (!replay) {
+      await review?.(tx);
       if (allocations.length === 0) throw new InstallmentValidationError("this plan is already settled");
       const exact = allocations.reduce((sum, allocation) => sum + allocation.amount, 0);
       if (exact !== input.amount) {
@@ -2072,6 +2074,7 @@ export async function cancelInstallmentPlan(
   planId: number,
   input: CancelInstallmentPlanInput,
   today: string,
+  review?: (tx: Db) => Promise<void>,
 ): Promise<InstallmentPlanView> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
     await requireOrdinaryPlan(tx, userId, planId);
@@ -2083,6 +2086,7 @@ export async function cancelInstallmentPlan(
     if (await currentCancellation(tx, userId, planId)) {
       throw new InstallmentValidationError("this plan is already cancelled");
     }
+    await review?.(tx);
     const blocked = await futureDatedLinkedExpense(tx, userId, planId, today);
     if (blocked) {
       throw new InstallmentValidationError(
@@ -2210,6 +2214,7 @@ export async function restoreInstallmentPlan(
   userId: number,
   planId: number,
   today: string,
+  review?: (tx: Db) => Promise<void>,
 ): Promise<InstallmentPlanView> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
     if (!(await tx.columnExists(CANCELLATION_TABLE, CANCELLATION_COLUMN))) {
@@ -2220,6 +2225,7 @@ export async function restoreInstallmentPlan(
     if (!(await currentCancellation(tx, userId, planId))) {
       throw new InstallmentValidationError("this plan is not cancelled");
     }
+    await review?.(tx);
     await setScheduledInstallmentsVoided(tx, userId, planId, false);
     await closeInstallmentCancellation(tx, userId, planId, today);
     const rows = await listScheduledInstallments(tx, userId, planId);

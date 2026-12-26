@@ -100,6 +100,9 @@ describe("TOOLS", () => {
         "propose_installment_plan",
         "propose_installment_plan_edit",
         "propose_installment_payment",
+        "propose_installment_settlement",
+        "propose_installment_cancellation",
+        "propose_installment_restoration",
         "propose_installment_expense_link",
         "propose_memory_clear",
         "propose_memory_edit",
@@ -119,7 +122,11 @@ describe("TOOLS", () => {
 
   it("every tool result includes evidenceIds", async () => {
     const { createPersonalDebt } = await import("../services/debts");
-    const { createInstallmentPlan } = await import("../services/installments");
+    const { createInstallmentPlan, cancelInstallmentPlan } = await import("../services/installments");
+    const cancelled = await createInstallmentPlan(db, userId, TODAY, {
+      name: "Cancelled plan", monthlyAmount: 10000, nextDueDate: "2026-12-01", paymentsRemaining: 3,
+    });
+    await cancelInstallmentPlan(db, userId, cancelled.id, { reason: null }, TODAY);
     const plan = await createInstallmentPlan(db, userId, TODAY, {
       name: "Phone", monthlyAmount: 10000, nextDueDate: "2026-12-01", paymentsRemaining: 3,
     });
@@ -134,6 +141,9 @@ describe("TOOLS", () => {
       propose_installment_plan: { name: "Laptop", monthlyAmount: 100, nextDueDate: "2026-12-01", paymentsRemaining: 3 },
       propose_installment_plan_edit: { planId: plan.id, name: "New phone" },
       propose_installment_payment: { planId: plan.id, date: TODAY },
+      propose_installment_settlement: { planId: plan.id, date: TODAY },
+      propose_installment_cancellation: { planId: plan.id },
+      propose_installment_restoration: { planId: cancelled.id },
       propose_installment_expense_link: { planId: plan.id, rowId: plan.rows[0]!.id, transactionId: linkExpense },
       propose_debt_repayment: { debtId: debt.id, amount: 10, date: TODAY },
       afford_check: { price: 3000 },

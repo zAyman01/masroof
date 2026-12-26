@@ -23,11 +23,15 @@ import { channelTools } from "./channel-tools";
 import { debtTools } from "./debt-tools";
 import { installmentPlanTools } from "./installment-plan-tools";
 import { installmentPaymentTools } from "./installment-payment-tools";
-import type { NewInstallmentPlanInput, UpdateInstallmentPlanInput, PaymentPreview, InstallmentExpenseLinkPreview } from "../services/installments";
+import { installmentLifecycleTools } from "./installment-lifecycle-tools";
+import type { NewInstallmentPlanInput, UpdateInstallmentPlanInput, PaymentPreview, InstallmentExpenseLinkPreview, SettlePreview, CancellationPreview, RestorePreview } from "../services/installments";
 import type { InstallmentPlanPreview } from "../services/installment-plan-preview";
 import { memoryTools, type MemoryAction } from "./memory-tools";
 
 export type AgentAction = MemoryAction
+  | { kind: "settle_installment_plan"; planId: number; input: { date: string; amount: Piasters; categoryId: number; spendingChannelId: number | null }; preview: SettlePreview; previewToken: string }
+  | { kind: "cancel_installment_plan"; planId: number; input: { reason: string | null }; preview: CancellationPreview; previewToken: string }
+  | { kind: "restore_installment_plan"; planId: number; preview: RestorePreview; previewToken: string }
   | { kind: "pay_installment"; planId: number; input: { rowId: number; amount: Piasters; date: string; categoryId: number; spendingChannelId: number | null }; preview: PaymentPreview; previewToken: string; categoryNameAr?: string; categoryNameEn?: string; channelName?: string | null }
   | { kind: "link_installment_expense"; planId: number; input: { rowId: number; transactionId: number }; preview: InstallmentExpenseLinkPreview; previewToken: string; categoryNameAr?: string; categoryNameEn?: string; channelName?: string | null }
   | { kind: "create_installment_plan"; input: NewInstallmentPlanInput; preview: InstallmentPlanPreview }
@@ -1406,6 +1410,7 @@ const readNoteTool = defineTool({
 export const TOOLS: readonly AgentTool[] = [
   ...installmentPlanTools,
   ...installmentPaymentTools,
+  ...installmentLifecycleTools,
   ...memoryTools,
   ...daftarTools,
   ...channelTools,
