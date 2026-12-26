@@ -12,7 +12,6 @@ import { createGoal, deleteGoalById, updateGoal } from "./goals";
 import { parseNewGoal } from "./goal-input";
 import { getFindings } from "./coach";
 import { ChannelLedgerConflict } from "./channel-ledger";
-import type { ExecutedActionResult } from "./actions";
 
 export function piastersToEgpString(piasters: number): string {
   const sign = piasters < 0 ? "-" : "";
@@ -29,7 +28,7 @@ export async function executePlanAction(
   action: PlanAction,
   now: Date,
   creationKey?: string,
-): Promise<ExecutedActionResult> {
+): Promise<Pick<PlanAction, "kind">> {
   const today = () => todayCairo(now);
   const { previewToken, ...input } = action as PlanAction & { previewToken: string };
   if (!previewToken || planActionToken(userId, input) !== previewToken) {

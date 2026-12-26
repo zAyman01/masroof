@@ -12,13 +12,7 @@ import {
   type ScheduledInstallment,
 } from "../db/repo";
 
-/** A plan problem the user can fix by changing the form: the route answers 400. */
-export class InstallmentValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "InstallmentValidationError";
-  }
-}
+export { InstallmentValidationError } from "./installment-errors";
 
 /** Withheld contributions settle rows without creating a Ledger expense. Negative IDs
  * keep this budget-only projection disjoint from real transaction and payoff IDs. */
@@ -40,6 +34,18 @@ export async function listContributionAllocations(db: Db, userId: number): Promi
     });
   }
   return allocations;
+}
+
+/** The payoff allocations of one plan: what each payoff pays in each of the plan's rows. */
+export async function planAllocations(
+  db: Db,
+  userId: number,
+  planId: number,
+  rows?: ScheduledInstallment[],
+): Promise<InstallmentSettlementAllocation[]> {
+  const list = rows ?? (await listScheduledInstallments(db, userId, planId));
+  const rowIds = new Set(list.map((row) => row.id));
+  return (await listContributionAllocations(db, userId)).filter((allocation) => rowIds.has(allocation.scheduleId));
 }
 
 /**

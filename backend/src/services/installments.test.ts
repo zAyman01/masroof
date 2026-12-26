@@ -163,6 +163,24 @@ describe("Daftar", () => {
 });
 
 describe("payment", () => {
+  it("leaves the ledger and batch free when review rejects the payment", async () => {
+    const created = await plan();
+    const input = { amount: 150_000, date: TODAY, batchId: "rejected-review", spendingChannelId: cash };
+    const before = await cashRemaining();
+    const failure = new Error("review changed");
+    await expect(payInstallment(db, userId, created.id, input, TODAY, async () => {
+      throw failure;
+    })).rejects.toBe(failure);
+    expect(await listInstallmentPayments(db, userId, created.id)).toHaveLength(0);
+    expect((await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense")).toHaveLength(0);
+    expect(await cashRemaining()).toBe(before);
+    expect((await listDaftar(db, userId, TODAY)).plans[0]!.rows[0]!.status).toBe("unpaid");
+
+    const saved = await payInstallment(db, userId, created.id, input, TODAY);
+    expect(saved.replayed).toBe(false);
+    expect(await cashRemaining()).toBe(before - input.amount);
+  });
+
   it("previews the row, cycle, remaining amount, reserve and Safe-to-Spend", async () => {
     const created = await plan();
     const before = safeToSpend(await buildSnapshot(db, userId, TODAY));
@@ -884,6 +902,33 @@ describe("forward edits", () => {
 });
 
 describe("linking an existing expense", () => {
+  it("keeps an expense ordinary when review rejects the link", async () => {
+    const created = await plan();
+    const [transactionId] = await db.insertTxns(userId, "rejected-link-review", [{
+      date: TODAY,
+      amount: 90_000,
+      type: "expense",
+      categoryId: shoppingId,
+      spendingChannelId: cash,
+      merchantNorm: "phone shop",
+      note: "",
+      source: "form",
+    }]);
+    const before = await cashRemaining();
+    const input = { rowId: created.rows[0]!.id, transactionId };
+    const failure = new Error("review changed");
+    await expect(linkInstallmentExpense(db, userId, created.id, input, async () => {
+      throw failure;
+    })).rejects.toBe(failure);
+    expect(await listInstallmentPayments(db, userId, created.id)).toHaveLength(0);
+    expect((await listDaftar(db, userId, TODAY)).plans[0]!.rows[0]!.status).toBe("unpaid");
+    expect((await db.getTxnChannelState(userId, transactionId))?.deletedAt).toBeNull();
+    expect(await cashRemaining()).toBe(before);
+
+    expect(await linkInstallmentExpense(db, userId, created.id, input)).toMatchObject({ transactionId, replayed: false });
+    expect(await cashRemaining()).toBe(before);
+  });
+
   /** An ordinary Ledger expense the user recorded before the link. */
   async function expense(over: {
     amount?: number;

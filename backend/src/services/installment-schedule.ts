@@ -1,7 +1,7 @@
 import { isRealDate } from "../lib/today";
 import { equalSchedule, type ScheduleEntry } from "@masroof/domain/installments";
-import type { NewInstallmentPlanInput } from "./installments";
-import { InstallmentValidationError, MAX_INSTALLMENTS } from "./installments";
+import { InstallmentValidationError } from "./installment-errors";
+import { MAX_INSTALLMENTS, type NewInstallmentPlanInput } from "./installment-types";
 
 /** The rows in the order the Daftar reads them: by due date. */
 export function byDate<T extends { dueDate: string }>(rows: T[]): T[] {
