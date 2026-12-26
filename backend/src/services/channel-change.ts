@@ -24,7 +24,8 @@ export type ChannelChangeInput =
 type ChannelSnapshot = {
   channels: { name: string; archived: boolean; remaining: number }[];
   incomeReceivingChannel: string | null;
-  splits: { source: string | null; mode: string; destinations: { name: string | null; shareBasisPoints?: number; flatAmount?: number }[] }[];
+  splits: { source: string | null; sourceChannelId: number; mode: "percentage" | "flat_amount"; destinations: { name: string | null; channelId: number; shareBasisPoints?: number; flatAmount?: number }[];
+    allocation?: { sourceIncome: number; sourceRetained: number; destinations: { name: string | null; requested: number; applied: number }[] } }[];
 };
 type TransferSnapshot = { date: string; amount: number; from: string; to: string; note: string; revision: number };
 export type ChannelChangePreview = {
@@ -49,7 +50,7 @@ export function channelChangeToken(userId: number, input: ChannelChangeInput, pr
 }
 
 async function snapshot(db: Db, userId: number, date: string, today: string): Promise<ChannelSnapshot> {
-  const [{ channels, projection, incomeReceivingChannelId }, { splits }] = await Promise.all([
+  const [{ channels, projection, incomeReceivingChannelId, cycle, allocation, salaryIncomeByChannel }, { splits }] = await Promise.all([
     readChannelBalances(db, userId, date, today), readEffectiveChannelProfile(db, userId, today),
   ]);
   const names = new Map(channels.map((channel) => [channel.id, channel.kindName]));
@@ -58,8 +59,18 @@ async function snapshot(db: Db, userId: number, date: string, today: string): Pr
     channels: channels.map((channel) => ({ name: channel.kindName, archived: channel.archived, remaining: balances.get(channel.id) ?? 0 }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     incomeReceivingChannel: incomeReceivingChannelId === null ? null : names.get(incomeReceivingChannelId) ?? null,
-    splits: splits.map((split) => ({ source: names.get(split.sourceChannelId) ?? null, mode: split.mode,
-      destinations: split.destinations.map(({ channelId, ...share }) => ({ name: names.get(channelId) ?? null, ...share })) })),
+    splits: splits.map((split) => {
+      const sourceIncome = salaryIncomeByChannel.get(split.sourceChannelId) ?? 0;
+      const destinations = split.destinations.map(({ channelId, ...share }) => ({ name: names.get(channelId) ?? null, channelId, ...share }));
+      const rule = { source: names.get(split.sourceChannelId) ?? null, sourceChannelId: split.sourceChannelId, mode: split.mode, destinations };
+      if (today < cycle.start || today > cycle.end) return rule;
+      const applied = split.destinations.map(({ channelId }) => {
+        const row = allocation.rows.find((item) => item.sourceChannelId === split.sourceChannelId && item.channelId === channelId);
+        return { name: names.get(channelId) ?? null, requested: row?.requestedAmount ?? 0, applied: row?.appliedAmount ?? 0 };
+      });
+      return { ...rule,
+        allocation: { sourceIncome, sourceRetained: sourceIncome - applied.reduce((sum, item) => sum + item.applied, 0), destinations: applied } };
+    }),
   };
 }
 

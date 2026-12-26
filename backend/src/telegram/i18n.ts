@@ -21,7 +21,13 @@ function formatChannelChange(preview: Pick<ChannelChangePreview, "before" | "aft
           : `${destination.shareBasisPoints / 100}%`;
         return `${destination.name ?? "—"} ${share}`;
       });
-      return `${ar ? "توزيع الدخل" : "Income split"} · ${split.source ?? "—"} · ${destinations.join(" · ")}`;
+      const rule = `${ar ? "توزيع الدخل" : "Income split"} · ${split.source ?? "—"} · ${destinations.join(" · ")}`;
+      if (!split.allocation) return rule;
+      const allocation = split.allocation;
+      return [rule,
+        `${ar ? "دخل المصدر" : "Source income"} ${formatMoney(allocation.sourceIncome, locale)} · ${ar ? "المتبقي بالمصدر" : "Source retained"} ${formatMoney(allocation.sourceRetained, locale)}`,
+        ...allocation.destinations.map((destination) => `${destination.name ?? "—"} · ${ar ? "المطلوب" : "Requested"} ${formatMoney(destination.requested, locale)} · ${ar ? "المطبق" : "Applied"} ${formatMoney(destination.applied, locale)}`),
+      ].join("\n");
     }),
   ].join("\n");
   const transfer = (value: NonNullable<ChannelChangePreview["transferBefore"]>) =>

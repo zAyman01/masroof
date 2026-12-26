@@ -35,6 +35,22 @@ function ChannelBalances({ snapshot, t, lang }: { snapshot: Snapshot; t: Dict; l
             : formatMoney(destination.flatAmount ?? 0, lang)}</span>
         </li>)}
       </ul>
+      {split.allocation && <div className="mt-3 space-y-2 rounded-md bg-paper p-2">
+        <p className="font-semibold">{t.splitCycleAllocation}</p>
+        <dl className="space-y-1 text-ink-2">
+          {split.allocation.destinations.map((destination, i) => <div key={`${destination.name}-${i}`} className="flex flex-wrap justify-between gap-2">
+            <dt><bdi>{destination.name ?? t.unassigned}</bdi></dt>
+            <dd className="num">{formatMoney(destination.applied, lang)}
+              {destination.requested !== destination.applied && <span className="ms-2 text-xs">({t.requestedAmount} {formatMoney(destination.requested, lang)})</span>}
+            </dd>
+          </div>)}
+          <div className="flex flex-wrap justify-between gap-2">
+            <dt>{t.splitSourceRetained} · <bdi>{split.source ?? t.unassigned}</bdi></dt>
+            <dd className="num">{formatMoney(split.allocation.sourceRetained, lang)}</dd>
+          </div>
+        </dl>
+        <p className="text-xs text-ink-2">{t.splitRoundingHint}</p>
+      </div>}
     </div>)}
   </div>;
 }
@@ -91,7 +107,9 @@ export function ChannelChangeCard({ action, t, lang, proposalId, initialStatus, 
       <h2 className="kicker">{t.channelChangeReview}</h2>
       {ready && <>
         <p className="text-sm text-ink-2">{t.channelChangeHint}</p>
-        <p className="text-sm font-semibold">{localDigits(action.preview.date, lang)}</p>
+        {(action.input.operation === "save_split" || action.input.operation === "delete_split") &&
+          <p className="text-sm text-ink-2">{t.splitRecurringReviewHint}</p>}
+        <p className="text-sm font-semibold">{(action.input.operation === "save_split" || action.input.operation === "delete_split") && `${t.splitAffectedDate} · `}{localDigits(action.preview.date, lang)}</p>
         {([ [t.daftarBefore, action.preview.before, action.preview.transferBefore],
           [t.daftarAfter, action.preview.after, action.preview.transferAfter] ] as const).map(([label, snapshot, transfer]) =>
           <div key={label} className="rounded-md border border-rule p-3">

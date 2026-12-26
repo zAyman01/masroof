@@ -795,11 +795,17 @@ export async function readChannelBalances(db: Db, userId: number, date: string, 
     }
   }
   const allocation = await readCycleAllocations(db, userId, context, today, splits);
+  const salaryIncomeByChannel = new Map<number, number>();
+  for (const row of salaryEntries(context)) {
+    if (row.spendingChannelId == null) continue;
+    salaryIncomeByChannel.set(row.spendingChannelId, (salaryIncomeByChannel.get(row.spendingChannelId) ?? 0) + row.amount);
+  }
   return {
     cycle: context.cycle,
     channels: context.channels,
     projection: projectLoadedChannels(context, allocation.rows),
     allocation,
+    salaryIncomeByChannel,
     incomeReceivingChannelId: user.incomeReceivingChannelId,
   };
 }

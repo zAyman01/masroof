@@ -31,10 +31,30 @@ describe("spending channel review", () => {
 
   it("requires complete split details in management reviews", () => {
     const input = { operation: "delete_split" as const, sourceChannelId: 1 };
-    const split = { source: "Payroll", mode: "percentage", destinations: [{ name: "Cash", shareBasisPoints: 2500 }] };
+    const split = { source: "Payroll", sourceChannelId: 1, mode: "percentage", destinations: [{ name: "Cash", channelId: 2, shareBasisPoints: 2500 }] };
     expect(canConfirmChannelChange({ ...action, input, preview: { ...action.preview,
       before: { ...before, splits: [split] }, transferAfter: null } })).toBe(true);
     expect(canConfirmChannelChange({ ...action, input, preview: { ...action.preview,
-      before: { ...before, splits: [{ ...split, destinations: [{ name: "Cash" }] }] }, transferAfter: null } })).toBe(false);
+      before: { ...before, splits: [{ ...split, destinations: [{ name: "Cash", channelId: 2 }] }] }, transferAfter: null } })).toBe(false);
+  });
+
+  it("rejects invalid recurring split inputs before confirmation", () => {
+    const input = { sourceChannelId: 1, mode: "percentage" as const, destinations: [{ channelId: 2, shareBasisPoints: 2500 }] };
+    const split = { source: "Payroll", sourceChannelId: 1, mode: "percentage", destinations: [{ name: "Cash", channelId: 2, shareBasisPoints: 2500 }],
+      allocation: { sourceIncome: 5000, sourceRetained: 3750, destinations: [{ name: "Cash", requested: 1250, applied: 1250 }] } };
+    const preview = { ...action.preview, after: { ...before, splits: [split] }, transferAfter: null };
+    expect(canConfirmChannelChange({ ...action, input: { operation: "save_split", input }, preview })).toBe(true);
+    expect(canConfirmChannelChange({ ...action, input: { operation: "save_split", input: { ...input, sourceChannelId: 3 } }, preview })).toBe(false);
+    expect(canConfirmChannelChange({ ...action, input: { operation: "save_split", input: { ...input, destinations: [{ channelId: 3, shareBasisPoints: 2500 }] } }, preview })).toBe(false);
+    expect(canConfirmChannelChange({ ...action, input: { operation: "save_split", input },
+      preview: { ...preview, after: { ...before, splits: [{ ...split, allocation: { ...split.allocation, sourceRetained: 4000 } }] } } })).toBe(false);
+    expect(canConfirmChannelChange({ ...action, input: { operation: "save_split", input },
+      preview: { ...preview, after: { ...before, splits: [{ ...split, allocation: undefined }] } } })).toBe(false);
+    for (const destinations of [[], [{ channelId: 1, shareBasisPoints: 100 }],
+      [{ channelId: 2, shareBasisPoints: 7000 }, { channelId: 3, shareBasisPoints: 4000 }],
+      [{ channelId: 2, shareBasisPoints: 100 }, { channelId: 2, shareBasisPoints: 100 }],
+      [{ channelId: 2, flatAmount: 100 }]]) {
+      expect(canConfirmChannelChange({ ...action, input: { operation: "save_split", input: { ...input, destinations } }, preview })).toBe(false);
+    }
   });
 });

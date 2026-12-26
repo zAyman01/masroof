@@ -42,6 +42,7 @@ Masroof is a personal expense and pay-cycle budgeting assistant. It helps one au
 - Both assistants can propose transfers, transfer edits, deletion and restoration, channel renames and replacement, channel setup, and recurring split changes.
 - Proposals run the manual ledger operations in a transaction that rolls back. The preview shows channel balances, split rules, and affected transfer details. Moving a transfer between cycles also shows the other affected cycle.
 - Confirmation rechecks the reviewed effects under the channel ledger lock. Changed effects require a fresh preview. Invalid destinations and insufficient funds leave the ledger unchanged. Retrying a confirmed proposal does not repeat it.
+- Recurring split proposals use the same percentage and flat-amount allocation rules as the manual flow. Percentage shares are stored in basis points and flat amounts in piasters. When flat amounts exceed salary income, destinations receive proportional shares rounded down to whole piasters, with the remainder retained in the source Channel.
 
 ### Receipt Photos
 

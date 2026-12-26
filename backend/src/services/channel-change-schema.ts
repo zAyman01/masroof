@@ -38,9 +38,12 @@ export const channelChangeInputSchema = z.discriminatedUnion("operation", [
 const balances = z.strictObject({
   channels: z.array(z.strictObject({ name: z.string(), archived: z.boolean(), remaining: z.number().int().safe() })),
   incomeReceivingChannel: z.string().nullable(),
-  splits: z.array(z.strictObject({ source: z.string().nullable(), mode: z.string(),
-    destinations: z.array(z.strictObject({ name: z.string().nullable(), shareBasisPoints: z.number().int().positive().max(10000).optional(),
-      flatAmount: amount.optional() })) })),
+  splits: z.array(z.strictObject({ source: z.string().nullable(), sourceChannelId: id, mode: z.enum(["percentage", "flat_amount"]),
+    destinations: z.array(z.strictObject({ name: z.string().nullable(), channelId: id, shareBasisPoints: z.number().int().positive().max(10000).optional(),
+      flatAmount: amount.optional() })),
+    allocation: z.strictObject({ sourceIncome: z.number().int().safe().nonnegative(), sourceRetained: z.number().int().safe(),
+      destinations: z.array(z.strictObject({ name: z.string().nullable(), requested: z.number().int().safe().nonnegative(),
+        applied: z.number().int().safe().nonnegative() })) }).optional() })),
 });
 const transfer = z.strictObject({ date, amount, from: z.string(), to: z.string(), note: z.string().max(200), revision: id });
 export const channelChangePreviewSchema = z.strictObject({

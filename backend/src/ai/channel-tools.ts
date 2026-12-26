@@ -95,9 +95,9 @@ export const channelTools: readonly AgentTool[] = [
     return {
       count: splits.length,
       splits: keyed(splits.map((split) => ({
-        source: names.get(split.sourceChannelId) ?? null, mode: split.mode,
+        sourceChannelId: split.sourceChannelId, source: names.get(split.sourceChannelId) ?? null, mode: split.mode,
         destinations: keyItems(split.destinations.map((destination) => ({
-          name: names.get(destination.channelId) ?? null,
+          channelId: destination.channelId, name: names.get(destination.channelId) ?? null,
           ...(destination.shareBasisPoints === undefined ? {} : { sharePct: destination.shareBasisPoints / 100 }),
           ...(destination.flatAmount === undefined ? {} : { amount: { amount: destination.flatAmount } }),
         }))),
