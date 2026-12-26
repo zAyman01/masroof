@@ -6,6 +6,7 @@ import {
   linkTxnsToChat,
   loadChats,
   loadTxnChatMap,
+  pruneServerChats,
   saveChat,
   unlinkTxnsFromChat,
 } from "./chat-history";
@@ -34,6 +35,16 @@ function installMemoryStorage() {
 describe("chat-history", () => {
   beforeEach(() => {
     installMemoryStorage();
+  });
+
+  it("removes remotely deleted cached threads while retaining legacy and newly created chats", () => {
+    const messages = [{ id: "u", role: "user" as const, text: "hello", evidenceIds: [] }];
+    saveChat(1, { id: "legacy", messages });
+    saveChat(1, { id: "removed", serverThreadId: 1, messages });
+    saveChat(1, { id: "present", serverThreadId: 2, messages });
+    saveChat(1, { id: "new", serverThreadId: 3, messages });
+    expect(pruneServerChats(1, [1, 2], [2]).map((c) => c.id).sort()).toEqual(["legacy", "new", "present"]);
+    expect(getChat(1, "removed")).toBeNull();
   });
 
   it("removes every stored thread on sign-out, for every account", () => {

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../../auth/middleware";
 import { defaultDeps, handleAgent } from "./handler";
+import { confirmConversationDeletion, previewConversationDeletion } from "../../conversations/deletion";
 
 export const agentRoute = new Hono<AppEnv>();
 agentRoute.post("/", (c) => handleAgent(c.req.raw, c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
@@ -24,4 +25,19 @@ agentRoute.get("/threads/:id", async (c) => {
   const thread = await store.getConversation(c.var.userId, "web", id);
   if (!thread) return c.json({ error: "conversation not found" }, 404);
   return c.json({ id, messages: await store.listConversationMessages(c.var.userId, "web", id, 2000) });
+});
+
+agentRoute.get("/threads/:id/deletion-preview", async (c) => {
+  if (c.var.userId === null) return c.json({ error: "no profile" }, 409);
+  const preview = await previewConversationDeletion(c.var.db, c.var.userId, "web", Number(c.req.param("id")));
+  return preview ? c.json(preview) : c.json({ error: "conversation not found" }, 404);
+});
+
+agentRoute.post("/threads/:id/delete", async (c) => {
+  if (c.var.userId === null) return c.json({ error: "no profile" }, 409);
+  const body = await c.req.json().catch(() => null) as { token?: unknown } | null;
+  if (!body || typeof body.token !== "string" || !/^[a-f0-9]{64}$/.test(body.token)) return c.json({ error: "invalid confirmation" }, 400);
+  const result = await confirmConversationDeletion(c.var.db, c.var.userId, "web", Number(c.req.param("id")), body.token);
+  if (result.status === "not_found") return c.json({ error: "conversation not found" }, 404);
+  return result.status === "changed" ? c.json(result, 409) : c.json(result);
 });

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageSquareTextIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ChatThread } from "@/lib/chat-history";
+import { deleteServerThread, previewThreadDeletion, type ThreadDeletionPreview } from "@/lib/server-threads";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { fill } from "@/lib/insights";
 import { cn } from "@/lib/utils";
@@ -75,6 +76,7 @@ export function ChatHistorySheet({
   onSelect,
   onDelete,
   onNewChat,
+  busy,
   t,
   lang,
 }: {
@@ -85,14 +87,78 @@ export function ChatHistorySheet({
   onSelect: (chatId: string) => void;
   onDelete: (chatId: string) => void;
   onNewChat: () => void;
+  busy: boolean;
   t: Dict;
   lang: Lang;
 }) {
+  const [target, setTarget] = useState<ChatThread | null>(null);
+  const [preview, setPreview] = useState<ThreadDeletionPreview | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const request = useRef(0);
+
+  const cancelDelete = useCallback(() => {
+    if (deleting) return;
+    request.current += 1;
+    setTarget(null);
+    setPreview(null);
+    setLoading(false);
+    setError(false);
+    setChanged(false);
+  }, [deleting]);
+
+  async function askDelete(chat: ChatThread) {
+    const seq = ++request.current;
+    setTarget(chat);
+    setPreview(null);
+    setError(false);
+    setChanged(false);
+    if (chat.serverThreadId === undefined) return;
+    setLoading(true);
+    try {
+      const result = await previewThreadDeletion(chat.serverThreadId);
+      if (request.current === seq) setPreview(result);
+    } catch {
+      if (request.current === seq) setError(true);
+    } finally {
+      if (request.current === seq) setLoading(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!target || deleting || busy || (target.serverThreadId !== undefined && !preview)) return;
+    setDeleting(true);
+    setError(false);
+    try {
+      if (target.serverThreadId !== undefined && preview) {
+        const result = await deleteServerThread(target.serverThreadId, preview.token);
+        if (result.status === "changed") {
+          setPreview(result.preview);
+          setChanged(true);
+          return;
+        }
+      }
+      onDelete(target.id);
+      setTarget(null);
+      setPreview(null);
+      setChanged(false);
+    } catch {
+      setError(true);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   // While the sheet is open, the page behind must not scroll on a phone, and Escape closes it.
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        if (target) cancelDelete();
+        else onClose();
+      }
     };
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -101,7 +167,7 @@ export function ChatHistorySheet({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = previous;
     };
-  }, [open, onClose]);
+  }, [open, onClose, target, cancelDelete]);
 
   if (!open) return null;
   return (
@@ -111,7 +177,7 @@ export function ChatHistorySheet({
       aria-labelledby="chat-history-title"
       className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/45 p-0 sm:items-center sm:p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !deleting) onClose();
       }}
     >
       <div className="paper-stock flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-2xl border border-rule shadow-[var(--shadow-2)] max-sm:max-h-[calc(100dvh-env(safe-area-inset-top)-1rem)] sm:rounded-2xl">
@@ -124,6 +190,7 @@ export function ChatHistorySheet({
               type="button"
               size="sm"
               className="min-h-11 gap-1.5 px-3.5"
+              disabled={!!target || busy}
               onClick={() => {
                 onNewChat();
                 onClose();
@@ -135,6 +202,7 @@ export function ChatHistorySheet({
             <button
               type="button"
               onClick={onClose}
+              disabled={deleting}
               className="grid size-11 place-items-center rounded-full text-ink-2 hover:bg-paper-2"
             >
               <XIcon className="size-5" aria-hidden />
@@ -144,7 +212,40 @@ export function ChatHistorySheet({
         </header>
 
         <div data-lenis-prevent className="flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          {chats.length === 0 ? (
+          {target ? (
+            <section className="space-y-4" aria-label={t.chatDelete}>
+              <h3 className="font-semibold text-ink">{t.chatDelete}</h3>
+              <p dir="auto" className="break-words text-sm text-ink-2">{target.title}</p>
+              <p className="text-sm text-ink-2">{t.chatDeleteHint}</p>
+              {target.serverThreadId !== undefined && (
+                <div className="space-y-2" aria-live="polite">
+                  {loading && <p className="text-sm">{t.chatDeleteLoading}</p>}
+                  {preview && (
+                    <>
+                      <h4 className="font-semibold text-ink">{t.chatDeleteMemories}</h4>
+                      {preview.memories.length ? (
+                        <ul className="list-disc space-y-1 ps-5 text-sm">
+                          {preview.memories.map((memory) => (
+                            <li key={memory.id} dir="auto" className="break-words whitespace-pre-wrap">{memory.text}</li>
+                          ))}
+                        </ul>
+                      ) : <p className="text-sm text-ink-2">{t.chatDeleteNoMemories}</p>}
+                    </>
+                  )}
+                </div>
+              )}
+              {changed && <p role="alert" className="text-sm text-ink-2">{t.chatDeleteChanged}</p>}
+              {error && <p role="alert" className="text-sm text-destructive">{t.chatDeleteError}</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" disabled={deleting} onClick={cancelDelete}>{t.cancel}</Button>
+                {error && target.serverThreadId !== undefined && !preview && (
+                  <Button type="button" variant="outline" disabled={loading} onClick={() => void askDelete(target)}>{t.chatRetry}</Button>
+                )}
+                <Button type="button" disabled={deleting || busy || loading || (target.serverThreadId !== undefined && !preview)}
+                  onClick={() => void confirmDelete()}>{t.chatDelete}</Button>
+              </div>
+            </section>
+          ) : chats.length === 0 ? (
             <p className="py-8 text-center text-sm text-ink-2">{t.chatHistoryEmpty}</p>
           ) : (
             <ul className="space-y-2">
@@ -179,16 +280,17 @@ export function ChatHistorySheet({
                         )}
                       </p>
                     </button>
-                    {c.serverThreadId === undefined && <Button
+                    <Button
                       type="button"
                       variant="ghost"
                       size="icon"
                       className="size-11 shrink-0 text-ink-2 hover:text-destructive"
-                      onClick={() => onDelete(c.id)}
+                      disabled={busy}
+                      onClick={() => void askDelete(c)}
                     >
                       <Trash2Icon className="size-4" aria-hidden />
                       <span className="sr-only">{t.chatDelete}</span>
-                    </Button>}
+                    </Button>
                   </li>
                 );
               })}

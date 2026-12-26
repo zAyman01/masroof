@@ -10,6 +10,7 @@ export type TelegramChatAction = "typing" | "upload_photo" | "record_voice";
 export const BOT_COMMANDS: readonly TelegramBotCommand[] = [
   { command: "start", description: "Link your Masroof account / ربط حساب مصروف" },
   { command: "new", description: "Start a fresh conversation / بدء محادثة جديدة" },
+  { command: "conversations", description: "Review and delete conversations / مراجعة وحذف المحادثات" },
   { command: "help", description: "Show commands & tips / عرض الأوامر" },
   { command: "settings", description: "Open Masroof settings / فتح الإعدادات" },
   { command: "cancel", description: "Cancel pending draft / إلغاء المسودة الحالية" },

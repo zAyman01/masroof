@@ -183,12 +183,14 @@ export class MemoryDb implements Db {
   async transaction<T>(fn: (tx: Db) => Promise<T> | T): Promise<T> {
     const before = clone(this.data);
     const memoryBefore = this.personalMemoryStore.snapshot();
+    const conversationsBefore = this.telegramStore.snapshot();
     try {
       const result = await fn(this);
       return await result;
     } catch (e) {
       this.data = before;
       this.personalMemoryStore.restore(memoryBefore);
+      this.telegramStore.restore(conversationsBefore);
       throw e;
     }
   }

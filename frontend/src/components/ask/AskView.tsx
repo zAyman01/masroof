@@ -24,7 +24,7 @@ import { Answer } from "@/components/ask/Answer";
 import { LogoMark } from "@/components/Logo";
 import { isHandwritten, MAX_TEXT, textDir, type ChatMessage } from "@/lib/chat";
 import { agentTurn, createServerThread, listServerThreads, mergeServerThreads, readServerThread, restoreServerMessages, updateThreadList } from "@/lib/server-threads";
-import { deleteChat, getChat, linkTxnsToChat, loadChats, saveChat, unlinkTxnsFromChat, type ChatThread } from "@/lib/chat-history";
+import { deleteChat, getChat, linkTxnsToChat, loadChats, pruneServerChats, saveChat, unlinkTxnsFromChat, type ChatThread } from "@/lib/chat-history";
 import { isConfirmation } from "@/lib/confirm";
 import { type Draft, type EntrySource } from "@/lib/drafts";
 import { dirOf, type Dict, type DictKey, type Lang } from "@/lib/i18n";
@@ -125,14 +125,23 @@ export function AskView({
       if (initialChatId) void openChat(initialChatId);
     });
     void listServerThreads().then((remote) => {
-      if (!cancelled) setChats(mergeServerThreads(loadChats(userId), remote, t.chatHistoryTitle));
+      if (!cancelled) {
+        const cachedIds = stored.flatMap((chat) => chat.serverThreadId === undefined ? [] : [chat.serverThreadId]);
+        const retained = pruneServerChats(userId, cachedIds, remote.map((chat) => chat.id));
+        // A new thread may have been created while the listing was in flight.
+        const listed = new Set(remote.map((chat) => chat.id));
+        const added = retained.flatMap((chat) => chat.serverThreadId !== undefined && !cachedIds.includes(chat.serverThreadId) && !listed.has(chat.serverThreadId)
+          ? [{ id: chat.serverThreadId, createdAt: chat.createdAt / 1000, updatedAt: chat.updatedAt / 1000 }]
+          : []);
+        setChats(mergeServerThreads(retained, [...remote, ...added], t.chatHistoryTitle));
+      }
     }).catch(() => {
       // Device-local conversations remain available while offline.
     });
     return () => { cancelled = true; };
     // The initial URL is hydrated once per account or navigation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, initialChatId]);
+  }, [userId, initialChatId, t.chatHistoryTitle]);
 
   useEffect(() => {
     if (userId === undefined || !hydratedRef.current || messages.length === 0) return;
@@ -200,9 +209,6 @@ export function AskView({
 
   function removeChat(id: string) {
     if (userId === undefined || inFlight.current) return;
-    const found = getChat(userId, id);
-    // Server conversations cannot be deleted by removing a local cache.
-    if (found?.serverThreadId !== undefined || id.startsWith("server:")) return;
     const next = deleteChat(userId, id);
     setChats((current) => updateThreadList(current.filter((c) => c.id !== id), next, t.chatHistoryTitle));
     if (id === chatId) startNewChat();
@@ -620,6 +626,7 @@ export function AskView({
           onSelect={openChat}
           onDelete={removeChat}
           onNewChat={startNewChat}
+          busy={pending}
           t={t}
           lang={lang}
         />

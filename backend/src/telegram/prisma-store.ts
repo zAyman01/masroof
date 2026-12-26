@@ -113,6 +113,31 @@ export class PrismaTelegramStore implements TelegramStore {
     return this.client.conversation.findFirst({ where: { id, userId, channel }, select: { id: true, createdAt: true, updatedAt: true } });
   }
 
+  async lockConversationDeletion(userId: number, channel: "web" | "telegram", id: number) {
+    const rows = await this.client.$queryRaw<{ id: number }[]>`
+      SELECT id FROM conversations WHERE id = ${id} AND user_id = ${userId} AND channel = ${channel} FOR UPDATE
+    `;
+    if (!rows.length) return false;
+    await this.client.$queryRaw`
+      SELECT m.id FROM personal_memories m
+      JOIN personal_memory_sources s ON s.memory_id = m.id
+      WHERE m.user_id = ${userId} AND s.conversation_id = ${id}
+      ORDER BY m.id FOR UPDATE OF m
+    `;
+    return true;
+  }
+
+  async deleteConversation(userId: number, channel: "web" | "telegram", id: number) {
+    return (await this.client.conversation.deleteMany({ where: { id, userId, channel } })).count === 1;
+  }
+
+  async conversationDeletionRevision(userId: number, channel: "web" | "telegram", id: number) {
+    const result = await this.client.conversationMessage.aggregate({
+      where: { conversationId: id, conversation: { userId, channel } }, _max: { id: true },
+    });
+    return result._max.id ?? 0;
+  }
+
   async listConversations(userId: number, channel: "web" | "telegram") {
     return this.client.conversation.findMany({ where: { userId, channel }, orderBy: { id: "desc" }, select: { id: true, createdAt: true, updatedAt: true } });
   }

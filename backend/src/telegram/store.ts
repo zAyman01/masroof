@@ -56,6 +56,10 @@ export interface TelegramStore {
 
   createConversation(userId: number, channel: "web" | "telegram", address: string | null, nowSec: number): Promise<ConversationSummary>;
   getConversation(userId: number, channel: "web" | "telegram", id: number): Promise<ConversationSummary | null>;
+  /** Lock the owned conversation and its dependent memories in a transaction. */
+  lockConversationDeletion(userId: number, channel: "web" | "telegram", id: number): Promise<boolean>;
+  conversationDeletionRevision(userId: number, channel: "web" | "telegram", id: number): Promise<number>;
+  deleteConversation(userId: number, channel: "web" | "telegram", id: number): Promise<boolean>;
   listConversations(userId: number, channel: "web" | "telegram"): Promise<ConversationSummary[]>;
   getTelegramConversation(userId: number, address: string): Promise<ConversationSummary | null>;
   appendConversationMessage(userId: number, channel: "web" | "telegram", id: number, role: HistoryMessage["role"], text: string, nowSec: number): Promise<void>;

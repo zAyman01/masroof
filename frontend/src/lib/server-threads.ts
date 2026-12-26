@@ -1,9 +1,29 @@
 import { apiFetch } from "./api";
 import type { ChatMessage } from "./chat";
 import type { ChatThread } from "./chat-history";
+import type { PersonalMemory } from "@/store/api";
 
 type ServerThread = { id: number; createdAt: number; updatedAt: number };
 type ServerMessage = { role: "user" | "model"; text: string };
+
+export type ThreadDeletionPreview = { conversationId: number; memories: PersonalMemory[]; token: string };
+
+export async function previewThreadDeletion(id: number): Promise<ThreadDeletionPreview> {
+  const res = await apiFetch(`/api/agent/threads/${id}/deletion-preview`);
+  if (!res.ok) throw new Error("Could not preview conversation deletion");
+  return await res.json() as ThreadDeletionPreview;
+}
+
+export async function deleteServerThread(id: number, token: string): Promise<
+  { status: "deleted" } | { status: "changed"; preview: ThreadDeletionPreview }
+> {
+  const res = await apiFetch(`/api/agent/threads/${id}/delete`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }),
+  });
+  if (res.status === 409) return await res.json() as { status: "changed"; preview: ThreadDeletionPreview };
+  if (!res.ok) throw new Error("Could not delete conversation");
+  return { status: "deleted" };
+}
 
 export async function createServerThread(): Promise<number> {
   const res = await apiFetch("/api/agent/threads", { method: "POST" });

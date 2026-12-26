@@ -19,6 +19,14 @@ export class MemoryTelegramStore implements TelegramStore {
   private nextMessageId = 1;
   private nextPendingDraftId = 1;
 
+  snapshot() {
+    return structuredClone({ conversations: this.conversations, messages: this.messages, nextConversationId: this.nextConversationId, nextMessageId: this.nextMessageId });
+  }
+
+  restore(snapshot: ReturnType<MemoryTelegramStore["snapshot"]>) {
+    Object.assign(this, snapshot);
+  }
+
   async findTelegramUserId(chatId: string): Promise<number | null> {
     return this.links.find((link) => link.chatId === chatId)?.userId ?? null;
   }
@@ -70,6 +78,23 @@ export class MemoryTelegramStore implements TelegramStore {
   async getConversation(userId: number, channel: "web" | "telegram", id: number) {
     const row = this.conversations.find((c) => c.id === id && c.userId === userId && c.channel === channel);
     return row ? { id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt } : null;
+  }
+
+  async lockConversationDeletion(userId: number, channel: "web" | "telegram", id: number) {
+    return !!(await this.getConversation(userId, channel, id));
+  }
+
+  async deleteConversation(userId: number, channel: "web" | "telegram", id: number) {
+    const index = this.conversations.findIndex((c) => c.id === id && c.userId === userId && c.channel === channel);
+    if (index < 0) return false;
+    this.conversations.splice(index, 1);
+    this.messages = this.messages.filter((m) => m.conversationId !== id);
+    return true;
+  }
+
+  async conversationDeletionRevision(userId: number, channel: "web" | "telegram", id: number) {
+    if (!(await this.getConversation(userId, channel, id))) return 0;
+    return this.messages.reduce((max, message) => message.conversationId === id ? Math.max(max, message.id) : max, 0);
   }
 
   async listConversations(userId: number, channel: "web" | "telegram") {

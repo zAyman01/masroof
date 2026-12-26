@@ -126,6 +126,17 @@ export function deleteChat(userId: number, chatId: string): ChatThread[] {
   );
 }
 
+/** Remove cached server threads absent from an authoritative server listing. */
+export function pruneServerChats(userId: number, knownIds: number[], remoteIds: number[]): ChatThread[] {
+  const known = new Set(knownIds);
+  const remote = new Set(remoteIds);
+  const existing = loadChats(userId);
+  const retained = existing.filter((chat) =>
+    chat.serverThreadId === undefined || !known.has(chat.serverThreadId) || remote.has(chat.serverThreadId),
+  );
+  return retained.length === existing.length ? existing : writeThreads(userId, retained);
+}
+
 export function linkTxnsToChat(userId: number, chatId: string, txnIds: number[]): ChatThread[] {
   if (txnIds.length === 0) return loadChats(userId);
   const existing = loadChats(userId);

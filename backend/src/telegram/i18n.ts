@@ -166,8 +166,8 @@ export function formatActionLine(
 export const tgCopy = {
   help(locale: TelegramLocale): string {
     return locale === "ar"
-      ? "الأوامر: /help، /settings، /unlink، /cancel. ابعت رسالة نصية أو فويس أو صورة فاتورة، ومفيش حاجة بتتحفظ غير لما تضغط تأكيد."
-      : "Commands: /help, /settings, /unlink, /cancel. Send text, voice, or receipt photos. Nothing is saved until Confirm.";
+      ? "الأوامر: /help، /new، /conversations، /settings، /unlink، /cancel. ابعت رسالة نصية أو فويس أو صورة فاتورة، ومفيش حاجة بتتحفظ غير لما تضغط تأكيد."
+      : "Commands: /help, /new, /conversations, /settings, /unlink, /cancel. Send text, voice, or receipt photos. Nothing is saved until Confirm.";
   },
 
   helpBilingual(): string {

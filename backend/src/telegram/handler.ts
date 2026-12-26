@@ -10,6 +10,7 @@ import { todayCairo } from "../lib/today";
 import { enforceRateLimit } from "../rate-limit";
 import { askAssistant, mergeTurns } from "../services/assistant";
 import { isChannelLedgerConflict, undoChannelAwareTxns } from "../services/channel-ledger";
+import { handleConversationCallback, showConversationList } from "./conversation-deletion";
 import type { TelegramApi, TelegramInlineKeyboard } from "./api";
 import type { TelegramCallbackQuery, TelegramMessage, TelegramUpdate } from "./update";
 import { extractAudio, extractImage, storeTelegramReceipt, transcribeTelegramAudio } from "./media";
@@ -111,6 +112,10 @@ async function handleCommand(command: string, rawText: string, chatId: string, d
     return deps.telegram.sendMessage(chatId, tgCopy.unlinkPrompt(locale), {
       inline_keyboard: [[{ text: b.unlink, callback_data: "unlink:confirm" }, { text: b.cancel, callback_data: "unlink:cancel" }]],
     });
+  }
+  if (command === "/conversations") {
+    if (userId === null || !locale) return sendLinkInstructions(chatId, deps);
+    return showConversationList(userId, chatId, locale, deps);
   }
   if (command === "/new" || command === "/fresh") {
     if (userId === null || !locale) return sendLinkInstructions(chatId, deps);
@@ -357,6 +362,9 @@ async function processCallbackQuery(callbackQuery: TelegramCallbackQuery, deps: 
   }
   if (callbackData === "unlink:cancel") return deps.telegram.sendMessage(chatId, tgCopy.unlinkCancelled(locale));
   if (callbackData === "undo") return undoLastSave(userId, chatId, locale, deps);
+  if (callbackData.startsWith("conv:")) {
+    return handleConversationCallback(callbackData, userId, chatId, locale, deps);
+  }
 
   const pendingDraft = await deps.telegramStore.getPendingDraft(userId, chatId);
   if (!activePendingDraft(pendingDraft, nowSec)) return deps.telegram.sendMessage(chatId, tgCopy.noPendingDraft(locale));
