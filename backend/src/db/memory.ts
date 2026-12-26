@@ -117,7 +117,7 @@ type Data = {
   transactionEvidence: Evidence[];
   usageCounters: CounterRow[];
   merchantMemory: MerchantMemoryRow[];
-  goals: (Goal & { userId: number })[];
+  goals: (Goal & { userId: number; creationKey?: string })[];
   targets: TargetRow[];
   findingState: FindingStateRowFull[];
   findingFeedback: FeedbackRow[];
@@ -1562,13 +1562,15 @@ export class MemoryDb implements Db {
 
   async listGoals(userId: number): Promise<Goal[]> {
     return clone(this.data.goals.filter((g) => g.userId === userId).sort((a, b) => a.id - b.id)).map(
-      ({ userId: _userId, ...g }) => g,
+      ({ userId: _userId, creationKey: _creationKey, ...g }) => g,
     );
   }
 
   async upsertGoal(userId: number, goal: GoalInput): Promise<number> {
     const normalized = { ...clone(goal), savingsChannelId: goal.savingsChannelId ?? null, savingsConvertedAt: goal.savingsConvertedAt ?? null };
     if (goal.id === undefined) {
+      const existing = goal.creationKey && this.data.goals.find((g) => g.userId === userId && g.creationKey === goal.creationKey);
+      if (existing) return existing.id;
       const id = nextId(this.data.goals);
       this.data.goals.push({ ...normalized, id, userId });
       return id;

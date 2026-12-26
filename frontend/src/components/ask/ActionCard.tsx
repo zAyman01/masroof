@@ -151,6 +151,7 @@ export function ActionCard({
   const [status, setStatus] = useState<CardStatus>(() => initialStatus ?? "open");
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const goalRequestKey = useRef<string | null>(null);
   const undoing = useRef(false);
   const [restoreEntry] = useRestoreEntryMutation();
 
@@ -363,7 +364,10 @@ export function ActionCard({
     try {
       const res = await apiFetch(url, {
         method,
-        ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+        ...(body ? { headers: {
+          "content-type": "application/json",
+          ...(action.kind === "create_goal" ? { "Idempotency-Key": goalRequestKey.current ?? (goalRequestKey.current = crypto.randomUUID()) } : {}),
+        }, body: JSON.stringify(body) } : {}),
       });
       if (res.status === 409) {
         router.push("/setup");

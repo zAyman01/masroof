@@ -2060,6 +2060,15 @@ export class PrismaDb implements Db {
       savingsChannelId: goal.savingsChannelId ?? null,
       savingsConvertedAt: goal.savingsConvertedAt ?? null,
     };
+    if (goal.id === undefined && goal.creationKey) {
+      const row = await this.client.goal.upsert({
+        where: { goal_creation_key: { userId, creationKey: goal.creationKey } },
+        create: { userId, ...data, creationKey: goal.creationKey },
+        update: {},
+        select: { id: true },
+      });
+      return row.id;
+    }
     if (goal.id === undefined) {
       const row = await this.client.goal.create({ data: { userId, ...data }, select: { id: true } });
       return row.id;

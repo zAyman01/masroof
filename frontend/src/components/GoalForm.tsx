@@ -59,6 +59,7 @@ export function GoalForm({ t, today, savingsChannels = [] }: { t: Dict; today: s
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const requestKey = useRef<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [createGoal] = useCreateGoalMutation();
 
@@ -83,6 +84,7 @@ export function GoalForm({ t, today, savingsChannels = [] }: { t: Dict; today: s
       // in the list. A router.refresh() would not: in a static export it re-reads a build-time
       // payload that holds no user data.
       await createGoal({
+        requestKey: requestKey.current ?? (requestKey.current = crypto.randomUUID()),
         name: f.name.trim(),
         // egpOut() answers 0 for a zero amount; the API reads EGP text and 0 the same way.
         target: egpOut(f.target) as string,
@@ -91,6 +93,7 @@ export function GoalForm({ t, today, savingsChannels = [] }: { t: Dict; today: s
         monthlyContribution: egpOut(f.monthly) as string,
         ...(f.savingsChannel ? { savingsChannelId: Number(f.savingsChannel) } : {}),
       }).unwrap();
+      requestKey.current = null;
       toast.success(t.goalCreated);
       setF({ ...EMPTY, savingsChannel: savingsChannels.length === 1 ? String(savingsChannels[0]!.id) : "" });
     } catch (e) {

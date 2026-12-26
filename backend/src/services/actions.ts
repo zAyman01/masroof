@@ -1,9 +1,12 @@
+import { createGoal } from "./goals";
+import { createHash } from "node:crypto";
+import { parseNewGoal } from "./goal-input";
 import type { AgentAction } from "@/ai/tools";
 import type { Db } from "@/db/client";
 import { todayCairo } from "@/lib/today";
 import { handleDeleteEntry, handlePatchEntry } from "@/routes/entries/[id]/handler";
 import { handleFindings } from "@/routes/findings/handler";
-import { handleDeleteGoal, handlePatchGoal, handlePostGoals } from "@/routes/goals/handler";
+import { handleDeleteGoal, handlePatchGoal } from "@/routes/goals/handler";
 import { handleDeleteFixedItem, handlePatchProfile, handlePostFixedItem } from "@/routes/settings/handler";
 import { handleDeleteTarget, handlePostTarget } from "@/routes/targets/handler";
 
@@ -40,25 +43,24 @@ async function assertOk(res: Response, kind: AgentAction["kind"]): Promise<void>
  * Executes a single confirmed `AgentAction` through the same backend route handlers used by the
  * web UI, keeping validation, merchant memory, and business rules identical across channels.
  */
-export async function executeAgentAction(db: Db, userId: number, action: AgentAction, now: Date): Promise<ExecutedActionResult> {
+export async function executeAgentAction(db: Db, userId: number, action: AgentAction, now: Date, creationKey?: string): Promise<ExecutedActionResult> {
   const getDb = () => db;
   const today = () => todayCairo(now);
   const viewer = { authAccountId: `user:${userId}`, userId };
 
   switch (action.kind) {
     case "create_goal": {
-      const res = await handlePostGoals(
-        jsonReq({
-          name: action.name,
-          target: piastersToEgpString(action.target),
-          saved: piastersToEgpString(action.saved),
-          deadline: action.deadline,
-          monthlyContribution: piastersToEgpString(action.monthlyContribution),
-        }),
-        userId,
-        { getDb, today },
-      );
-      await assertOk(res, action.kind);
+      if (!(await db.getUser(userId))) throw new Error("no profile");
+      const date = today();
+      const parsed = parseNewGoal({
+        name: action.name,
+        target: piastersToEgpString(action.target),
+        saved: piastersToEgpString(action.saved),
+        deadline: action.deadline,
+        monthlyContribution: piastersToEgpString(action.monthlyContribution),
+      }, date);
+      if (parsed.error) throw new Error(parsed.error);
+      await createGoal(db, userId, date, parsed.data, creationKey);
       return { kind: action.kind };
     }
     case "update_goal": {
@@ -189,13 +191,20 @@ export async function executeAgentActions(
   userId: number,
   actions: AgentAction[],
   now: Date,
+  confirmationId?: string,
 ): Promise<{ results: ExecutedActionResult[]; deletedEntryIds: number[]; languageChangedTo?: "ar" | "en" }> {
+  // A failed Telegram batch is reopened for retry. Roll back earlier actions too.
+  return db.transaction(async (tx) => executeBatch(tx, userId, actions, now, confirmationId));
+}
+
+async function executeBatch(db: Db, userId: number, actions: AgentAction[], now: Date, confirmationId?: string) {
   const results: ExecutedActionResult[] = [];
   const deletedEntryIds: number[] = [];
   let languageChangedTo: "ar" | "en" | undefined;
 
-  for (const action of actions) {
-    const result = await executeAgentAction(db, userId, action, now);
+  for (const [index, action] of actions.entries()) {
+    const key = confirmationId ? createHash("sha256").update(`telegram:${confirmationId}:${index}`).digest("hex") : undefined;
+    const result = await executeAgentAction(db, userId, action, now, key);
     results.push(result);
     if (result.deletedEntryId !== undefined) deletedEntryIds.push(result.deletedEntryId);
     if (result.languageChangedTo !== undefined) languageChangedTo = result.languageChangedTo;

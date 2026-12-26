@@ -443,8 +443,8 @@ export const apiSlice = createApi({
       query: (sourceId) => ({ url: `recurring-channel-splits/${sourceId}`, method: "DELETE" }),
       invalidatesTags: ["Splits", "Channels", "Dashboard"],
     }),
-    createGoal: builder.mutation<unknown, { name: string; target: string | number; saved: string | number; deadline?: string | null; monthlyContribution: string | number; savingsChannelId?: number }>({
-      query: (body) => ({ url: "goals", method: "POST", body }),
+    createGoal: builder.mutation<unknown, { name: string; target: string | number; saved: string | number; deadline?: string | null; monthlyContribution: string | number; savingsChannelId?: number; requestKey?: string }>({
+      query: ({ requestKey, ...body }) => ({ url: "goals", method: "POST", body, ...(requestKey ? { headers: { "Idempotency-Key": requestKey } } : {}) }),
       invalidatesTags: ["Goals", "Dashboard", "Channels"],
     }),
     contributeGoal: builder.mutation<{ claimed: number; transferred: number }, { id: number; amount: number }>({

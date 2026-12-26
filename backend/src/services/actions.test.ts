@@ -26,7 +26,42 @@ describe("executeAgentAction", () => {
     expect(piastersToEgpString(105)).toBe("1.05");
   });
 
-  it("executes all 11 AgentAction kinds through shared route handlers", async () => {
+  it("rolls back goal creation when a later action fails on each retry", async () => {
+    const goal = {
+      kind: "create_goal" as const,
+      name: "Laptop",
+      target: 2000000,
+      saved: 0,
+      deadline: "2027-06-01",
+      monthlyContribution: 200000,
+    };
+    const before = await listGoals(db, userId);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(executeAgentActions(db, userId, [goal, { ...goal, target: 0 }], NOW)).rejects.toThrow();
+      expect(await listGoals(db, userId)).toEqual(before);
+    }
+    await expect(executeAgentAction(db, -1, goal, NOW)).rejects.toThrow("no profile");
+  });
+
+  it("replays a confirmed goal batch without creating another goal", async () => {
+    const goal = {
+      kind: "create_goal" as const,
+      name: "Laptop",
+      target: 2000000,
+      saved: 0,
+      deadline: "2027-06-01",
+      monthlyContribution: 200000,
+    };
+    const before = await listGoals(db, userId);
+    await executeAgentActions(db, userId, [goal], NOW, "draft-123");
+    await executeAgentActions(db, userId, [goal], NOW, "draft-123");
+    expect(await listGoals(db, userId)).toHaveLength(before.length + 1);
+    await expect(executeAgentActions(db, userId, [{ ...goal, target: 3000000 }], NOW, "draft-123")).rejects.toThrow("idempotency key");
+    await executeAgentActions(db, userId, [goal], NOW, "draft-456");
+    expect(await listGoals(db, userId)).toHaveLength(before.length + 2);
+  });
+
+  it("executes all 11 AgentAction kinds through shared business operations", async () => {
     // 1. create_goal
     await executeAgentAction(
       db,

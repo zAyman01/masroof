@@ -46,12 +46,19 @@ export async function listGoalViews(db: Db, userId: number, today: string): Prom
 }
 
 /** Inserts a goal and returns it with its plan. */
-export async function createGoal(db: Db, userId: number, today: string, input: NewGoal): Promise<GoalView> {
+export async function createGoal(db: Db, userId: number, today: string, input: NewGoal, creationKey?: string): Promise<GoalView> {
+  return runChannelLedgerTransaction(db, userId, (tx) => createGoalInTransaction(tx, userId, today, input, creationKey));
+}
+
+async function createGoalInTransaction(db: Db, userId: number, today: string, input: NewGoal, creationKey?: string): Promise<GoalView> {
   const savingsChannelId = await resolveSavingsChannel(db, userId, input.savingsChannelId);
-  const id = await upsertGoal(db, userId, { ...input, savingsChannelId });
-  await convertGoalIfNeeded(db, userId, today, id);
+  const id = await upsertGoal(db, userId, { ...input, savingsChannelId, creationKey });
+  await convertGoalIfNeeded(db, userId, today, id, true);
   const view = (await listGoalViews(db, userId, today)).find((g) => g.id === id);
   if (!view) throw new Error("created goal not found");
+  if (creationKey && (view.name !== input.name || view.target !== input.target || view.saved !== input.saved ||
+    view.deadline !== input.deadline || view.monthlyContribution !== input.monthlyContribution ||
+    view.savingsChannelId !== savingsChannelId)) throw new GoalValidationError("idempotency key already used for a different goal");
   return view;
 }
 
@@ -102,13 +109,15 @@ async function resolveSavingsChannel(db: Db, userId: number, requested: number |
 }
 
 /** Records an existing saved balance as a labelled opening entry the first time the goal names its channel. */
-async function convertGoalIfNeeded(db: Db, userId: number, today: string, id: number): Promise<void> {
+async function convertGoalIfNeeded(db: Db, userId: number, today: string, id: number, inTransaction = false): Promise<void> {
   const goal = (await listGoals(db, userId)).find((candidate) => candidate.id === id);
   if (!goal || goal.saved <= 0 || goal.savingsChannelId === null || goal.savingsConvertedAt !== null) return;
-  await runChannelLedgerTransaction(db, userId, async (tx) => {
+  const convert = async (tx: Db) => {
     const current = await listGoals(tx, userId);
     await convertLegacyGoalSavings(tx, userId, current, today);
-  });
+  };
+  if (inTransaction) await convert(db);
+  else await runChannelLedgerTransaction(db, userId, convert);
 }
 
 export type GoalContribution = { claimed: Piasters; transferred: Piasters; replayed: boolean };

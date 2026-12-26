@@ -701,7 +701,9 @@ model Goal {
   savingsChannel      SpendingChannel? @relation(fields: [savingsChannelId], references: [id], onDelete: SetNull)
   /// Set once this goal's saved amount has been recorded as a Savings channel opening entry.
   savingsConvertedAt  Int?     @map("savings_converted_at")
+  creationKey         String?  @map("creation_key")
 
+  @@unique([userId, creationKey], name: "goal_creation_key")
   @@index([userId], name: "goals_user_idx")
   @@index([savingsChannelId], name: "goals_savings_channel_idx")
   @@map("goals")

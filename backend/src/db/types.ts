@@ -462,6 +462,7 @@ export type Goal = {
 };
 export type GoalInput = Omit<Goal, "id" | "savingsChannelId" | "savingsConvertedAt"> & {
   id?: number;
+  creationKey?: string;
   savingsChannelId?: number | null;
   savingsConvertedAt?: number | null;
 };

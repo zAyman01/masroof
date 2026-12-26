@@ -232,7 +232,7 @@ export async function confirmPendingDraft(
     let deletedEntryIds: number[] = [];
     let languageChangedTo: "ar" | "en" | undefined;
     if (locked.pendingActions.length > 0) {
-      const actionResult = await executeAgentActions(db, userId, locked.pendingActions, now);
+      const actionResult = await executeAgentActions(db, userId, locked.pendingActions, now, locked.batchId);
       appliedActionCount = actionResult.results.length;
       deletedEntryIds = actionResult.deletedEntryIds;
       languageChangedTo = actionResult.languageChangedTo;

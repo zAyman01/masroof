@@ -125,7 +125,7 @@ export function createApp(opts: AppOptions = {}) {
       credentials: true,
       // Cache the preflight so the browser does not pay for it on every request.
       maxAge: 86_400,
-      allowHeaders: ["Content-Type"],
+      allowHeaders: ["Content-Type", "Idempotency-Key"],
       // Without this the browser cannot read `Retry-After` on a cross-origin 429, so a client
       // that respects the header would not know when to retry.
       exposeHeaders: ["Retry-After"],
