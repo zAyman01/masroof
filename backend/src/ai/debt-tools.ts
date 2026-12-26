@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { toPiasters } from "@masroof/domain/money";
+import { foldText } from "@masroof/domain/text";
 import { getCategories } from "../db/categories";
 import { isRealDate } from "../lib/today";
 import { assertChannelCanReceiveNewRecord } from "../services/channel-ledger";
-import { DebtNotFoundError, DebtValidationError, previewDebtRepayment } from "../services/debts";
+import { DebtNotFoundError, DebtValidationError, listDebts, previewDebtRepayment } from "../services/debts";
 import { ChannelLedgerConflict } from "../services/channel-ledger";
 import { debtPaymentToken } from "../services/assistant-preview";
 import type { AgentTool, ToolContext, ToolResult } from "./tools";
@@ -62,17 +63,29 @@ export const debtTools: readonly AgentTool[] = [
       ctx.onAction?.(action);
       return { proposed: true, name, originalAmount: { amount: args.originalAmount }, repayByDate: action.repayByDate, evidenceIds: [] };
     }),
-  tool("propose_debt_repayment", "Preview and propose a personal debt repayment for confirmation. Read list_daftar to identify the debt. The date cannot be in the future. Amounts are in EGP.",
+  tool("propose_debt_repayment", "Preview and propose a personal debt repayment for confirmation. Supply the exact name when the user names the person. Duplicate names require clarification. Use debtId only when the user has identified the specific record. The date cannot be in the future. Amounts are in EGP.",
     z.strictObject({
-      debtId: id, amount, date, categoryId: id.optional(), spendingChannelId: id.optional(),
+      debtId: id.optional(), name: z.string().trim().min(1).max(60).optional(), amount, date, categoryId: id.optional(), spendingChannelId: id.optional(),
     }), {
       debtId: { type: "integer", description: "Debt id from list_daftar." },
+      name: { type: "string", description: "Exact person or debt name when specified by the user." },
       amount: { type: "number", description: "Amount repaid in EGP." },
       date: { type: "string", description: "Date paid YYYY-MM-DD." },
       categoryId: { type: "integer", description: "Expense category id. Defaults to the manual repayment category." },
       spendingChannelId: { type: "integer", description: "Spending channel id. Defaults to the user's usual channel." },
-    }, ["debtId", "amount", "date"], async (ctx, args) => {
-      const preview = await previewDebtRepayment(ctx.db, ctx.userId, args.debtId, {
+    }, ["amount", "date"], async (ctx, args) => {
+      if ((args.debtId === undefined) === (args.name === undefined)) {
+        return { error: "Supply exactly one debt id or name.", evidenceIds: [] };
+      }
+      let debtId = args.debtId;
+      if (args.name !== undefined) {
+        const name = foldText(args.name);
+        const matches = (await listDebts(ctx.db, ctx.userId, ctx.today)).debts.filter((debt) => foldText(debt.name) === name);
+        if (matches.length > 1) return { error: "Several debts have that name. Ask the user to choose.", evidenceIds: [] };
+        debtId = matches[0]?.id;
+      }
+      if (debtId === undefined) throw new DebtNotFoundError();
+      const preview = await previewDebtRepayment(ctx.db, ctx.userId, debtId, {
         amount: args.amount, date: args.date, categoryId: args.categoryId,
       }, ctx.today);
       const channelId = args.spendingChannelId ?? preview.defaultChannelId;
