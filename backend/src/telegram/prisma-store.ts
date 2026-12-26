@@ -105,23 +105,41 @@ export class PrismaTelegramStore implements TelegramStore {
     return removed.count > 0;
   }
 
-  async appendConversationMessage(userId: number, role: HistoryMessage["role"], channel: string, text: string, nowSec: number): Promise<void> {
-    const conversation = await this.client.conversation.upsert({
-      where: { userId },
-      create: { userId, createdAt: nowSec, updatedAt: nowSec },
-      update: { updatedAt: nowSec },
-    });
-    await this.client.conversationMessage.create({ data: { conversationId: conversation.id, role, channel, text: text.slice(0, 2000), createdAt: nowSec } });
+  async createConversation(userId: number, channel: "web" | "telegram", address: string | null, nowSec: number) {
+    return this.client.conversation.create({ data: { userId, channel, address, createdAt: nowSec, updatedAt: nowSec }, select: { id: true, createdAt: true, updatedAt: true } });
   }
 
-  async listConversationMessages(userId: number, limit: number): Promise<HistoryMessage[]> {
-    const conversation = await this.client.conversation.findUnique({ where: { userId }, select: { id: true } });
-    if (!conversation) return [];
+  async getConversation(userId: number, channel: "web" | "telegram", id: number) {
+    return this.client.conversation.findFirst({ where: { id, userId, channel }, select: { id: true, createdAt: true, updatedAt: true } });
+  }
+
+  async listConversations(userId: number, channel: "web" | "telegram") {
+    return this.client.conversation.findMany({ where: { userId, channel }, orderBy: { id: "desc" }, select: { id: true, createdAt: true, updatedAt: true } });
+  }
+
+  async getTelegramConversation(userId: number, address: string) {
+    return this.client.conversation.findFirst({ where: { userId, channel: "telegram", address }, orderBy: { id: "desc" }, select: { id: true, createdAt: true, updatedAt: true } });
+  }
+
+  async appendConversationMessage(userId: number, channel: "web" | "telegram", id: number, role: HistoryMessage["role"], text: string, nowSec: number): Promise<void> {
+    const owned = await this.client.conversation.updateMany({ where: { id, userId, channel }, data: { updatedAt: nowSec } });
+    if (owned.count !== 1) throw new Error("Conversation not found");
+    await this.client.conversationMessage.create({ data: { conversationId: id, role, channel, text: text.slice(0, 2000), createdAt: nowSec } });
+  }
+
+  async appendConversationTurn(userId: number, channel: "web" | "telegram", id: number, userText: string, modelText: string, nowSec: number): Promise<void> {
+    const owned = await this.client.conversation.updateMany({ where: { id, userId, channel }, data: { updatedAt: nowSec } });
+    if (owned.count !== 1) throw new Error("Conversation not found");
+    await this.client.conversationMessage.createMany({ data: [
+      { conversationId: id, role: "user", channel, text: userText.slice(0, 2000), createdAt: nowSec },
+      { conversationId: id, role: "model", channel, text: modelText.slice(0, 2000), createdAt: nowSec },
+    ] });
+  }
+
+  async listConversationMessages(userId: number, channel: "web" | "telegram", id: number, limit: number): Promise<HistoryMessage[]> {
     const rows = await this.client.conversationMessage.findMany({
-      where: { conversationId: conversation.id, role: { in: ["user", "model"] } },
-      orderBy: { id: "desc" },
-      take: limit,
-      select: { role: true, text: true },
+      where: { conversationId: id, conversation: { userId, channel }, role: { in: ["user", "model"] } },
+      orderBy: { id: "desc" }, take: limit, select: { role: true, text: true },
     });
     return rows.reverse().map((row) => ({ role: row.role as HistoryMessage["role"], text: row.text }));
   }

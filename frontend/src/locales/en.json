@@ -399,6 +399,7 @@
   "chatAssistant": "Masroof",
   "chatHistory": "Chat history",
   "chatHistoryTitle": "Past chats",
+  "chatLegacyNotice": "This chat is stored on this device. Sending a message starts a new conversation.",
   "chatHistoryEmpty": "No saved chats yet.",
   "chatNew": "New chat",
   "chatRecentTitle": "Continue a recent chat:",

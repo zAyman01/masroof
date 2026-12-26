@@ -2,6 +2,8 @@ import type { ChatMessage } from "./chat";
 
 export type ChatThread = {
   id: string;
+  /** Absent for device-local conversations created before server threads. */
+  serverThreadId?: number;
   title: string;
   createdAt: number;
   updatedAt: number;
@@ -92,7 +94,7 @@ export function getChat(userId: number, chatId: string): ChatThread | null {
 
 export function saveChat(
   userId: number,
-  thread: { id: string; title?: string; createdAt?: number; updatedAt?: number; messages: ChatMessage[]; linkedTxnIds?: number[] },
+  thread: { id: string; serverThreadId?: number; title?: string; createdAt?: number; updatedAt?: number; messages: ChatMessage[]; linkedTxnIds?: number[] },
 ): ChatThread[] {
   const existing = loadChats(userId);
   const prev = existing.find((c) => c.id === thread.id);
@@ -106,6 +108,7 @@ export function saveChat(
   );
   const next: ChatThread = {
     id: thread.id,
+    serverThreadId: thread.serverThreadId ?? prev?.serverThreadId,
     title: thread.title?.trim() || prev?.title || deriveTitle(thread.messages, "Chat"),
     createdAt: thread.createdAt ?? prev?.createdAt ?? now,
     updatedAt: now,

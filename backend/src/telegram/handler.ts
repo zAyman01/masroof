@@ -112,6 +112,12 @@ async function handleCommand(command: string, rawText: string, chatId: string, d
       inline_keyboard: [[{ text: b.unlink, callback_data: "unlink:confirm" }, { text: b.cancel, callback_data: "unlink:cancel" }]],
     });
   }
+  if (command === "/new" || command === "/fresh") {
+    if (userId === null || !locale) return sendLinkInstructions(chatId, deps);
+    await discardPendingDraft(deps.db, deps.telegramStore, userId, chatId);
+    await deps.telegramStore.createConversation(userId, "telegram", chatId, Math.floor(deps.now().getTime() / 1000));
+    return deps.telegram.sendMessage(chatId, locale === "ar" ? "بدأت محادثة جديدة." : "Started a fresh conversation.");
+  }
   if (command === "/cancel") {
     if (userId !== null) await discardPendingDraft(deps.db, deps.telegramStore, userId, chatId);
     return deps.telegram.sendMessage(chatId, locale ? tgCopy.draftCancelled(locale) : tgCopy.draftCancelledBilingual());
@@ -257,7 +263,9 @@ async function sendChatText(
   if (!allowed.allowed) return deps.telegram.sendMessage(chatId, tgCopy.rateLimit(allowed.retryAfterSec, locale));
 
   void deps.telegram.sendChatAction?.(chatId, "typing").catch(() => undefined);
-  const storedHistory = await deps.telegramStore.listConversationMessages(userId, MAX_HISTORY_MESSAGES);
+  const thread = await deps.telegramStore.getTelegramConversation(userId, chatId)
+    ?? await deps.telegramStore.createConversation(userId, "telegram", chatId, nowSec);
+  const storedHistory = await deps.telegramStore.listConversationMessages(userId, "telegram", thread.id, MAX_HISTORY_MESSAGES);
   const cleanedStored = [...storedHistory];
   while (cleanedStored.at(-1)?.role === "user") cleanedStored.pop();
   const history = mergeTurns(normalizeTelegramHistory([...cleanedStored, { role: "user", text }]));
@@ -272,8 +280,7 @@ async function sendChatText(
     if (out.blocked) return deps.telegram.sendMessage(chatId, out.text);
 
     const afterSec = Math.floor(deps.now().getTime() / 1000);
-    await deps.telegramStore.appendConversationMessage(userId, "user", TELEGRAM_CHANNEL, text, nowSec);
-    await deps.telegramStore.appendConversationMessage(userId, "model", TELEGRAM_CHANNEL, out.text, afterSec);
+    await deps.telegramStore.appendConversationTurn(userId, "telegram", thread.id, text, out.text, afterSec);
     if (out.drafts?.length || out.actions?.length) {
       const savedPending = await deps.telegramStore.savePendingDraft(
         {

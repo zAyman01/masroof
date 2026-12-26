@@ -37,6 +37,7 @@ const bodySchema = z.strictObject({
     .min(1)
     .max(MAX_MESSAGES)
     .refine((h) => h[0]?.role === "user" && h.at(-1)?.role === "user", "the first and last messages must be from the user"),
+  threadId: z.number().int().positive().optional(),
   /** Server-side prompt context: a receipt photo is attached to this turn (evidence only). */
   receiptAttached: z.boolean().optional(),
 });
@@ -112,9 +113,12 @@ export async function handleAgent(req: Request, userId: number | null, deps: Age
 
   const conversationStore = db.telegramStore;
   const nowSec = Math.floor(now.getTime() / 1000);
-  const storedHistory = dropTrailingUserTurns(await conversationStore.listConversationMessages(userId, MAX_MESSAGES));
-  const combined = [...storedHistory, currentMessage];
-  let history = combined.length >= incoming.length ? combined : incoming;
+  const thread = parsed.data.threadId === undefined
+    ? await conversationStore.createConversation(userId, "web", null, nowSec)
+    : await conversationStore.getConversation(userId, "web", parsed.data.threadId);
+  if (!thread) return error(404, "conversation not found", "thread_not_found");
+  const storedHistory = dropTrailingUserTurns(await conversationStore.listConversationMessages(userId, "web", thread.id, MAX_MESSAGES));
+  let history = [...storedHistory, currentMessage];
   history = mergeTurns(history)
     .filter((message) => message.text.trim() !== "")
     .map((message) => ({ ...message, text: message.text.trim().slice(0, MAX_TEXT) }))
@@ -140,10 +144,9 @@ export async function handleAgent(req: Request, userId: number | null, deps: Age
     );
     if (out.blocked) console.warn(`agent blocked: ${out.reason}`);
     if (!out.blocked) {
-      await conversationStore.appendConversationMessage(userId, currentMessage.role, "web", currentMessage.text, nowSec);
-      await conversationStore.appendConversationMessage(userId, "model", "web", out.text, Math.floor(deps.now().getTime() / 1000));
+      await conversationStore.appendConversationTurn(userId, "web", thread.id, currentMessage.text, out.text, nowSec);
     }
-    return Response.json(out);
+    return Response.json({ ...out, threadId: thread.id });
   } catch (e) {
     const info = classifyAgentError(e);
     if (info.status !== 503) console.error("agent failed", e instanceof Error ? e.name : typeof e, info.code);

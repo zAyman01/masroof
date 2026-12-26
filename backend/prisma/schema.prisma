@@ -153,7 +153,7 @@ model User {
   recurringChannelSplits RecurringChannelSplit[]
   channelAllocations ChannelAllocation[]
   channelOpenings ChannelOpeningEntry[]
-  conversation    Conversation?
+  conversations   Conversation[]
   telegramLinkTokens TelegramLinkToken[]
   pendingDrafts   PendingDraft[]
   categories      Category[]
@@ -748,11 +748,15 @@ model FindingFeedback {
 
 model Conversation {
   id        Int @id @default(autoincrement())
-  userId    Int @unique @map("user_id")
+  userId    Int @map("user_id")
   user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel   String @default("legacy")
+  address   String?
   createdAt Int @default(0) @map("created_at")
   updatedAt Int @default(0) @map("updated_at")
   messages  ConversationMessage[]
+
+  @@index([userId, channel, address, id], name: "conversations_scope_idx")
 
   @@map("conversations")
 }

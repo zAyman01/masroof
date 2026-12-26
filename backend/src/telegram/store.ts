@@ -3,6 +3,8 @@ import type { HistoryMessage } from "../ai/agent";
 import type { Draft } from "../ai/postprocess";
 import type { AgentAction } from "../ai/tools";
 
+export type ConversationSummary = { id: number; createdAt: number; updatedAt: number };
+
 export type TelegramChannel = "telegram";
 
 export type PendingDraftStatus = "collecting" | "open" | "confirming" | "saved" | "cancelled" | "expired";
@@ -52,8 +54,13 @@ export interface TelegramStore {
   unlinkTelegram(chatId: string): Promise<boolean>;
   unlinkTelegramByUserId(userId: number): Promise<boolean>;
 
-  appendConversationMessage(userId: number, role: HistoryMessage["role"], channel: string, text: string, nowSec: number): Promise<void>;
-  listConversationMessages(userId: number, limit: number): Promise<HistoryMessage[]>;
+  createConversation(userId: number, channel: "web" | "telegram", address: string | null, nowSec: number): Promise<ConversationSummary>;
+  getConversation(userId: number, channel: "web" | "telegram", id: number): Promise<ConversationSummary | null>;
+  listConversations(userId: number, channel: "web" | "telegram"): Promise<ConversationSummary[]>;
+  getTelegramConversation(userId: number, address: string): Promise<ConversationSummary | null>;
+  appendConversationMessage(userId: number, channel: "web" | "telegram", id: number, role: HistoryMessage["role"], text: string, nowSec: number): Promise<void>;
+  appendConversationTurn(userId: number, channel: "web" | "telegram", id: number, userText: string, modelText: string, nowSec: number): Promise<void>;
+  listConversationMessages(userId: number, channel: "web" | "telegram", id: number, limit: number): Promise<HistoryMessage[]>;
 
   claimTelegramUpdate(updateId: number, nowSec: number): Promise<boolean>;
   claimTelegramMediaGroup(key: string, nowSec: number): Promise<boolean>;

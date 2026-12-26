@@ -21,7 +21,8 @@ import type { AgentAction } from "@/lib/actions";
 import type { CategoryOption } from "@/lib/category-options";
 import { Answer } from "@/components/ask/Answer";
 import { LogoMark } from "@/components/Logo";
-import { buildHistory, isHandwritten, MAX_TEXT, textDir, type ChatMessage } from "@/lib/chat";
+import { isHandwritten, MAX_TEXT, textDir, type ChatMessage } from "@/lib/chat";
+import { agentTurn, createServerThread, listServerThreads, mergeServerThreads, readServerThread, restoreServerMessages, updateThreadList } from "@/lib/server-threads";
 import { deleteChat, getChat, linkTxnsToChat, loadChats, saveChat, unlinkTxnsFromChat, type ChatThread } from "@/lib/chat-history";
 import { isConfirmation } from "@/lib/confirm";
 import { type Draft, type EntrySource } from "@/lib/drafts";
@@ -81,6 +82,9 @@ export function AskView({
   const router = useRouter();
   const [chatId, setChatId] = useState<string>(() => initialChatId || crypto.randomUUID());
   const [chats, setChats] = useState<ChatThread[]>([]);
+  const [serverThreadId, setServerThreadId] = useState<number | undefined>();
+  const serverIdRef = useRef<number | undefined>(undefined);
+  const legacyRef = useRef(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sources, setSources] = useState<Record<string, EntrySource>>({});
@@ -111,30 +115,33 @@ export function AskView({
 
   useEffect(() => {
     if (userId === undefined) return;
+    let cancelled = false;
+    const stored = loadChats(userId);
     queueMicrotask(() => {
-      const stored = loadChats(userId);
+      if (cancelled) return;
       setChats(stored);
-      if (initialChatId) {
-        const found = stored.find((c) => c.id === initialChatId);
-        if (found) {
-          setChatId(found.id);
-          setMessages(found.messages);
-          setWritingId(null);
-        }
-      }
       hydratedRef.current = true;
+      if (initialChatId) void openChat(initialChatId);
     });
+    void listServerThreads().then((remote) => {
+      if (!cancelled) setChats(mergeServerThreads(loadChats(userId), remote, t.chatHistoryTitle));
+    }).catch(() => {
+      // Device-local conversations remain available while offline.
+    });
+    return () => { cancelled = true; };
+    // The initial URL is hydrated once per account or navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, initialChatId]);
 
   useEffect(() => {
     if (userId === undefined || !hydratedRef.current || messages.length === 0) return;
-    const nextChats = saveChat(userId, { id: chatId, messages });
-    queueMicrotask(() => setChats(nextChats));
+    const nextChats = saveChat(userId, { id: chatId, serverThreadId, messages });
+    queueMicrotask(() => setChats((current) => updateThreadList(current, nextChats, t.chatHistoryTitle)));
     const targetUrl = `/ask?chat=${encodeURIComponent(chatId)}`;
     if (window.location.pathname === "/ask" && `${window.location.pathname}${window.location.search}` !== targetUrl) {
       window.history.replaceState(null, "", targetUrl);
     }
-  }, [userId, chatId, messages]);
+  }, [userId, chatId, messages, serverThreadId]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
@@ -142,23 +149,44 @@ export function AskView({
 
   const nextId = (role: string) => `${role}-${Date.now()}-${++counter.current}`;
 
-  function openChat(id: string) {
-    if (userId === undefined) return;
+  async function openChat(id: string) {
+    if (userId === undefined || inFlight.current) return;
     const found = getChat(userId, id);
-    if (!found) return;
-    openConfirmRef.current = null;
-    setChatId(found.id);
-    setMessages(found.messages);
-    setWritingId(null);
-    setVoiceDraft(null);
-    setVoiceError(null);
-    setInput("");
-    setAttachments([]);
-    window.history.replaceState(null, "", `/ask?chat=${encodeURIComponent(found.id)}`);
+    const synthetic = /^server:(\d+)$/.exec(id);
+    const remoteId = found?.serverThreadId ?? (synthetic ? Number(synthetic[1]) : undefined);
+    if (!found && remoteId === undefined) return;
+    inFlight.current = true;
+    setPending(true);
+    try {
+      const restored = remoteId === undefined
+        ? found!.messages
+        : restoreServerMessages(await readServerThread(remoteId), found?.messages);
+      openConfirmRef.current = null;
+      serverIdRef.current = remoteId;
+      setServerThreadId(remoteId);
+      legacyRef.current = remoteId === undefined;
+      setChatId(found?.id ?? id);
+      setMessages(restored);
+      setWritingId(null);
+      setVoiceDraft(null);
+      setVoiceError(null);
+      setInput("");
+      setAttachments([]);
+      window.history.replaceState(null, "", `/ask?chat=${encodeURIComponent(found?.id ?? id)}`);
+    } catch {
+      toast.error(t.chatErrUnavailable);
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
   }
 
   function startNewChat() {
+    if (inFlight.current) return;
     openConfirmRef.current = null;
+    serverIdRef.current = undefined;
+    setServerThreadId(undefined);
+    legacyRef.current = false;
     setChatId(crypto.randomUUID());
     setMessages([]);
     setWritingId(null);
@@ -170,9 +198,12 @@ export function AskView({
   }
 
   function removeChat(id: string) {
-    if (userId === undefined) return;
+    if (userId === undefined || inFlight.current) return;
+    const found = getChat(userId, id);
+    // Server conversations cannot be deleted by removing a local cache.
+    if (found?.serverThreadId !== undefined || id.startsWith("server:")) return;
     const next = deleteChat(userId, id);
-    setChats(next);
+    setChats((current) => updateThreadList(current.filter((c) => c.id !== id), next, t.chatHistoryTitle));
     if (id === chatId) startNewChat();
   }
 
@@ -211,14 +242,31 @@ export function AskView({
 
   function ask(update: (m: ChatMessage[]) => ChatMessage[], receiptAttached: boolean) {
     const thread = update(messagesRef.current);
+    const lastUser = [...thread].reverse().find((m) => m.role === "user");
+    if (!lastUser) return Promise.resolve();
+    // Legacy chats stay on this device. Continuing starts a separate server conversation.
+    const fork = legacyRef.current;
+    if (fork) {
+      legacyRef.current = false;
+      serverIdRef.current = undefined;
+      setServerThreadId(undefined);
+      setChatId(crypto.randomUUID());
+    }
     return run(
-      update,
-      () =>
-        apiFetch("/api/agent", {
+      fork ? () => [lastUser] : update,
+      async () => {
+        let id = serverIdRef.current;
+        if (id === undefined) {
+          id = await createServerThread();
+          serverIdRef.current = id;
+          setServerThreadId(id);
+        }
+        return apiFetch("/api/agent", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ history: buildHistory(thread), receiptAttached }),
-        }),
+          body: JSON.stringify(agentTurn(id, lastUser.text, receiptAttached)),
+        });
+      },
       async (res) => {
         if (!res.ok) {
           const errBody = (await res.json().catch(() => ({}))) as { code?: string };
@@ -226,8 +274,7 @@ export function AskView({
         }
         const data = (await res.json()) as AgentReply;
         const reply: ChatMessage = {
-          id: nextId("model"),
-          role: "model",
+          id: nextId("model"), role: "model",
           text: data.text,
           evidenceIds: data.evidenceIds ?? [],
           drafts: data.drafts,
@@ -393,6 +440,8 @@ export function AskView({
           </button>
         </div>
       </header>
+
+      {legacyRef.current && !empty && <p className="text-sm text-ink-2">{t.chatLegacyNotice}</p>}
 
       {empty && (
         <div className="grid gap-6">

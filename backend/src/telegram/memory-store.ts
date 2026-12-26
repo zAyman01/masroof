@@ -3,7 +3,7 @@ import type { HistoryMessage } from "../ai/agent";
 import type { TxnSource } from "../db/types";
 import type { NewPendingDraft, PendingDraftPatch, PendingDraftRecord, TelegramLinkResult, TelegramStore } from "./store";
 
-type ConversationMessage = { id: number; userId: number; role: HistoryMessage["role"]; channel: string; text: string; createdAt: number };
+type ConversationMessage = { id: number; conversationId: number; userId: number; role: HistoryMessage["role"]; channel: string; text: string; createdAt: number };
 type TelegramLink = { userId: number; chatId: string; createdAt: number };
 type LinkToken = { userId: number; tokenHash: string; expiresAt: number; usedAt: number | null; createdAt: number };
 
@@ -11,6 +11,8 @@ export class MemoryTelegramStore implements TelegramStore {
   private links: TelegramLink[] = [];
   private tokens: LinkToken[] = [];
   private messages: ConversationMessage[] = [];
+  private conversations: { id: number; userId: number; channel: "web" | "telegram"; address: string | null; createdAt: number; updatedAt: number }[] = [];
+  private nextConversationId = 1;
   private updates = new Set<number>();
   private mediaGroups = new Set<string>();
   private pendingDrafts: PendingDraftRecord[] = [];
@@ -59,15 +61,46 @@ export class MemoryTelegramStore implements TelegramStore {
     return this.links.length !== before;
   }
 
-  async appendConversationMessage(userId: number, role: HistoryMessage["role"], channel: string, text: string, nowSec: number): Promise<void> {
-    this.messages.push({ id: this.nextMessageId++, userId, role, channel, text: text.slice(0, 2000), createdAt: nowSec });
+  async createConversation(userId: number, channel: "web" | "telegram", address: string | null, nowSec: number) {
+    const row = { id: this.nextConversationId++, userId, channel, address, createdAt: nowSec, updatedAt: nowSec };
+    this.conversations.push(row);
+    return { id: row.id, createdAt: nowSec, updatedAt: nowSec };
   }
 
-  async listConversationMessages(userId: number, limit: number): Promise<HistoryMessage[]> {
-    return this.messages
-      .filter((message) => message.userId === userId)
-      .slice(-limit)
-      .map((message) => ({ role: message.role, text: message.text }));
+  async getConversation(userId: number, channel: "web" | "telegram", id: number) {
+    const row = this.conversations.find((c) => c.id === id && c.userId === userId && c.channel === channel);
+    return row ? { id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt } : null;
+  }
+
+  async listConversations(userId: number, channel: "web" | "telegram") {
+    return this.conversations.filter((c) => c.userId === userId && c.channel === channel).reverse()
+      .map(({ id, createdAt, updatedAt }) => ({ id, createdAt, updatedAt }));
+  }
+
+  async getTelegramConversation(userId: number, address: string) {
+    const row = [...this.conversations].reverse().find((c) => c.userId === userId && c.channel === "telegram" && c.address === address);
+    return row ? { id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt } : null;
+  }
+
+  async appendConversationMessage(userId: number, channel: "web" | "telegram", id: number, role: HistoryMessage["role"], text: string, nowSec: number): Promise<void> {
+    const row = this.conversations.find((c) => c.id === id && c.userId === userId && c.channel === channel);
+    if (!row) throw new Error("Conversation not found");
+    row.updatedAt = nowSec;
+    this.messages.push({ id: this.nextMessageId++, conversationId: id, userId, role, channel, text: text.slice(0, 2000), createdAt: nowSec });
+  }
+
+  async appendConversationTurn(userId: number, channel: "web" | "telegram", id: number, userText: string, modelText: string, nowSec: number): Promise<void> {
+    const row = this.conversations.find((c) => c.id === id && c.userId === userId && c.channel === channel);
+    if (!row) throw new Error("Conversation not found");
+    row.updatedAt = nowSec;
+    for (const [role, text] of [["user", userText], ["model", modelText]] as const) {
+      this.messages.push({ id: this.nextMessageId++, conversationId: id, userId, role, channel, text: text.slice(0, 2000), createdAt: nowSec });
+    }
+  }
+
+  async listConversationMessages(userId: number, channel: "web" | "telegram", id: number, limit: number): Promise<HistoryMessage[]> {
+    if (!(await this.getConversation(userId, channel, id))) return [];
+    return this.messages.filter((m) => m.conversationId === id).slice(-limit).map(({ role, text }) => ({ role, text }));
   }
 
   async claimTelegramMediaGroup(key: string, _nowSec: number): Promise<boolean> {

@@ -179,7 +179,7 @@ export function ChatHistorySheet({
                         )}
                       </p>
                     </button>
-                    <Button
+                    {c.serverThreadId === undefined && <Button
                       type="button"
                       variant="ghost"
                       size="icon"
@@ -188,7 +188,7 @@ export function ChatHistorySheet({
                     >
                       <Trash2Icon className="size-4" aria-hidden />
                       <span className="sr-only">{t.chatDelete}</span>
-                    </Button>
+                    </Button>}
                   </li>
                 );
               })}
