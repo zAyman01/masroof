@@ -40,7 +40,7 @@ import {
   type ScheduledInstallment,
 } from "../db/repo";
 import { userCycle } from "@/db/income-plan";
-import { addDays } from "@masroof/domain/cycle";
+
 import type { Gameya, GameyaPayout } from "../db/types";
 import { safeToSpend, type SafeToSpend } from "@masroof/domain/formulas";
 import {
@@ -61,7 +61,6 @@ import type { Category, Cycle, Piasters } from "@masroof/domain/types";
 import { isRealDate } from "../lib/today";
 import {
   assertNonNegativeCycles,
-  assertChannelCanReceiveNewRecord,
   insertChannelAwareTxnsInTransaction,
   resolveDefaultChannel,
   runChannelLedgerTransaction,
@@ -71,7 +70,8 @@ import { linkedExpenseIds } from "./debt-state";
 import { listContributionAllocations, InstallmentValidationError, linkedRowRoom, toInstallmentsState } from "./installment-state";
 import type { InstallmentAttribution } from "./installment-state";
 import { byDate, planSchedule, validateSchedule } from "./installment-schedule";
-import { createGameya, gameyaProgress, requireOrdinaryPlan, saveGameyaPayout, validateGameyaPayout, type CompletionInput, type GameyaInput, type PayoutInput } from "./gameya";
+import { optionalCount } from "./installment-helpers";
+import { gameyaProgress, requireOrdinaryPlan } from "./gameya";
 
 export { InstallmentValidationError };
 
@@ -255,13 +255,6 @@ function optionalDate(value: string | null | undefined): string | null | undefin
 }
 
 /** The count of payments made before tracking: absent leaves it alone, blank means unknown. */
-function optionalCount(value: number | null | undefined): number | null | undefined {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
-  if (!Number.isInteger(value) || value < 0) throw new InstallmentValidationError("count must be zero or more");
-  return value;
-}
-
 export { byDate, planSchedule, validateSchedule } from "./installment-schedule";
 
 function rowViews(rows: ScheduledInstallment[], paid: Map<number, Piasters>): InstallmentRowView[] {
