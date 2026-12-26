@@ -17,3 +17,16 @@ CREATE TABLE "personal_memory_sources" (
   CONSTRAINT "personal_memory_sources_pkey" PRIMARY KEY ("memory_id", "conversation_id")
 );
 CREATE INDEX "personal_memory_sources_conversation_idx" ON "personal_memory_sources"("conversation_id");
+
+ALTER TABLE "personal_memories" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "personal_memory_sources" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE "personal_memories", "personal_memory_sources" FROM PUBLIC;
+DO $$
+DECLARE client_role text;
+BEGIN
+  FOREACH client_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = client_role) THEN
+      EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE "personal_memories", "personal_memory_sources" FROM %I', client_role);
+    END IF;
+  END LOOP;
+END $$;

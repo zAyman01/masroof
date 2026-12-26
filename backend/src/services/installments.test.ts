@@ -1329,6 +1329,43 @@ describe("paying a plan off", () => {
     expect((await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense")).toHaveLength(1);
   });
 
+  it("rejects conflicting payoff replays without changing either plan or the ledger", async () => {
+    const phone = await plan();
+    const laptop = await plan({ name: "Laptop" });
+    const otherChannel = (await db.createSpendingChannel(userId, "Bank", "bank")).id;
+    const input = { amount: 450_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-conflict" };
+    const first = await settleInstallmentPlan(db, userId, phone.id, input, TODAY);
+    const balance = await cashRemaining();
+    const ledger = await listTxns(db, userId, "0000-01-01", "9999-12-31");
+    const plans = (await listDaftar(db, userId, TODAY)).plans;
+    for (const [planId, changes] of [
+      [laptop.id, {}],
+      [phone.id, { amount: 400_000 }],
+      [phone.id, { date: "2027-01-09" }],
+      [phone.id, { spendingChannelId: otherChannel }],
+      [phone.id, { categoryId: rentId }],
+    ] as const) {
+      await expect(settleInstallmentPlan(db, userId, planId, { ...input, ...changes }, TODAY))
+        .rejects.toThrow("batch already used");
+    }
+    expect(await cashRemaining()).toBe(balance);
+    expect(await listTxns(db, userId, "0000-01-01", "9999-12-31")).toEqual(ledger);
+    expect((await listDaftar(db, userId, TODAY)).plans).toEqual(plans);
+    expect(await listInstallmentSettlements(db, userId, laptop.id)).toHaveLength(0);
+    expect(await settleInstallmentPlan(db, userId, phone.id, input, TODAY)).toEqual({ ...first, replayed: true });
+  });
+
+  it("rejects a payoff replay after the expense is deleted", async () => {
+    const phone = await plan();
+    const input = { amount: 450_000, date: TODAY, spendingChannelId: cash, batchId: "payoff-deleted" };
+    const first = await settleInstallmentPlan(db, userId, phone.id, input, TODAY);
+    await deleteChannelAwareTxn(db, userId, first.transactionId);
+    const balance = await cashRemaining();
+    await expect(settleInstallmentPlan(db, userId, phone.id, input, TODAY)).rejects.toThrow("batch already used");
+    expect(await cashRemaining()).toBe(balance);
+    expect((await listDaftar(db, userId, TODAY)).plans[0]!.remainingAmount).toBe(450_000);
+  });
+
   it("locks the amount to the exact sum of the remainders", async () => {
     const phone = await plan();
     await expect(

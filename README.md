@@ -178,9 +178,9 @@ Minimum variables for the full local flow:
 # Generate Prisma client
 pnpm --filter masroof-backend db:generate
 
-# Apply schema (db push for a fresh DB without migration history, plus migrate deploy)
-pnpm --filter masroof-backend exec prisma db push
+# Apply the migration history, including row-level security and client grants
 pnpm --filter masroof-backend db:migrate:deploy
+pnpm --filter masroof-backend exec prisma migrate status
 
 # Optional: seed local development sample data
 pnpm --filter masroof-backend db:seed
@@ -253,7 +253,8 @@ Also set `COREPACK_ENABLE_DOWNLOAD_PROMPT=0` on both services so the pinned `pnp
 Free web services have no pre-deploy command and cannot run one-off jobs, so apply migrations from a developer machine:
 
 ```bash
-pnpm --filter masroof-backend exec prisma migrate deploy
+pnpm --filter masroof-backend db:migrate:deploy
+pnpm --filter masroof-backend exec prisma migrate status
 ```
 
 ### Auth email
@@ -338,7 +339,6 @@ set public = excluded.public,
 | `pnpm --filter masroof-backend dev` | Start Hono backend dev server (`tsx watch`, port `3001`) |
 | `pnpm --filter masroof-frontend dev` | Start Next.js frontend dev server (port `3000`) |
 | `pnpm --filter masroof-backend db:generate` | Generate Prisma 7 client |
-| `pnpm --filter masroof-backend exec prisma db push` | Push Prisma schema without creating migrations |
 | `pnpm --filter masroof-backend db:migrate:deploy` | Apply committed Prisma migrations |
 | `pnpm --filter masroof-backend db:seed` | Seed local sample ledger (optionally pass `<auth-account-uuid>`) |
 | `pnpm --filter masroof-backend db:studio` | Open Prisma Studio |
