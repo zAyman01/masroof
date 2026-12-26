@@ -5,6 +5,7 @@ import { isRealDate } from "../lib/today";
 const date = z.string().refine(isRealDate);
 const amount = z.number().int().positive().max(2147483647);
 const nonnegative = z.number().int().nonnegative().max(2147483647);
+const aggregate = z.number().int().nonnegative().safe();
 const id = z.number().int().positive().max(2147483647);
 const count = z.number().int().min(0).max(2147483647);
 const effect = z.strictObject({ available: z.number().int().safe(), safePerDay: z.number().int().safe() });
@@ -43,9 +44,28 @@ const snapshot = z.strictObject({
   priorCount: count.nullable(), priorAmount: nonnegative.nullable(), priorLastPaidDate: date.nullable(), notes: z.string().max(500).nullable(),
 });
 const preview = z.strictObject({ before: snapshot.nullable(), after: snapshot });
+const paymentEffect = z.strictObject({ available: z.number().int().safe(), safePerDay: z.number().int().safe(), installment: z.number().int().safe() });
+const paymentPreview = z.strictObject({
+  planId: id, planName: z.string().max(120), rowId: id, dueDate: date, date,
+  cycle: z.strictObject({ start: date, end: date, lengthDays: z.number().int().positive() }), inCurrentCycle: z.boolean(),
+  amount, unpaidBefore: amount, unpaidAfter: nonnegative,
+  rowStatusAfter: z.enum(["unpaid", "partially_paid", "settled"]),
+  remainingAmountBefore: aggregate, remainingAmountAfter: aggregate, reserveBefore: aggregate, reserveAfter: aggregate,
+  safeToSpendBefore: paymentEffect, safeToSpendAfter: paymentEffect, defaultCategoryId: id, defaultChannelId: id.nullable(),
+});
+const linkPreview = paymentPreview.extend({ transactionId: id, expense: z.strictObject({
+  categoryId: id, spendingChannelId: id.nullable(), merchantNorm: z.string(), note: z.string(),
+}) });
+const token = z.string().regex(/^[a-f0-9]{64}$/);
 
 // Add each reviewed action here as its confirmation contract becomes available.
 export const reviewedActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("pay_installment"), planId: id,
+    input: z.strictObject({ rowId: id, amount, date, categoryId: id, spendingChannelId: id.nullable() }),
+    preview: paymentPreview, previewToken: token, categoryNameAr: z.string().optional(), categoryNameEn: z.string().optional(), channelName: z.string().nullable().optional() }),
+  z.strictObject({ kind: z.literal("link_installment_expense"), planId: id,
+    input: z.strictObject({ rowId: id, transactionId: id }), preview: linkPreview, previewToken: token,
+    categoryNameAr: z.string().optional(), categoryNameEn: z.string().optional(), channelName: z.string().nullable().optional() }),
   z.strictObject({ kind: z.literal("create_debt"), name, originalAmount: amount,
     notes: z.string().max(500).nullable(), repayByDate: date.nullable() }),
   z.strictObject({ kind: z.literal("pay_debt"), debtId: id, debtName: name, amount, date,

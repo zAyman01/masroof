@@ -78,6 +78,25 @@ export function formatActionLine(
   const ar = locale === "ar";
   const n = index + 1;
   switch (action.kind) {
+    case "pay_installment":
+    case "link_installment_expense": {
+      const p = action.preview;
+      const money = (value: number) => formatMoney(value, locale);
+      const status = p.rowStatusAfter === "settled" ? (ar ? "مسدد" : "settled")
+        : p.rowStatusAfter === "partially_paid" ? (ar ? "مسدد جزئيًا" : "partially paid") : (ar ? "غير مسدد" : "unpaid");
+      const verb = action.kind === "pay_installment" ? (ar ? "سداد قسط" : "Pay installment") : (ar ? "ربط مصروف بقسط" : "Link expense to installment");
+      const detail = action.kind === "pay_installment"
+        ? `${(ar ? action.categoryNameAr : action.categoryNameEn) ?? action.input.categoryId} · ${action.channelName ?? action.input.spendingChannelId ?? (ar ? "القناة الافتراضية" : "Default channel")}`
+        : `#${action.input.transactionId} · ${(ar ? action.categoryNameAr : action.categoryNameEn) ?? action.preview.expense.categoryId} · ${action.channelName ?? action.preview.expense.spendingChannelId ?? (ar ? "بدون قناة" : "Unassigned")} · ${ar ? "القناة لا تُخصم مرة أخرى" : "Channel is not charged again"}`;
+      return [`${n}. ${verb} · ${p.planName}`, `${money(p.amount)} · ${p.date} · ${detail}`,
+        ar ? `الاستحقاق ${p.dueDate} · المتبقي للقسط ${money(p.unpaidBefore)} ← ${money(p.unpaidAfter)} (${status})`
+          : `Due ${p.dueDate} · Row remaining ${money(p.unpaidBefore)} → ${money(p.unpaidAfter)} (${status})`,
+        ar ? `المتبقي للخطة ${money(p.remainingAmountBefore)} ← ${money(p.remainingAmountAfter)} · المحجوز ${money(p.reserveBefore)} ← ${money(p.reserveAfter)}`
+          : `Plan remaining ${money(p.remainingAmountBefore)} → ${money(p.remainingAmountAfter)} · Reserved ${money(p.reserveBefore)} → ${money(p.reserveAfter)}`,
+        ar ? `المتاح للإنفاق ${money(p.safeToSpendBefore.available)} ← ${money(p.safeToSpendAfter.available)} · الآمن يوميًا ${money(p.safeToSpendBefore.safePerDay)} ← ${money(p.safeToSpendAfter.safePerDay)}`
+          : `Available to spend ${money(p.safeToSpendBefore.available)} → ${money(p.safeToSpendAfter.available)} · Safe per day ${money(p.safeToSpendBefore.safePerDay)} → ${money(p.safeToSpendAfter.safePerDay)}`,
+      ].join("\n");
+    }
     case "create_installment_plan":
     case "update_installment_plan": {
       const { before, after } = action.preview;

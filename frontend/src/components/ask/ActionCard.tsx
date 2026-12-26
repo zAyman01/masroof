@@ -24,6 +24,7 @@ import { useAppDispatch, setLang } from "@/store";
 import { apiSlice, useRestoreEntryMutation } from "@/store/api";
 import { FinancialActionCard } from "@/components/ask/FinancialActionCard";
 import { InstallmentActionCard } from "@/components/ask/InstallmentActionCard";
+import { InstallmentPaymentCard } from "@/components/ask/InstallmentPaymentCard";
 
 type CardStatus = "open" | "applying" | "done" | "undone" | "cancelled";
 
@@ -153,6 +154,9 @@ type ActionCardProps = {
 };
 
 export function ActionCard(props: ActionCardProps) {
+  if (props.action.kind === "pay_installment" || props.action.kind === "link_installment_expense") {
+    return <InstallmentPaymentCard {...props} action={props.action} />;
+  }
   if (props.action.kind === "create_installment_plan" || props.action.kind === "update_installment_plan") {
     return <InstallmentActionCard {...props} action={props.action} />;
   }
@@ -162,7 +166,7 @@ export function ActionCard(props: ActionCardProps) {
   return <StandardActionCard {...props} action={props.action} />;
 }
 
-type StandardAction = Exclude<AgentAction, { kind: "create_debt" | "pay_debt" | "create_installment_plan" | "update_installment_plan" }>;
+type StandardAction = Exclude<AgentAction, { kind: "create_debt" | "pay_debt" | "create_installment_plan" | "update_installment_plan" | "pay_installment" | "link_installment_expense" }>;
 
 function StandardActionCard({
   action,

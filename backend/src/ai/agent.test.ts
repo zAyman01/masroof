@@ -99,6 +99,8 @@ describe("TOOLS", () => {
         "propose_goal_drop",
         "propose_installment_plan",
         "propose_installment_plan_edit",
+        "propose_installment_payment",
+        "propose_installment_expense_link",
         "propose_memory_clear",
         "propose_memory_edit",
         "propose_memory_forget",
@@ -122,6 +124,8 @@ describe("TOOLS", () => {
       name: "Phone", monthlyAmount: 10000, nextDueDate: "2026-12-01", paymentsRemaining: 3,
     });
     const debt = await createPersonalDebt(db, userId, { name: "Test debt", originalAmount: 10000 });
+    const [linkExpense] = await insertTxns(db, userId, "test-link", [{ date: TODAY, amount: 1000, type: "expense",
+      categoryId: plan.categoryId, merchantNorm: "shop", note: "", source: "form" }]);
     const firstTxnId = (await listTxns(db, userId, "1900-01-01", "2999-12-31"))[0]!.id;
     const fKey = (await getFindings(db, userId, TODAY)).findings[0]!.key;
     const args: Record<string, unknown> = {
@@ -129,6 +133,8 @@ describe("TOOLS", () => {
       propose_debt: { name: "New debt", originalAmount: 100 },
       propose_installment_plan: { name: "Laptop", monthlyAmount: 100, nextDueDate: "2026-12-01", paymentsRemaining: 3 },
       propose_installment_plan_edit: { planId: plan.id, name: "New phone" },
+      propose_installment_payment: { planId: plan.id, date: TODAY },
+      propose_installment_expense_link: { planId: plan.id, rowId: plan.rows[0]!.id, transactionId: linkExpense },
       propose_debt_repayment: { debtId: debt.id, amount: 10, date: TODAY },
       afford_check: { price: 3000 },
       goal_plan: { target: 20000, deadline: "2027-06-30" },

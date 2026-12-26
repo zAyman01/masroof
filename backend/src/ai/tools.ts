@@ -22,11 +22,14 @@ import { daftarTools } from "./daftar-tools";
 import { channelTools } from "./channel-tools";
 import { debtTools } from "./debt-tools";
 import { installmentPlanTools } from "./installment-plan-tools";
-import type { NewInstallmentPlanInput, UpdateInstallmentPlanInput } from "../services/installments";
+import { installmentPaymentTools } from "./installment-payment-tools";
+import type { NewInstallmentPlanInput, UpdateInstallmentPlanInput, PaymentPreview, InstallmentExpenseLinkPreview } from "../services/installments";
 import type { InstallmentPlanPreview } from "../services/installment-plan-preview";
 import { memoryTools, type MemoryAction } from "./memory-tools";
 
 export type AgentAction = MemoryAction
+  | { kind: "pay_installment"; planId: number; input: { rowId: number; amount: Piasters; date: string; categoryId: number; spendingChannelId: number | null }; preview: PaymentPreview; previewToken: string; categoryNameAr?: string; categoryNameEn?: string; channelName?: string | null }
+  | { kind: "link_installment_expense"; planId: number; input: { rowId: number; transactionId: number }; preview: InstallmentExpenseLinkPreview; previewToken: string; categoryNameAr?: string; categoryNameEn?: string; channelName?: string | null }
   | { kind: "create_installment_plan"; input: NewInstallmentPlanInput; preview: InstallmentPlanPreview }
   | { kind: "update_installment_plan"; planId: number; input: UpdateInstallmentPlanInput; preview: InstallmentPlanPreview; previewToken: string }
   | { kind: "create_debt"; name: string; originalAmount: Piasters; notes: string | null; repayByDate: string | null }
@@ -1402,6 +1405,7 @@ const readNoteTool = defineTool({
 
 export const TOOLS: readonly AgentTool[] = [
   ...installmentPlanTools,
+  ...installmentPaymentTools,
   ...memoryTools,
   ...daftarTools,
   ...channelTools,

@@ -1057,13 +1057,22 @@ export async function previewInstallmentPayment(
   input: PreviewPaymentInput,
   today: string,
 ): Promise<PaymentPreview> {
+  return paymentPreview(db, userId, planId, input, today);
+}
+
+async function paymentPreview(
+  db: Db, userId: number, planId: number, input: PreviewPaymentInput, today: string, linkedTransactionId?: number,
+): Promise<PaymentPreview> {
   const plan = await getInstallmentPlan(db, userId, planId);
   if (!plan) throw new InstallmentNotFoundError();
+  if (await currentCancellation(db, userId, planId)) {
+    throw new InstallmentValidationError("this plan is cancelled; restore it before paying it");
+  }
   const loaded = await loadPlanState(db, userId, plan, input.rowId);
-  const amount = validatePayment(input, loaded.unpaid, today);
+  const amount = validatePayment(input, loaded.unpaid, linkedTransactionId === undefined ? today : input.date > today ? input.date : today);
 
   const categoryId = input.categoryId ?? plan.categoryId;
-  await expenseCategory(db, userId, categoryId);
+  if (linkedTransactionId === undefined) await expenseCategory(db, userId, categoryId);
   const user = await getUser(db, userId);
   const cycle = userCycle(input.date, user);
   const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
@@ -1075,7 +1084,7 @@ export async function previewInstallmentPayment(
     rows: all.rows,
     payments: [
       ...all.payments,
-      { scheduleId: loaded.target.id, transactionId: PREVIEW_TXN_ID, amount, date: input.date },
+      { scheduleId: loaded.target.id, transactionId: linkedTransactionId ?? PREVIEW_TXN_ID, amount, date: input.date },
     ],
   };
   const before = safeToSpend(snapshot);
@@ -1138,6 +1147,7 @@ export async function payInstallment(
   planId: number,
   input: PayInstallmentInput,
   today: string,
+  review?: (tx: Db) => Promise<void>,
 ): Promise<PayInstallmentResult> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
     const plan = await getInstallmentPlan(tx, userId, planId);
@@ -1148,6 +1158,7 @@ export async function payInstallment(
     const loaded = replay ? null : await loadPlanState(tx, userId, plan, input.rowId);
     const amount = loaded ? validatePayment(input, loaded.unpaid, today) : input.amount;
     if (loaded) {
+      await review?.(tx);
       // A cancelled plan takes no new payment until it is restored.
       if (await currentCancellation(tx, userId, planId)) {
         throw new InstallmentValidationError("this plan is cancelled; restore it before paying it");
@@ -1328,6 +1339,31 @@ export async function listLinkableExpenses(
 
 export type LinkInstallmentExpenseInput = { rowId: number; transactionId: number };
 
+export type InstallmentExpenseLinkPreview = PaymentPreview & {
+  transactionId: number;
+  expense: { categoryId: number; spendingChannelId: number | null; merchantNorm: string; note: string };
+};
+
+/** Preview an existing expense as an installment payment without charging its channel again. */
+export async function previewInstallmentExpenseLink(
+  db: Db, userId: number, planId: number, input: LinkInstallmentExpenseInput, today: string,
+): Promise<InstallmentExpenseLinkPreview> {
+  if (!(await db.columnExists(ORIGIN_TABLE, ORIGIN_COLUMN))) {
+    throw new InstallmentValidationError("linking an expense is not available yet");
+  }
+  const expense = await getTxn(db, userId, input.transactionId);
+  if (!expense || expense.type !== "expense") throw new InstallmentNotFoundError("the expense is not the user's");
+  if ((await linkedExpenseIds(db, userId)).has(expense.id)) {
+    throw new InstallmentConflictError("this expense already pays another obligation");
+  }
+  const preview = await paymentPreview(db, userId, planId, {
+    rowId: input.rowId, amount: expense.amount, date: expense.date, categoryId: expense.categoryId,
+  }, today, expense.id);
+  return { ...preview, defaultCategoryId: expense.categoryId, defaultChannelId: expense.spendingChannelId ?? null,
+    transactionId: expense.id, expense: { categoryId: expense.categoryId, spendingChannelId: expense.spendingChannelId ?? null,
+      merchantNorm: expense.merchantNorm, note: expense.note } };
+}
+
 export type LinkInstallmentExpenseResult = {
   paymentId: number;
   transactionId: number;
@@ -1364,6 +1400,7 @@ export async function linkInstallmentExpense(
   userId: number,
   planId: number,
   input: LinkInstallmentExpenseInput,
+  review?: (tx: Db) => Promise<void>,
 ): Promise<LinkInstallmentExpenseResult> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
     // A link records where its expense came from, so it needs the column that says it. Without
@@ -1402,6 +1439,7 @@ export async function linkInstallmentExpense(
     const existing = await tx.getInstallmentPaymentByTransaction(userId, input.transactionId);
     if (existing) {
       if (existing.scheduleId === row.id && existing.amount === expense.amount) {
+        await review?.(tx);
         return {
           paymentId: existing.id,
           transactionId: existing.transactionId,
@@ -1418,6 +1456,7 @@ export async function linkInstallmentExpense(
     if (expense.amount > unpaid) {
       throw new InstallmentValidationError("this expense is more than the installment's unpaid amount");
     }
+    await review?.(tx);
     // The link only: the expense keeps its fields, and its channel is not charged again.
     const paymentId = await insertInstallmentPayment(tx, userId, {
       scheduleId: row.id,

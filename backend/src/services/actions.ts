@@ -2,7 +2,8 @@ import { createPersonalDebt, payPersonalDebt } from "./debts";
 import { createGoal } from "./goals";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { createInstallmentPlan, updateInstallmentPlan, InstallmentConflictError } from "./installments";
+import { createInstallmentPlan, updateInstallmentPlan, InstallmentConflictError, payInstallment, linkInstallmentExpense, previewInstallmentPayment, previewInstallmentExpenseLink } from "./installments";
+import { installmentPaymentToken } from "./assistant-installment-preview";
 import { installmentPlanToken, previewInstallmentPlanCreation, previewInstallmentPlanUpdate } from "./installment-plan-preview";
 import { runChannelLedgerTransaction } from "./channel-ledger";
 import { parseNewGoal } from "./goal-input";
@@ -55,6 +56,25 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
   const viewer = { authAccountId: `user:${userId}`, userId };
 
   switch (action.kind) {
+    case "pay_installment": {
+      const batchId = createHash("sha256").update(creationKey ?? JSON.stringify([userId, action])).digest("hex");
+      await payInstallment(db, userId, action.planId, { ...action.input, batchId }, today(), async (tx) => {
+        const preview = await previewInstallmentPayment(tx, userId, action.planId, action.input, today());
+        if (!isDeepStrictEqual(preview, action.preview) || installmentPaymentToken(userId, preview, action.input) !== action.previewToken) {
+          throw new InstallmentConflictError();
+        }
+      });
+      return { kind: action.kind };
+    }
+    case "link_installment_expense": {
+      await linkInstallmentExpense(db, userId, action.planId, action.input, async (tx) => {
+        const preview = await previewInstallmentExpenseLink(tx, userId, action.planId, action.input, today());
+        if (!isDeepStrictEqual(preview, action.preview) || installmentPaymentToken(userId, preview, action.input) !== action.previewToken) {
+          throw new InstallmentConflictError();
+        }
+      });
+      return { kind: action.kind };
+    }
     case "create_installment_plan": {
       await runChannelLedgerTransaction(db, userId, async (tx) => {
         const preview = await previewInstallmentPlanCreation(tx, userId, action.input);
