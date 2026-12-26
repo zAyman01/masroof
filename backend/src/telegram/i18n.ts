@@ -269,10 +269,11 @@ export function formatActionLine(
       return ar ? `${n}. مسح كل الذكريات (${action.count})` : `${n}. Clear all memories (${action.count})`;
     case "create_goal": {
       const target = formatMoney(action.target, locale);
+      const saved = formatMoney(action.saved, locale);
       const monthly = action.monthlyContribution > 0 ? ` (${ar ? "شهريًا" : "monthly"} ${formatMoney(action.monthlyContribution, locale)})` : "";
       return ar
-        ? `${n}. إنشاء هدف "${action.name}": ${target} قبل ${action.deadline}${monthly}`
-        : `${n}. Create goal "${action.name}": ${target} by ${action.deadline}${monthly}`;
+        ? `${n}. إنشاء هدف "${action.name}": ${target} قبل ${action.deadline} · المدخر ${saved}${monthly}`
+        : `${n}. Create goal "${action.name}": ${target} by ${action.deadline} · Saved ${saved}${monthly}`;
     }
     case "update_goal": {
       const target = formatMoney(action.target, locale);
