@@ -58,7 +58,7 @@ import {
   runChannelLedgerTransaction,
 } from "./channel-ledger";
 import { buildSnapshot } from "./ledger";
-import { listContributionAllocations, planAllocations, toInstallmentsState } from "./installment-state";
+import { allocationsForRows, listContributionAllocations, planAllocations, toInstallmentsState } from "./installment-state";
 import { byDate, planSchedule, validateSchedule } from "./installment-schedule";
 import { optionalAmount, optionalCount, optionalDate, optionalText } from "./installment-helpers";
 import { ledgerLookups, type LedgerLookups, rowViews, sortPlans, cancellationReason } from "./installment-view-helpers";
@@ -71,7 +71,7 @@ import type {
   NewInstallmentPlanInput,
 } from "./installment-types";
 import { createGameyaService, gameyaProgress, requireOrdinaryPlan } from "./gameya";
-import { expenseCategory, currentCancellation } from "./installment-plan-checks";
+import { expenseCategory, currentCancellation, requireInstallmentPlan } from "./installment-plan-checks";
 import { createInstallmentPaymentCommands } from "./installment-payment-commands";
 import { createInstallmentPaymentPreviews } from "./installment-payment-preview";
 
@@ -283,9 +283,7 @@ export async function listDaftar(db: Db, userId: number, today: string): Promise
           lookups,
         );
         const planCancellations = cancellations.filter((period) => period.planId === plan.id);
-        const planAllocations = allocations.filter((allocation) =>
-          planRows.some((row) => row.id === allocation.scheduleId),
-        );
+        const planAllocations = allocationsForRows(planRows, allocations);
         const view = planView(plan, planRows, planPayments, today, linked, planCancellations, payoffs, planAllocations);
         const circle = gameyas.find((item) => item.planId === plan.id);
         if (circle) {
@@ -636,8 +634,7 @@ async function loadPlanBundle(db: Db, userId: number, planId: number): Promise<P
     listInstallmentCancellations(db, userId, planId),
     listInstallmentSettlements(db, userId, planId),
   ]);
-  const rowIds = new Set(rows.map((row) => row.id));
-  const mine = allocations.filter((allocation) => rowIds.has(allocation.scheduleId));
+  const mine = allocationsForRows(rows, allocations);
   return {
     state: toInstallmentsState(rows, payments, { allocations: mine, cancellations }),
     rows,
@@ -1212,7 +1209,7 @@ export type {
   LinkInstallmentExpenseResult,
 } from "./installment-payment-commands";
 
-const paymentChecks = { expenseCategory, currentCancellation };
+const paymentChecks = { requireInstallmentPlan, expenseCategory, currentCancellation };
 export const { previewInstallmentPayment, previewInstallmentExpenseLink } = createInstallmentPaymentPreviews(paymentChecks);
 export const {
   payInstallment,

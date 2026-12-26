@@ -36,6 +36,12 @@ export async function listContributionAllocations(db: Db, userId: number): Promi
   return allocations;
 }
 
+/** A user's allocations can cover several plans. Only these rows count toward this plan. */
+export function allocationsForRows(rows: ScheduledInstallment[], allocations: InstallmentSettlementAllocation[]) {
+  const rowIds = new Set(rows.map((row) => row.id));
+  return allocations.filter((allocation) => rowIds.has(allocation.scheduleId));
+}
+
 /** The payoff allocations of one plan: what each payoff pays in each of the plan's rows. */
 export async function planAllocations(
   db: Db,
@@ -44,8 +50,7 @@ export async function planAllocations(
   rows?: ScheduledInstallment[],
 ): Promise<InstallmentSettlementAllocation[]> {
   const list = rows ?? (await listScheduledInstallments(db, userId, planId));
-  const rowIds = new Set(list.map((row) => row.id));
-  return (await listContributionAllocations(db, userId)).filter((allocation) => rowIds.has(allocation.scheduleId));
+  return allocationsForRows(list, await listContributionAllocations(db, userId));
 }
 
 /**
@@ -111,9 +116,8 @@ export async function loadInstallmentsState(db: Db, userId: number, planId?: num
     listInstallmentCancellations(db, userId, planId),
   ]);
   // The allocations of one plan only cover that plan's rows.
-  const rowIds = new Set(rows.map((row) => row.id));
   return toInstallmentsState(rows, payments, {
-    allocations: allocations.filter((allocation) => rowIds.has(allocation.scheduleId)),
+    allocations: allocationsForRows(rows, allocations),
     cancellations,
   });
 }

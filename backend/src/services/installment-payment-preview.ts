@@ -1,5 +1,5 @@
 import type { Db } from "../db/client";
-import { getInstallmentPlan, getUser } from "../db/repo";
+import { getUser } from "../db/repo";
 import { userCycle } from "@/db/income-plan";
 import { PREVIEW_TXN_ID, previewBudgetChange, type BudgetChange } from "./installment-budget-preview";
 import {
@@ -9,7 +9,7 @@ import type { Cycle, Piasters } from "@masroof/domain/types";
 import { resolveDefaultChannel } from "./channel-ledger";
 import { buildSnapshot } from "./ledger";
 import { linkedExpenseIds } from "./debt-state";
-import { InstallmentNotFoundError, InstallmentConflictError, InstallmentValidationError } from "./installment-errors";
+import { InstallmentConflictError, InstallmentValidationError } from "./installment-errors";
 import { loadPlanState, validatePayment, type PreviewPaymentInput } from "./installment-payment";
 import { requireLinkOrigin, getLinkExpense, type LinkInstallmentExpenseInput } from "./installment-link-checks";
 import type { PaymentDependencies } from "./installment-plan-checks";
@@ -38,7 +38,7 @@ export type InstallmentExpenseLinkPreview = PaymentPreview & {
   expense: { categoryId: number; spendingChannelId: number | null; merchantNorm: string; note: string };
 };
 
-export function createInstallmentPaymentPreviews({ currentCancellation, expenseCategory }: PaymentDependencies) {
+export function createInstallmentPaymentPreviews({ requireInstallmentPlan, currentCancellation, expenseCategory }: PaymentDependencies) {
   /**
    * What a payment would do, without writing anything: the row's status, the plan's remaining amount,
    * the affected cycle's reserve, and Safe-to-Spend before and after.
@@ -56,8 +56,7 @@ export function createInstallmentPaymentPreviews({ currentCancellation, expenseC
   async function paymentPreview(
     db: Db, userId: number, planId: number, input: PreviewPaymentInput, today: string, linkedTransactionId?: number,
   ): Promise<PaymentPreview> {
-    const plan = await getInstallmentPlan(db, userId, planId);
-    if (!plan) throw new InstallmentNotFoundError();
+    const plan = await requireInstallmentPlan(db, userId, planId);
     if (await currentCancellation(db, userId, planId)) {
       throw new InstallmentValidationError("this plan is cancelled; restore it before paying it");
     }
@@ -66,8 +65,9 @@ export function createInstallmentPaymentPreviews({ currentCancellation, expenseC
     const latestDate = linkedTransactionId !== undefined && input.date > today ? input.date : today;
     const amount = validatePayment(input, loaded.unpaid, latestDate);
 
-    const categoryId = input.categoryId ?? plan.categoryId;
-    if (linkedTransactionId === undefined) await expenseCategory(db, userId, categoryId);
+    if (linkedTransactionId === undefined) {
+      await expenseCategory(db, userId, input.categoryId ?? plan.categoryId);
+    }
     const user = await getUser(db, userId);
     const cycle = userCycle(input.date, user);
     const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
@@ -76,7 +76,6 @@ export function createInstallmentPaymentPreviews({ currentCancellation, expenseC
     const all = snapshot.installments ?? loaded.state;
     const afterState: InstallmentsState = {
       ...all,
-      rows: all.rows,
       payments: [
         ...all.payments,
         { scheduleId: loaded.target.id, transactionId: linkedTransactionId ?? PREVIEW_TXN_ID, amount, date: input.date },
@@ -117,9 +116,14 @@ export function createInstallmentPaymentPreviews({ currentCancellation, expenseC
     const preview = await paymentPreview(db, userId, planId, {
       rowId: input.rowId, amount: expense.amount, date: expense.date, categoryId: expense.categoryId,
     }, today, expense.id);
-    return { ...preview, defaultCategoryId: expense.categoryId, defaultChannelId: expense.spendingChannelId ?? null,
-      transactionId: expense.id, expense: { categoryId: expense.categoryId, spendingChannelId: expense.spendingChannelId ?? null,
-        merchantNorm: expense.merchantNorm, note: expense.note } };
+    const { categoryId, spendingChannelId, merchantNorm, note } = expense;
+    return {
+      ...preview,
+      defaultCategoryId: categoryId,
+      defaultChannelId: spendingChannelId ?? null,
+      transactionId: expense.id,
+      expense: { categoryId, spendingChannelId: spendingChannelId ?? null, merchantNorm, note },
+    };
   }
 
   return { previewInstallmentPayment, previewInstallmentExpenseLink };

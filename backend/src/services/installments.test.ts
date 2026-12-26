@@ -168,9 +168,11 @@ describe("payment", () => {
     const input = { amount: 150_000, date: TODAY, batchId: "rejected-review", spendingChannelId: cash };
     const before = await cashRemaining();
     const failure = new Error("review changed");
-    await expect(payInstallment(db, userId, created.id, input, TODAY, async () => {
+    await expect(payInstallment(db, userId, created.id, input, TODAY, async (tx) => {
+      await tx.insertAssistantConfirmation(userId, "rejected-review", "digest");
       throw failure;
     })).rejects.toBe(failure);
+    expect(await db.getAssistantConfirmation(userId, "rejected-review")).toBeNull();
     expect(await listInstallmentPayments(db, userId, created.id)).toHaveLength(0);
     expect((await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense")).toHaveLength(0);
     expect(await cashRemaining()).toBe(before);
@@ -904,22 +906,15 @@ describe("forward edits", () => {
 describe("linking an existing expense", () => {
   it("keeps an expense ordinary when review rejects the link", async () => {
     const created = await plan();
-    const [transactionId] = await db.insertTxns(userId, "rejected-link-review", [{
-      date: TODAY,
-      amount: 90_000,
-      type: "expense",
-      categoryId: shoppingId,
-      spendingChannelId: cash,
-      merchantNorm: "phone shop",
-      note: "",
-      source: "form",
-    }]);
+    const transactionId = await expense({ batchId: "rejected-link-review" });
     const before = await cashRemaining();
     const input = { rowId: created.rows[0]!.id, transactionId };
     const failure = new Error("review changed");
-    await expect(linkInstallmentExpense(db, userId, created.id, input, async () => {
+    await expect(linkInstallmentExpense(db, userId, created.id, input, async (tx) => {
+      await tx.insertAssistantConfirmation(userId, "rejected-link-review", "digest");
       throw failure;
     })).rejects.toBe(failure);
+    expect(await db.getAssistantConfirmation(userId, "rejected-link-review")).toBeNull();
     expect(await listInstallmentPayments(db, userId, created.id)).toHaveLength(0);
     expect((await listDaftar(db, userId, TODAY)).plans[0]!.rows[0]!.status).toBe("unpaid");
     expect((await db.getTxnChannelState(userId, transactionId))?.deletedAt).toBeNull();

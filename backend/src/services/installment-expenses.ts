@@ -1,7 +1,6 @@
 import type { Piasters } from "@masroof/domain/types";
 import type { Db } from "../db/client";
 import {
-  getInstallmentPlan,
   listInstallmentPayments,
   listInstallmentPlans,
   listInstallmentSettlements,
@@ -9,7 +8,7 @@ import {
   listTxns,
 } from "../db/repo";
 import { linkedExpenseIds } from "./debt-state";
-import { InstallmentNotFoundError } from "./installment-errors";
+import { requireInstallmentPlan } from "./installment-plan-checks";
 import { loadPaymentTarget } from "./installment-payment";
 import { listContributionAllocations, type InstallmentAttribution } from "./installment-state";
 import { ledgerLookups } from "./installment-view-helpers";
@@ -79,8 +78,7 @@ export async function listLinkableExpenses(
   planId: number,
   input: LinkableExpensesInput = {},
 ): Promise<LinkableExpensesView> {
-  const plan = await getInstallmentPlan(db, userId, planId);
-  if (!plan) throw new InstallmentNotFoundError();
+  await requireInstallmentPlan(db, userId, planId);
   const { target, unpaid } = await loadPaymentTarget(db, userId, planId, input.rowId);
 
   const [txns, lookups, linked] = await Promise.all([

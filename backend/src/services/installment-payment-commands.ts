@@ -1,6 +1,6 @@
 import type { Db } from "../db/client";
 import {
-  batchExists, ensureSalary, getInstallmentPlan, getInstallmentPaymentWithOrigin, getUser,
+  batchExists, ensureSalary, getInstallmentPaymentWithOrigin, getUser,
   insertInstallmentPayment, listInstallmentPayments, listScheduledInstallments,
 } from "../db/repo";
 import { userCycle } from "@/db/income-plan";
@@ -10,8 +10,8 @@ import type { Piasters } from "@masroof/domain/types";
 import {
   assertNonNegativeCycles, insertChannelAwareTxnsInTransaction, runChannelLedgerTransaction,
 } from "./channel-ledger";
-import { InstallmentNotFoundError, InstallmentConflictError } from "./installment-errors";
-import { InstallmentValidationError, planAllocations, toInstallmentsState } from "./installment-state";
+import { InstallmentNotFoundError, InstallmentConflictError, InstallmentValidationError } from "./installment-errors";
+import { planAllocations, toInstallmentsState } from "./installment-state";
 import { loadPlanState, validatePayment } from "./installment-payment";
 import { type LinkInstallmentExpenseInput, getLinkExpense, requireLinkOrigin, ORIGIN_TABLE, ORIGIN_COLUMN } from "./installment-link-checks";
 import type { PaymentDependencies } from "./installment-plan-checks";
@@ -35,11 +35,10 @@ export type PayInstallmentResult = {
   replayed: boolean;
 };
 
-
 export type LinkInstallmentExpenseResult = PayInstallmentResult;
 
 /** Commands share the same serialized channel-ledger transaction boundary. */
-export function createInstallmentPaymentCommands({ expenseCategory, currentCancellation }: PaymentDependencies) {
+export function createInstallmentPaymentCommands({ requireInstallmentPlan, expenseCategory, currentCancellation }: PaymentDependencies) {
   async function payInstallment(
     db: Db,
     userId: number,
@@ -49,8 +48,7 @@ export function createInstallmentPaymentCommands({ expenseCategory, currentCance
     review?: (tx: Db) => Promise<void>,
   ): Promise<PayInstallmentResult> {
     return runChannelLedgerTransaction(db, userId, async (tx) => {
-      const plan = await getInstallmentPlan(tx, userId, planId);
-      if (!plan) throw new InstallmentNotFoundError();
+      const plan = await requireInstallmentPlan(tx, userId, planId);
       if (input.batchId.startsWith("salary:")) throw new InstallmentValidationError("reserved batch id");
       const categoryId = input.categoryId ?? plan.categoryId;
       const replay = await batchExists(tx, userId, input.batchId);
@@ -80,6 +78,7 @@ export function createInstallmentPaymentCommands({ expenseCategory, currentCance
       ], today);
       if (transactionId === undefined) throw new Error("payment expense was not saved");
 
+      // A retry can arrive after the first payment has already settled the row.
       if (!loaded) {
         const payments = await listInstallmentPayments(tx, userId, planId);
         const existing = payments.find((payment) => payment.transactionId === transactionId);
@@ -119,8 +118,7 @@ export function createInstallmentPaymentCommands({ expenseCategory, currentCance
       // A link records where its expense came from, so it needs the column that says it. Without
       // the column the link is refused: guessing would risk deleting the user's own expense later.
       await requireLinkOrigin(tx);
-      const plan = await getInstallmentPlan(tx, userId, planId);
-      if (!plan) throw new InstallmentNotFoundError();
+      await requireInstallmentPlan(tx, userId, planId);
       // A cancelled plan takes no new link until it is restored.
       if (await currentCancellation(tx, userId, planId)) {
         throw new InstallmentValidationError("this plan is cancelled; restore it before linking to it");
@@ -138,7 +136,6 @@ export function createInstallmentPaymentCommands({ expenseCategory, currentCance
       if (await tx.getPersonalDebtRepaymentByTransaction(userId, input.transactionId)) {
         throw new InstallmentConflictError("this expense already pays a debt");
       }
-      // The room the row has left.
       const payments = await listInstallmentPayments(tx, userId, planId);
       // The payoffs count too: a row a payoff settled has nothing left to link.
       const allocations = await planAllocations(tx, userId, planId, rows);
@@ -195,6 +192,7 @@ export function createInstallmentPaymentCommands({ expenseCategory, currentCance
     });
   }
 
+  /** Only plan-created expenses are reversed. A linked expense stays in the ledger. */
   async function undoInstallmentPayment(db: Db, userId: number, paymentId: number, today: string): Promise<boolean> {
     return runChannelLedgerTransaction(db, userId, async (tx) => {
       const withOrigin = await tx.columnExists(ORIGIN_TABLE, ORIGIN_COLUMN);

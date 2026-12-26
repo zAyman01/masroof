@@ -3,7 +3,7 @@ import { listInstallmentPayments, listScheduledInstallments, type InstallmentPla
 import { nextUnpaidRow, paidByRow, unpaidPortion, type InstallmentsState } from "@masroof/domain/installments";
 import type { Piasters } from "@masroof/domain/types";
 import { InstallmentValidationError } from "./installment-errors";
-import { listContributionAllocations, linkedRowRoom, toInstallmentsState } from "./installment-state";
+import { allocationsForRows, listContributionAllocations, linkedRowRoom, toInstallmentsState } from "./installment-state";
 
 type PlanState = {
   state: InstallmentsState;
@@ -19,11 +19,8 @@ export async function loadPaymentTarget(db: Db, userId: number, planId: number, 
     listInstallmentPayments(db, userId, planId),
     listContributionAllocations(db, userId),
   ]);
-  const rowIds = new Set(rows.map((row) => row.id));
   // The payoffs count as payments: a row a payoff settled takes no second payment.
-  const state = toInstallmentsState(rows, payments, {
-    allocations: allocations.filter((allocation) => rowIds.has(allocation.scheduleId)),
-  });
+  const state = toInstallmentsState(rows, payments, { allocations: allocationsForRows(rows, allocations) });
   const target = rowId === undefined
     ? nextUnpaidRow(state.rows, state.payments)
     : rows.find((row) => row.id === rowId && row.voidedAt === null) ?? null;
