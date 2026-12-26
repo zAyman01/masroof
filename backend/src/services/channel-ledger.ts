@@ -1,10 +1,10 @@
 import { findNegativeChannelBalances, projectChannelCycle, type ChannelAllocationFlow, type ChannelBorrowedInflow, type ChannelConflict, type ChannelOpeningBalance } from "@masroof/domain/channel-ledger";
 import { buildChannelAllocation, type ChannelSplitMode } from "@masroof/domain/channel-split";
-import { previousCycles, userCycle } from "@/db/income-plan";
+import { effectiveIncomeProfile, previousCycles, userCycle } from "@/db/income-plan";
 import { monthsBetween } from "@masroof/domain/cycle";
 import { foldText } from "@masroof/domain/text";
 import type { Db } from "../db/client";
-import { batchExists, ensureSalary, getUser, insertTxns, listBorrowedMoneyReceipts, listFixedItems, listGoals, listTxns, type NewTxn, type TxnPatch } from "../db/repo";
+import { batchExists, ensureSalary, getUser, insertTxns, listBorrowedMoneyReceipts, listFixedItems, listGoals, listTxns, pendingSalary, type NewTxn, type TxnPatch } from "../db/repo";
 import type {
   BorrowedMoneyReceipt,
   ChannelAllocationRow,
@@ -729,17 +729,79 @@ function allocationConflicts(context: CycleContext, allocations: ChannelAllocati
   );
 }
 
-export async function cycleAllocations(tx: Db, userId: number, context: CycleContext, today: string) {
+/** Resolve the same allocation as the manual workflow without persisting it. */
+export async function readCycleAllocations(tx: Db, userId: number, context: CycleContext, today: string, splits?: RecurringChannelSplit[]) {
   const { cycle } = context;
   if (today < cycle.start || today > cycle.end) {
     return { rows: await tx.listChannelAllocations(userId, cycle.start), conflict: false };
   }
-  const rows = deriveAllocations(context, await tx.listRecurringChannelSplits(userId));
+  const rows = deriveAllocations(context, splits ?? await tx.listRecurringChannelSplits(userId));
   if (allocationConflicts(context, rows).length) {
     return { rows: await tx.listChannelAllocations(userId, cycle.start), conflict: true };
   }
-  await tx.replaceChannelAllocations(userId, cycle.start, rows);
   return { rows, conflict: false };
+}
+
+export async function cycleAllocations(tx: Db, userId: number, context: CycleContext, today: string) {
+  const result = await readCycleAllocations(tx, userId, context, today);
+  if (today >= context.cycle.start && today <= context.cycle.end && !result.conflict) {
+    await tx.replaceChannelAllocations(userId, context.cycle.start, result.rows);
+  }
+  return result;
+}
+
+function projectLoadedChannels(context: CycleContext, allocations: ChannelAllocationRow[]) {
+  return projectChannelCycle(
+    context.channels.map((channel) => channel.id), context.transactions,
+    transferFlows(context.transfers), allocationFlows(allocations),
+    cycleOpenings(context.openings, context.cycle), borrowedInflows(context.receipts, context.cycle),
+  );
+}
+
+/** Read the profile and split rules as they would appear after due plan activation. */
+export async function readEffectiveChannelProfile(db: Db, userId: number, today: string) {
+  const stored = await db.getUser(userId);
+  if (!stored) throw new Error("Profile unavailable");
+  const user = effectiveIncomeProfile(stored, today);
+  let splits = await db.listRecurringChannelSplits(userId);
+  const oldSource = stored.incomeReceivingChannelId;
+  const newSource = user.incomeReceivingChannelId;
+  if (oldSource !== null && newSource !== null && oldSource !== newSource) {
+    const oldSplit = splits.find((split) => split.sourceChannelId === oldSource);
+    if (oldSplit) {
+      const destinations = oldSplit.destinations.filter((part) => part.channelId !== newSource);
+      splits = splits.filter((split) => split.sourceChannelId !== oldSource && (destinations.length === 0 || split.sourceChannelId !== newSource));
+      if (destinations.length) splits.push({ ...oldSplit, sourceChannelId: newSource, destinations });
+    }
+  }
+  return { user, splits };
+}
+
+/** Live cycle balances without the materialization performed by the overview page. */
+export async function readChannelBalances(db: Db, userId: number, date: string, today: string) {
+  const { user, splits } = await readEffectiveChannelProfile(db, userId, today);
+  const context = await loadCycleContext(db, userId, userCycle(date, user));
+  if (today >= context.cycle.start && today <= context.cycle.end) {
+    // Mirror ensureChannelSalary in memory. A pending plan is activated separately
+    // before salary materialization, so its future cycle must not be created here.
+    const pending = user.incomePlan?.pending;
+    if (!pending || context.cycle.start < pending.from) {
+      const salary = await pendingSalary(db, userId, context.cycle, { user });
+      if (salary) context.transactions.push({ ...salary.row, id: -1, nature: salary.nature, essential: salary.essential });
+    }
+    if (user.incomeReceivingChannelId !== null) {
+      context.transactions = context.transactions.map((row) => row.type === "income" && row.source === "salary" && row.spendingChannelId == null
+        ? { ...row, spendingChannelId: user.incomeReceivingChannelId } : row);
+    }
+  }
+  const allocation = await readCycleAllocations(db, userId, context, today, splits);
+  return {
+    cycle: context.cycle,
+    channels: context.channels,
+    projection: projectLoadedChannels(context, allocation.rows),
+    allocation,
+    incomeReceivingChannelId: user.incomeReceivingChannelId,
+  };
 }
 
 async function validateAffectedPayCycles(
@@ -838,14 +900,7 @@ export async function channelOverview(db: Db, userId: number, date: string = tod
     const context = await loadCycleContext(tx, userId, cycle);
     const salary = salaryEntries(context).reduce((total, row) => total + row.amount, 0);
     const { rows: allocations } = await cycleAllocations(tx, userId, context, today);
-    const projection = projectChannelCycle(
-      context.channels.map((channel) => channel.id),
-      context.transactions,
-      transferFlows(context.transfers),
-      allocationFlows(allocations),
-      cycleOpenings(context.openings, cycle),
-      borrowedInflows(context.receipts, cycle),
-    );
+    const projection = projectLoadedChannels(context, allocations);
 
     let goals = await listGoals(tx, userId);
     if (goals.some((goal) => goal.savingsConvertedAt === null && goal.saved > 0 && goal.savingsChannelId !== null)) {

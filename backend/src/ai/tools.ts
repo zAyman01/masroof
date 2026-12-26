@@ -19,6 +19,7 @@ import type { Locale } from "./grounding";
 import { parseEntries } from "./parser";
 import type { Draft } from "./postprocess";
 import { daftarTools } from "./daftar-tools";
+import { channelTools } from "./channel-tools";
 
 export type AgentAction =
   | {
@@ -1387,6 +1388,7 @@ const readNoteTool = defineTool({
 
 export const TOOLS: readonly AgentTool[] = [
   ...daftarTools,
+  ...channelTools,
   parseEntriesTool,
   safeToSpendTool,
   affordCheckTool,

@@ -73,6 +73,19 @@ function appliedPlan(user: User, pending: NonNullable<IncomePlan["pending"]>): I
   return plan;
 }
 
+/** Compute the profile seen after activation without modifying storage. */
+export function effectiveIncomeProfile(user: User, today: string): User {
+  const pending = user.incomePlan?.pending;
+  if (!pending || pending.from > today) return user;
+  return {
+    ...user,
+    incomePlan: appliedPlan(user, pending),
+    salary: pending.salary ?? user.salary,
+    payDay: pending.payDay ?? user.payDay,
+    incomeReceivingChannelId: pending.channelId ?? user.incomeReceivingChannelId,
+  };
+}
+
 export async function activateIncomePlan(db: Db, user: User, today: string): Promise<User> {
   if (!user.incomePlan?.pending || user.incomePlan.pending.from > today) return user;
   return db.transaction(async tx => {

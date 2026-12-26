@@ -1,6 +1,7 @@
 import type { Db } from "../db/client";
 import { getUser } from "../db/repo";
 import { fallbackAnswer } from "./fallbacks";
+import { sanitizeHistory } from "./history";
 import type { AgentModel, ChatContent, ChatPart, ToolDeclaration } from "./model";
 import { getModel } from "./openrouter-agent";
 import { renderAnswer, validateAnswer, type Locale, type ToolResults } from "./grounding";
@@ -134,7 +135,7 @@ export async function runAgent(ctx: AgentContext, history: HistoryMessage[], mod
       actions = [...(actions ?? []), a];
     },
   };
-  const contents: ChatContent[] = history.map((m) => ({
+  const contents: ChatContent[] = sanitizeHistory(history).map((m) => ({
     role: m.role,
     parts: [{ text: redactor.redact(m.text) }],
   }));
