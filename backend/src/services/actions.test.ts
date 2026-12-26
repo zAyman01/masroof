@@ -198,7 +198,7 @@ describe("executeAgentAction", () => {
         expectedRevision: (await db.getTxnChannelState(userId, existingTxn.id))!.revision,
         date: existingTxn.date,
         amount: 33_300,
-        merchantNorm: "Metro",
+        merchantNorm: editedTxn!.merchantNorm,
         note: "updated note",
         categoryKey: "groceries",
       },

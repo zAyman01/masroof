@@ -312,6 +312,12 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
         if (!existing || existing.deletedAt !== null || existing.revision !== action.expectedRevision) {
           throw new ChannelLedgerConflict("stale_record", "entry changed; review again");
         }
+        const entry = await getTxn(tx, userId, action.entryId);
+        const category = entry && (await getCategories(tx, userId)).find(c => c.id === entry.categoryId);
+        if (!entry || entry.date !== action.date || entry.amount !== action.amount ||
+          entry.merchantNorm !== action.merchantNorm || entry.note !== action.note || (category?.key ?? null) !== action.categoryKey) {
+          throw new ChannelLedgerConflict("stale_record", "entry changed; review again");
+        }
         if (!(await deleteChannelAwareTxn(tx, userId, action.entryId))) throw new EntryNotFound("entry not found");
       });
       return { kind: action.kind, deletedEntryId: action.entryId };

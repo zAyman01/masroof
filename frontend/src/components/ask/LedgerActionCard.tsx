@@ -32,6 +32,9 @@ export function LedgerActionCard({ action, t, lang, categories, proposalId, init
   const [error, setError] = useState(false);
   const busy = useRef(false);
   const requestId = useRef<string | null>(null);
+  // Older saved conversations may contain proposals from before revision checks.
+  const ready = Number.isInteger(action.expectedRevision) && action.expectedRevision > 0 &&
+    (action.kind !== "edit_entry" || Boolean(action.previous));
 
   useEffect(() => {
     registerConfirm?.(null);
@@ -39,7 +42,7 @@ export function LedgerActionCard({ action, t, lang, categories, proposalId, init
   }, [registerConfirm]);
 
   async function confirm() {
-    if (busy.current || status !== "open") return;
+    if (busy.current || status !== "open" || !ready) return;
     busy.current = true;
     setError(false);
     setStatus("saving");
@@ -111,24 +114,24 @@ export function LedgerActionCard({ action, t, lang, categories, proposalId, init
     <section className="space-y-4" aria-label={action.kind === "delete_entry" ? t.actionDeleteEntryTitle : t.actionEditEntryTitle}>
       <h2 className="kicker">{action.kind === "delete_entry" ? t.actionDeleteEntryTitle : t.actionEditEntryTitle}</h2>
       <p className="text-sm text-ink-2">{localDigits(`#${action.entryId}`, lang)}</p>
-      {action.kind === "edit_entry" && <div className="space-y-2">
+      {action.kind === "edit_entry" && action.previous && <div className="space-y-2">
         <h3 className="text-sm font-semibold">{t.tryBefore}</h3>
         {details(entryRows(action.previous))}
         <h3 className="text-sm font-semibold">{t.tryAfter}</h3>
       </div>}
       {details(entryRows(action))}
-      {action.kind === "edit_entry" && action.previous.note !== action.note && (
+      {action.kind === "edit_entry" && action.previous && action.previous.note !== action.note && (
         <p className="text-sm text-ink-2">{t.actionNoteChanged}</p>
       )}
       {action.kind === "delete_entry" && <p className="text-xs text-ink-2">{t.actionDeleteConfirmNote}</p>}
-      {status === "stale" && <p role="alert" className="text-sm text-destructive">{t.debtProposalChanged}</p>}
+      {(status === "stale" || !ready) && <p role="alert" className="text-sm text-destructive">{t.debtProposalChanged}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{t.debtProposalUncertain}</p>}
       <div className="flex flex-col-reverse gap-3 sm:flex-row">
         <Button type="button" variant="outline" disabled={status === "saving" || error} onClick={() => {
           setStatus("cancelled");
           onStatusChange?.("cancelled");
         }}>{t.cancel}</Button>
-        <Button type="button" disabled={status !== "open"} aria-busy={status === "saving"} onClick={() => void confirm()}>
+        <Button type="button" disabled={status !== "open" || !ready} aria-busy={status === "saving"} onClick={() => void confirm()}>
           <CheckIcon aria-hidden />{status === "saving" ? t.actionApplying : t.actionConfirmApply}
         </Button>
       </div>

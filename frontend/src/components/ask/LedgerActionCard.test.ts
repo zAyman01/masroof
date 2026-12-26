@@ -36,4 +36,13 @@ describe("Ledger proposal review", () => {
     expect(renderToStaticMarkup(createElement(LedgerActionCard, props))).toContain(props.t.actionDeleteConfirmNote);
     expect(renderToStaticMarkup(createElement(LedgerActionCard, { ...props, initialStatus: "undone" }))).toContain(props.t.actionRestored);
   });
+
+  it("requires a new proposal for a legacy edit without a revision or snapshot", () => {
+    const action = { kind: "edit_entry", entryId: 7, date: "2026-12-26", amount: 12500,
+      type: "expense", categoryKey: "groceries", merchantNorm: "Market", note: "" };
+    const t = dict("en");
+    const html = renderToStaticMarkup(createElement(LedgerActionCard, { action: action as never, t, lang: "en", categories: [] }));
+    expect(html).toContain(t.debtProposalChanged);
+    expect(html).toMatch(/<button[^>]*disabled/);
+  });
 });

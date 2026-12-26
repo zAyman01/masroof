@@ -35,6 +35,7 @@ describe("Ledger confirmations", () => {
       previous: { date, amount: 25000, type: "expense", categoryKey: "groceries", merchantNorm: "market", note: "food" } };
     const key = randomUUID();
     const confirm = (action: unknown, id: string) => post("/api/assistant-actions/confirm", action, id);
+    expect((await confirm({ ...edit, previous: { ...edit.previous, amount: 1 } }, randomUUID())).status).toBe(409);
     expect((await confirm(edit, key)).status).toBe(200);
     expect((await confirm(edit, key)).status).toBe(200);
     expect((await confirm(edit, randomUUID())).status).toBe(409);
@@ -42,6 +43,7 @@ describe("Ledger confirmations", () => {
     const deletion = { kind: "delete_entry", entryId, expectedRevision: (await db.getTxnChannelState(userId, entryId!))!.revision,
       date, amount: 30000, merchantNorm: "market", note: "edited", categoryKey: "groceries" };
     const deleteKey = randomUUID();
+    expect((await confirm({ ...deletion, amount: 1 }, randomUUID())).status).toBe(409);
     expect((await confirm(deletion, deleteKey)).status).toBe(200);
     expect((await confirm(deletion, deleteKey)).status).toBe(200);
     expect((await confirm(deletion, randomUUID())).status).toBe(409);
