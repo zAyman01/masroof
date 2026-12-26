@@ -115,6 +115,8 @@ enum InstallmentFrequency {
 }
 
 model User {
+  personalMemoryEnabled Boolean @default(true) @map("personal_memory_enabled")
+  personalMemories PersonalMemory[]
   gameyas Gameya[]
   gameyaPayouts GameyaPayout[]
   id              Int               @id @default(autoincrement())
@@ -747,6 +749,7 @@ model FindingFeedback {
 }
 
 model Conversation {
+  memorySources PersonalMemorySource[]
   id        Int @id @default(autoincrement())
   userId    Int @map("user_id")
   user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -759,6 +762,31 @@ model Conversation {
   @@index([userId, channel, address, id], name: "conversations_scope_idx")
 
   @@map("conversations")
+}
+
+model PersonalMemory {
+  id        String @id @default(uuid()) @db.Uuid
+  userId    Int @map("user_id")
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text      String
+  source    String
+  createdAt Int @map("created_at")
+  updatedAt Int @map("updated_at")
+  sources   PersonalMemorySource[]
+
+  @@index([userId], name: "personal_memories_user_idx")
+  @@map("personal_memories")
+}
+
+model PersonalMemorySource {
+  memoryId       String @map("memory_id") @db.Uuid
+  memory         PersonalMemory @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  conversationId Int @map("conversation_id")
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@id([memoryId, conversationId])
+  @@index([conversationId], name: "personal_memory_sources_conversation_idx")
+  @@map("personal_memory_sources")
 }
 
 model ConversationMessage {

@@ -16,6 +16,7 @@ import type { Piasters, Txn } from "@masroof/domain/types";
 import { SEED_CATEGORIES } from "./categories";
 import { PrismaTelegramStore } from "../telegram/prisma-store";
 import type { TelegramStore } from "../telegram/store";
+import { PrismaPersonalMemoryStore } from "../personal-memory/prisma-store";
 import type {
   Db,
   AuthAccountRow,
@@ -308,6 +309,7 @@ function toTxn(t: TxnRow): Txn {
 
 export class PrismaDb implements Db {
   readonly telegramStore: TelegramStore;
+  readonly personalMemoryStore: PrismaPersonalMemoryStore;
   /**
    * The optional relations that are there.
    *
@@ -322,6 +324,7 @@ export class PrismaDb implements Db {
     presentRelations: Set<string> = new Set(),
   ) {
     this.telegramStore = new PrismaTelegramStore(client);
+    this.personalMemoryStore = new PrismaPersonalMemoryStore(client);
     this.presentRelations = presentRelations;
   }
 

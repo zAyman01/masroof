@@ -8,6 +8,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { ChangePasswordForm } from "@/components/auth/ChangePasswordForm";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { ProfileSettings } from "@/components/settings/ProfileSettings";
+import { PersonalMemorySettings } from "@/components/settings/PersonalMemorySettings";
 import { buttonVariants } from "@/components/ui/button";
 import { useDict, useLang } from "@/lib/use-dict";
 import { useRequireProfile } from "@/lib/use-profile";
@@ -33,6 +34,7 @@ export default function SettingsPage() {
       </header>
 
       <ProfileSettings t={t} />
+      <PersonalMemorySettings t={t} />
 
       <section className="flex min-h-14 items-center justify-between gap-3 rounded-lg border border-rule bg-paper-2/50 px-4 py-2">
         <span className="font-medium">{t.appearance}</span>

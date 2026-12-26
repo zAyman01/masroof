@@ -1,5 +1,6 @@
 import type { Nature, Piasters, Txn } from "@masroof/domain/types";
 import { MemoryTelegramStore } from "../telegram/memory-store";
+import { MemoryPersonalMemoryStore } from "../personal-memory/memory-store";
 import { SEED_CATEGORIES } from "./categories";
 import type {
   Db,
@@ -133,6 +134,12 @@ const nextId = (rows: { id: number }[]) => rows.reduce((max, r) => Math.max(max,
 /** Deterministic, file-free Db used by unit tests and local eval scripts. */
 export class MemoryDb implements Db {
   readonly telegramStore = new MemoryTelegramStore();
+  readonly personalMemoryStore = new MemoryPersonalMemoryStore(async (userId, rawId) => {
+    if (!/^\d{1,10}$/.test(rawId) || Number(rawId) <= 0) return false;
+    const id = Number(rawId);
+    return !!(await this.telegramStore.getConversation(userId, "web", id)) ||
+      !!(await this.telegramStore.getConversation(userId, "telegram", id));
+  });
   private data: Data = {
     users: [],
     categories: [],
@@ -175,11 +182,13 @@ export class MemoryDb implements Db {
 
   async transaction<T>(fn: (tx: Db) => Promise<T> | T): Promise<T> {
     const before = clone(this.data);
+    const memoryBefore = this.personalMemoryStore.snapshot();
     try {
       const result = await fn(this);
       return await result;
     } catch (e) {
       this.data = before;
+      this.personalMemoryStore.restore(memoryBefore);
       throw e;
     }
   }

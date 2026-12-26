@@ -610,6 +610,7 @@ export type GameyaPayout = {
  * All reads/writes are async so the same domain code works against a remote database.
  */
 export interface Db {
+  readonly personalMemoryStore: import("../personal-memory/store").PersonalMemoryStore;
   listGameyas(userId: number): Promise<Gameya[]>;
   insertGameya(userId: number, data: Gameya): Promise<void>;
   updateGameya(userId: number, planId: number, patch: Partial<Pick<Gameya, "expectedGross" | "completedGross">>): Promise<void>;

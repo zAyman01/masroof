@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { memorySettingsRoute } from "./memory-route";
 import type { AppEnv } from "../../auth/middleware";
 import {
   defaultDeps,
@@ -11,6 +12,7 @@ import {
 } from "./handler";
 
 export const settingsRoute = new Hono<AppEnv>();
+settingsRoute.route("/memory", memorySettingsRoute);
 settingsRoute.get("/", (c) => handleGetSettings(c.var.userId, { ...defaultDeps, getDb: () => c.var.db }));
 settingsRoute.post("/", (c) =>
   handlePostSettings(c.req.raw, { authAccountId: c.var.authAccountId, userId: c.var.userId }, { ...defaultDeps, getDb: () => c.var.db }),

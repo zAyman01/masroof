@@ -90,6 +90,17 @@ export type SettingsDto = {
   fixedItems: Array<{ id: number; name: string; categoryKey: string; expected: number }>;
 };
 
+export type PersonalMemory = {
+  id: string;
+  text: string;
+  source: "settings" | "explicit" | "inferred" | "legacy";
+  sources: Array<{ conversationId: string }>;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type PersonalMemoryDto = { enabled: boolean; memories: PersonalMemory[] };
+
 /**
  * The body of a settings save.
  *
@@ -217,7 +228,7 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
 export const apiSlice = createApi({
   reducerPath: "api",
   baseQuery,
-  tagTypes: ["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence", "Installments", "Debts"],
+  tagTypes: ["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Splits", "Telegram", "Categories", "Evidence", "Installments", "Debts", "PersonalMemory"],
   endpoints: (builder) => ({
     // ---- reads -------------------------------------------------------------
     profile: builder.query<{ profile: ProfileDto | null }, void>({
@@ -231,6 +242,30 @@ export const apiSlice = createApi({
     settings: builder.query<SettingsDto, void>({
       query: () => "settings",
       providesTags: ["Settings", "Profile"],
+    }),
+    personalMemory: builder.query<PersonalMemoryDto, void>({
+      query: () => "settings/memory",
+      providesTags: ["PersonalMemory"],
+    }),
+    addPersonalMemory: builder.mutation<{ memory: PersonalMemory }, { text: string }>({
+      query: (body) => ({ url: "settings/memory", method: "POST", body }),
+      invalidatesTags: ["PersonalMemory"],
+    }),
+    editPersonalMemory: builder.mutation<{ memory: PersonalMemory }, { id: string; text: string }>({
+      query: ({ id, text }) => ({ url: `settings/memory/${encodeURIComponent(id)}`, method: "PATCH", body: { text } }),
+      invalidatesTags: ["PersonalMemory"],
+    }),
+    deletePersonalMemory: builder.mutation<void, string>({
+      query: (id) => ({ url: `settings/memory/${encodeURIComponent(id)}`, method: "DELETE" }),
+      invalidatesTags: ["PersonalMemory"],
+    }),
+    clearPersonalMemory: builder.mutation<void, void>({
+      query: () => ({ url: "settings/memory", method: "DELETE" }),
+      invalidatesTags: ["PersonalMemory"],
+    }),
+    setPersonalMemoryEnabled: builder.mutation<{ enabled: boolean }, { enabled: boolean }>({
+      query: (body) => ({ url: "settings/memory", method: "PATCH", body }),
+      invalidatesTags: ["PersonalMemory"],
     }),
     dashboard: builder.query<DashboardDto, { today: string }>({
       query: ({ today }) => ({ url: "dashboard", params: { today } }),
@@ -713,6 +748,12 @@ export const {
   useProfileQuery,
   useCategoriesQuery,
   useSettingsQuery,
+  usePersonalMemoryQuery,
+  useAddPersonalMemoryMutation,
+  useEditPersonalMemoryMutation,
+  useDeletePersonalMemoryMutation,
+  useClearPersonalMemoryMutation,
+  useSetPersonalMemoryEnabledMutation,
   useDashboardQuery,
   useInsightsQuery,
   useLedgerInfiniteQuery,
