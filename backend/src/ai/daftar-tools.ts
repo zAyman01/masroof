@@ -103,7 +103,7 @@ export const daftarTools: readonly AgentTool[] = [
     return {
       kind: args.kind, ...planSummary(record),
       ...(record.gameya ? { gameya: { received: record.gameya.received, turnDate: record.gameya.turnDate, expected: record.gameya.expectedGross === null ? null : { amount: record.gameya.expectedGross }, grossReceived: { amount: record.gameya.grossReceived }, payouts: keyed(record.gameya.payouts.map((p) => ({ date: p.date, amount: p.amount }))) } } : {}),
-      rows: keyed([...record.rows].sort((a, b) => Number(!b.voided && b.paidAmount < b.plannedAmount) - Number(!a.voided && a.paidAmount < a.plannedAmount) || a.dueDate.localeCompare(b.dueDate)).slice(args.rowOffset ?? 0).map((row) => ({ dueDate: row.dueDate, amount: row.voided ? 0 : unpaidPortion(row.plannedAmount, row.paidAmount), planned: { amount: row.plannedAmount }, paid: { amount: row.paidAmount }, status: row.status, voided: row.voided }))),
+      rows: keyed([...record.rows].sort((a, b) => Number(!b.voided && b.paidAmount < b.plannedAmount) - Number(!a.voided && a.paidAmount < a.plannedAmount) || a.dueDate.localeCompare(b.dueDate)).slice(args.rowOffset ?? 0).map((row) => ({ id: row.id, dueDate: row.dueDate, amount: row.voided ? 0 : unpaidPortion(row.plannedAmount, row.paidAmount), planned: { amount: row.plannedAmount }, paid: { amount: row.paidAmount }, status: row.status, voided: row.voided }))),
       rowCount: record.rows.length,
       payments: keyed(payments.map((p) => ({ date: p.date, amount: p.amount, transactionId: p.transactionId }))),
       paymentCount: record.payments.length + record.settlements.length,

@@ -23,6 +23,7 @@ import { normalizeDigits } from "@masroof/domain/text";
 import { useAppDispatch, setLang } from "@/store";
 import { apiSlice, useRestoreEntryMutation } from "@/store/api";
 import { FinancialActionCard } from "@/components/ask/FinancialActionCard";
+import { InstallmentActionCard } from "@/components/ask/InstallmentActionCard";
 
 type CardStatus = "open" | "applying" | "done" | "undone" | "cancelled";
 
@@ -152,13 +153,16 @@ type ActionCardProps = {
 };
 
 export function ActionCard(props: ActionCardProps) {
+  if (props.action.kind === "create_installment_plan" || props.action.kind === "update_installment_plan") {
+    return <InstallmentActionCard {...props} action={props.action} />;
+  }
   if (props.action.kind === "create_debt" || props.action.kind === "pay_debt") {
     return <FinancialActionCard {...props} action={props.action} />;
   }
   return <StandardActionCard {...props} action={props.action} />;
 }
 
-type StandardAction = Exclude<AgentAction, { kind: "create_debt" | "pay_debt" }>;
+type StandardAction = Exclude<AgentAction, { kind: "create_debt" | "pay_debt" | "create_installment_plan" | "update_installment_plan" }>;
 
 function StandardActionCard({
   action,

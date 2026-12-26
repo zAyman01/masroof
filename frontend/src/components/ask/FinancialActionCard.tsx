@@ -5,7 +5,7 @@ import Link from "next/link";
 import { CheckIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { canConfirmFinancialAction, type FinancialAction } from "@/lib/financial-action";
-import { apiFetch } from "@/lib/api";
+import { confirmReviewedAction, reviewedActionKey } from "@/lib/reviewed-action";
 import type { CategoryOption } from "@/lib/category-options";
 import { localDigits, type Dict, type Lang } from "@/lib/i18n";
 import { formatMoney } from "@masroof/domain/money";
@@ -38,24 +38,13 @@ export function FinancialActionCard({ action, t, lang, proposalId, initialStatus
     setStatus("saving");
     try {
       if (!requestId.current) {
-        const storageKey = proposalId ? `masroof:financial-confirmation:${proposalId}` : null;
-        let saved: string | null = null;
-        try { saved = storageKey ? localStorage.getItem(storageKey) : null; } catch { /* Storage may be unavailable. */ }
-        requestId.current = saved && /^[0-9a-f-]{36}$/i.test(saved) ? saved : crypto.randomUUID();
-        try { if (storageKey) localStorage.setItem(storageKey, requestId.current); } catch { /* Keep the key for this session. */ }
+        requestId.current = reviewedActionKey(proposalId);
       }
-      const response = await apiFetch("/api/assistant-actions/confirm", {
-        method: "POST",
-        headers: { "content-type": "application/json", "Idempotency-Key": requestId.current },
-        body: JSON.stringify(action),
-      });
-      if (response.status === 409) {
+      const result = await confirmReviewedAction(action, requestId.current);
+      if (result === "stale") {
         setStatus("stale");
         return;
       }
-      if (!response.ok) throw new Error("Confirmation failed");
-      const result = await response.json() as { ok?: boolean };
-      if (!result.ok) throw new Error("Confirmation failed");
       dispatch(apiSlice.util.invalidateTags(["Debts", "Dashboard", "Ledger", "Channels", "Insights", "Splits", "Installments"]));
       setStatus("done");
       onStatusChange?.("done");

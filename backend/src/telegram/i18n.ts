@@ -78,6 +78,36 @@ export function formatActionLine(
   const ar = locale === "ar";
   const n = index + 1;
   switch (action.kind) {
+    case "create_installment_plan":
+    case "update_installment_plan": {
+      const { before, after } = action.preview;
+      const verb = action.kind === "create_installment_plan"
+        ? (ar ? "إنشاء خطة أقساط" : "Create installment plan")
+        : (ar ? "تعديل خطة أقساط" : "Update installment plan");
+      const describe = (plan: typeof after) => {
+        const category = ar ? plan.categoryNameAr : plan.categoryNameEn;
+        const rows = plan.rows.map((row) => `${row.dueDate} · ${formatMoney(row.plannedAmount, locale)}` +
+          (row.paidAmount ? (ar ? ` (مدفوع ${formatMoney(row.paidAmount, locale)})` : ` (paid ${formatMoney(row.paidAmount, locale)})`) : ""));
+        const facts = [
+          plan.provider && (ar ? `المزود: ${plan.provider}` : `Provider: ${plan.provider}`),
+          plan.purchaseDate && (ar ? `تاريخ الشراء: ${plan.purchaseDate}` : `Purchase date: ${plan.purchaseDate}`),
+          plan.cashPrice !== null && (ar ? `السعر النقدي: ${formatMoney(plan.cashPrice, locale)}` : `Cash price: ${formatMoney(plan.cashPrice, locale)}`),
+          plan.financedAmount !== null && (ar ? `المبلغ الممول: ${formatMoney(plan.financedAmount, locale)}` : `Financed: ${formatMoney(plan.financedAmount, locale)}`),
+          plan.downPaymentAmount !== null && (ar ? `المقدم: ${formatMoney(plan.downPaymentAmount, locale)}` : `Down payment: ${formatMoney(plan.downPaymentAmount, locale)}`),
+          plan.downPaymentDate && (ar ? `تاريخ المقدم: ${plan.downPaymentDate}` : `Down payment date: ${plan.downPaymentDate}`),
+          plan.priorCount !== null && (ar ? `أقساط سابقة: ${plan.priorCount}` : `Prior payments: ${plan.priorCount}`),
+          plan.priorAmount !== null && (ar ? `المبلغ السابق: ${formatMoney(plan.priorAmount, locale)}` : `Prior amount: ${formatMoney(plan.priorAmount, locale)}`),
+          plan.priorLastPaidDate && (ar ? `آخر سداد: ${plan.priorLastPaidDate}` : `Last paid: ${plan.priorLastPaidDate}`),
+          plan.notes && (ar ? `ملاحظات: ${plan.notes}` : `Notes: ${plan.notes}`),
+        ].filter(Boolean);
+        return [`${plan.name} · ${category}`, ar
+          ? `القسط الشهري ${formatMoney(plan.monthlyAmount, locale)} · ${plan.paymentCount} أقساط · الإجمالي ${formatMoney(plan.totalAmount, locale)} · الاستحقاق التالي ${plan.nextDueDate}`
+          : `Monthly ${formatMoney(plan.monthlyAmount, locale)} · ${plan.paymentCount} payments · Total ${formatMoney(plan.totalAmount, locale)} · Next due ${plan.nextDueDate}`,
+          ...facts, ...rows].join("\n");
+      };
+      return [`${n}. ${verb}`, ...(before ? [ar ? "قبل" : "Before", describe(before)] : []),
+        ...(before ? [ar ? "بعد" : "After"] : []), describe(after)].join("\n");
+    }
     case "create_debt": {
       const due = action.repayByDate ? (ar ? ` (حتى ${action.repayByDate})` : ` (due ${action.repayByDate})`) : "";
       const note = action.notes ? (ar ? ` · ملاحظة: ${action.notes}` : ` · Note: ${action.notes}`) : "";

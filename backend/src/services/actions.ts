@@ -1,6 +1,10 @@
 import { createPersonalDebt, payPersonalDebt } from "./debts";
 import { createGoal } from "./goals";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { createInstallmentPlan, updateInstallmentPlan, InstallmentConflictError } from "./installments";
+import { installmentPlanToken, previewInstallmentPlanCreation, previewInstallmentPlanUpdate } from "./installment-plan-preview";
+import { runChannelLedgerTransaction } from "./channel-ledger";
 import { parseNewGoal } from "./goal-input";
 import type { AgentAction } from "@/ai/tools";
 import type { Db } from "@/db/client";
@@ -51,6 +55,24 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
   const viewer = { authAccountId: `user:${userId}`, userId };
 
   switch (action.kind) {
+    case "create_installment_plan": {
+      await runChannelLedgerTransaction(db, userId, async (tx) => {
+        const preview = await previewInstallmentPlanCreation(tx, userId, action.input);
+        if (!isDeepStrictEqual(preview, action.preview)) throw new InstallmentConflictError();
+        await createInstallmentPlan(tx, userId, today(), action.input);
+      });
+      return { kind: action.kind };
+    }
+    case "update_installment_plan": {
+      await updateInstallmentPlan(db, userId, action.planId, action.input, today(), async (tx) => {
+        const preview = await previewInstallmentPlanUpdate(tx, userId, action.planId, action.input, today());
+        if (!isDeepStrictEqual(preview, action.preview) ||
+          installmentPlanToken(userId, action.planId, action.input, preview) !== action.previewToken) {
+          throw new InstallmentConflictError();
+        }
+      });
+      return { kind: action.kind };
+    }
     case "create_debt": {
       await createPersonalDebt(db, userId, action);
       return { kind: action.kind };

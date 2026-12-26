@@ -21,9 +21,14 @@ import type { Draft } from "./postprocess";
 import { daftarTools } from "./daftar-tools";
 import { channelTools } from "./channel-tools";
 import { debtTools } from "./debt-tools";
+import { installmentPlanTools } from "./installment-plan-tools";
+import type { NewInstallmentPlanInput, UpdateInstallmentPlanInput } from "../services/installments";
+import type { InstallmentPlanPreview } from "../services/installment-plan-preview";
 import { memoryTools, type MemoryAction } from "./memory-tools";
 
 export type AgentAction = MemoryAction
+  | { kind: "create_installment_plan"; input: NewInstallmentPlanInput; preview: InstallmentPlanPreview }
+  | { kind: "update_installment_plan"; planId: number; input: UpdateInstallmentPlanInput; preview: InstallmentPlanPreview; previewToken: string }
   | { kind: "create_debt"; name: string; originalAmount: Piasters; notes: string | null; repayByDate: string | null }
   | { kind: "pay_debt"; debtId: number; debtName: string; amount: Piasters; date: string; categoryId: number; spendingChannelId: number | null; remainingBefore: Piasters; previewToken: string;
       safeToSpendBefore: { available: Piasters; safePerDay: Piasters }; safeToSpendAfter: { available: Piasters; safePerDay: Piasters };
@@ -1396,6 +1401,7 @@ const readNoteTool = defineTool({
 });
 
 export const TOOLS: readonly AgentTool[] = [
+  ...installmentPlanTools,
   ...memoryTools,
   ...daftarTools,
   ...channelTools,

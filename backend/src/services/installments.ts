@@ -262,7 +262,7 @@ function optionalCount(value: number | null | undefined): number | null | undefi
 }
 
 /** The dated rows to save: the ones the user reviewed, or the equal rows from the next due date. */
-function planSchedule(input: NewInstallmentPlanInput): ScheduleEntry[] {
+export function planSchedule(input: NewInstallmentPlanInput): ScheduleEntry[] {
   if (input.schedule === undefined) {
     const count = input.paymentsRemaining;
     if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > MAX_INSTALLMENTS) {
@@ -288,7 +288,7 @@ function byDate<T extends { dueDate: string }>(rows: T[]): T[] {
 }
 
 /** The dated rows to save: real dates and positive amounts. */
-function validateSchedule(schedule: ScheduleEntry[]): void {
+export function validateSchedule(schedule: ScheduleEntry[]): void {
   if (schedule.length === 0) throw new InstallmentValidationError("a plan needs at least one payment");
   if (schedule.length > MAX_INSTALLMENTS) {
     throw new InstallmentValidationError("a plan cannot have more than 600 payments");
@@ -558,7 +558,7 @@ export async function listDaftar(db: Db, userId: number, today: string): Promise
 }
 
 /** An expense category of this profile: the named one, or the first active one. */
-async function expenseCategory(db: Db, userId: number, categoryId?: number): Promise<Category> {
+export async function expenseCategory(db: Db, userId: number, categoryId?: number): Promise<Category> {
   const categories = await getCategories(db, userId);
   if (categoryId === undefined) {
     const first = categories.find((candidate) => candidate.kind === "expense" && !candidate.archived);
@@ -791,8 +791,10 @@ export async function updateInstallmentPlan(
   planId: number,
   input: UpdateInstallmentPlanInput,
   today: string,
+  reviewedGuard?: (tx: Db) => Promise<void>,
 ): Promise<InstallmentPlanView> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
+    await reviewedGuard?.(tx);
     await requireOrdinaryPlan(tx, userId, planId);
     const plan = await getInstallmentPlan(tx, userId, planId);
     if (!plan) throw new InstallmentNotFoundError();

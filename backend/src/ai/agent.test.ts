@@ -97,6 +97,8 @@ describe("TOOLS", () => {
         "propose_fixed_item_drop",
         "propose_goal",
         "propose_goal_drop",
+        "propose_installment_plan",
+        "propose_installment_plan_edit",
         "propose_memory_clear",
         "propose_memory_edit",
         "propose_memory_forget",
@@ -115,12 +117,18 @@ describe("TOOLS", () => {
 
   it("every tool result includes evidenceIds", async () => {
     const { createPersonalDebt } = await import("../services/debts");
+    const { createInstallmentPlan } = await import("../services/installments");
+    const plan = await createInstallmentPlan(db, userId, TODAY, {
+      name: "Phone", monthlyAmount: 10000, nextDueDate: "2026-12-01", paymentsRemaining: 3,
+    });
     const debt = await createPersonalDebt(db, userId, { name: "Test debt", originalAmount: 10000 });
     const firstTxnId = (await listTxns(db, userId, "1900-01-01", "2999-12-31"))[0]!.id;
     const fKey = (await getFindings(db, userId, TODAY)).findings[0]!.key;
     const args: Record<string, unknown> = {
       get_daftar_schedule: { kind: "debt", id: debt.id },
       propose_debt: { name: "New debt", originalAmount: 100 },
+      propose_installment_plan: { name: "Laptop", monthlyAmount: 100, nextDueDate: "2026-12-01", paymentsRemaining: 3 },
+      propose_installment_plan_edit: { planId: plan.id, name: "New phone" },
       propose_debt_repayment: { debtId: debt.id, amount: 10, date: TODAY },
       afford_check: { price: 3000 },
       goal_plan: { target: 20000, deadline: "2027-06-30" },

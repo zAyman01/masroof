@@ -1,8 +1,11 @@
 import type { Piasters } from "@masroof/domain/types";
+import type { InstallmentPlanPreview, NewInstallmentPlanInput, UpdateInstallmentPlanInput } from "./installment-action";
 
 export type TargetKind = "weekly_allowance" | "category_cap" | "goal_boost" | "bill_review";
 
 export type AgentAction =
+  | { kind: "create_installment_plan"; input: NewInstallmentPlanInput; preview: InstallmentPlanPreview }
+  | { kind: "update_installment_plan"; planId: number; input: UpdateInstallmentPlanInput; preview: InstallmentPlanPreview; previewToken: string }
   | { kind: "create_debt"; name: string; originalAmount: Piasters; notes: string | null; repayByDate: string | null }
   | { kind: "pay_debt"; debtId: number; debtName: string; amount: Piasters; date: string; categoryId: number; spendingChannelId: number | null; remainingBefore: Piasters;
       previewToken: string; categoryNameAr: string; categoryNameEn: string; channelName: string | null;
