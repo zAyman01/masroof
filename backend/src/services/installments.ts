@@ -1,4 +1,3 @@
-import { getCategories } from "../db/categories";
 import type { Db } from "../db/client";
 import {
   batchExists,
@@ -9,13 +8,11 @@ import {
   deleteInstallmentSettlementAllocations,
   ensureSalary,
   getInstallmentPlan,
-  getInstallmentPaymentWithOrigin,
   getInstallmentSettlement,
   getInstallmentSettlementByTransaction,
   getTxn,
   getUser,
   insertInstallmentCancellation,
-  insertInstallmentPayment,
   insertInstallmentPlan,
   insertInstallmentSettlement,
   insertInstallmentSettlementAllocations,
@@ -26,7 +23,6 @@ import {
   listInstallmentSettlementAllocations,
   listInstallmentSettlements,
   listScheduledInstallments,
-  listTxns,
   listTxnsByIds,
   rewriteScheduledInstallments,
   setScheduledInstallmentsVoided,
@@ -41,23 +37,19 @@ import {
 } from "../db/repo";
 import { userCycle } from "@/db/income-plan";
 
-import type { Gameya, GameyaPayout } from "../db/types";
-import { safeToSpend, type SafeToSpend } from "@masroof/domain/formulas";
+import { PREVIEW_TXN_ID, previewBudgetChange, type BudgetChange } from "./installment-budget-preview";
 import {
   finishLine,
   installmentImpact,
   installmentRemaining,
-  installmentRowStatus,
   nextUnpaidRow,
   paidByRow,
   settlementAllocations,
-  type ScheduleEntry,
   unpaidPortion,
   type InstallmentsState,
-  type InstallmentRowStatus,
 } from "@masroof/domain/installments";
 import { normalizeMerchant } from "@masroof/domain/text";
-import type { Category, Cycle, Piasters } from "@masroof/domain/types";
+import type { Cycle, Piasters } from "@masroof/domain/types";
 import { isRealDate } from "../lib/today";
 import {
   assertNonNegativeCycles,
@@ -66,208 +58,39 @@ import {
   runChannelLedgerTransaction,
 } from "./channel-ledger";
 import { buildSnapshot } from "./ledger";
-import { linkedExpenseIds } from "./debt-state";
-import { listContributionAllocations, InstallmentValidationError, linkedRowRoom, toInstallmentsState } from "./installment-state";
-import type { InstallmentAttribution } from "./installment-state";
+import { allocationsForRows, listContributionAllocations, planAllocations, toInstallmentsState } from "./installment-state";
 import { byDate, planSchedule, validateSchedule } from "./installment-schedule";
-import { optionalCount } from "./installment-helpers";
-import { gameyaProgress, requireOrdinaryPlan } from "./gameya";
+import { optionalAmount, optionalCount, optionalDate, optionalText } from "./installment-helpers";
+import { ledgerLookups, type LedgerLookups, rowViews, sortPlans, cancellationReason } from "./installment-view-helpers";
+import { InstallmentNotFoundError, InstallmentConflictError, InstallmentValidationError } from "./installment-errors";
+import type {
+  InstallmentPaymentView,
+  InstallmentSettlementView,
+  InstallmentPlanView,
+  DaftarView,
+  NewInstallmentPlanInput,
+} from "./installment-types";
+import { createGameyaService, gameyaProgress, requireOrdinaryPlan } from "./gameya";
+import { expenseCategory, currentCancellation, requireInstallmentPlan } from "./installment-plan-checks";
+import { createInstallmentPaymentCommands } from "./installment-payment-commands";
+import { createInstallmentPaymentPreviews } from "./installment-payment-preview";
 
-export { InstallmentValidationError };
-
-/** A plan, row or payment that does not exist or is not this user's: the route answers 404. */
-export class InstallmentNotFoundError extends Error {
-  constructor(message = "not found") {
-    super(message);
-    this.name = "InstallmentNotFoundError";
-  }
-}
-
-/** The plan changed while the user was editing it: the route answers 409. */
-export class InstallmentConflictError extends Error {
-  constructor(message = "the plan changed while you were editing it") {
-    super(message);
-    this.name = "InstallmentConflictError";
-  }
-}
-
-export const MAX_INSTALLMENTS = 600;
-
-export type InstallmentRowView = {
-  id: number;
-  sequence: number;
-  dueDate: string;
-  plannedAmount: Piasters;
-  paidAmount: Piasters;
-  status: InstallmentRowStatus;
-  voided: boolean;
-};
-
-/**
- * One linked payment, as the plan's list shows it: the expense and the row it pays.
- *
- * The origin is not here: the ordinary read of the links leaves it out, so the Daftar keeps
- * working before the column that carries it is added.
- */
-export type InstallmentPaymentView = {
-  /** The link's own id: what an Undo or an Unlink takes. */
-  id: number;
-  transactionId: number;
-  rowId: number;
-  sequence: number;
-  amount: Piasters;
-  date: string;
-  categoryId: number;
-  categoryNameAr: string;
-  categoryNameEn: string;
-  spendingChannelId: number | null;
-  /** The channel's name; null when the expense has no channel (Unassigned). */
-  channelName: string | null;
-  merchantNorm: string;
-  note: string;
-};
-
-/**
- * One payoff of a plan: the single expense that settles every row it is allocated to.
- *
- * The amount and the allocations are locked while the expense is linked, so the expense and the
- * rows it pays always agree.
- */
-export type InstallmentSettlementView = {
-  /** The payoff's own id: what an Undo or an Unlink takes. */
-  id: number;
-  transactionId: number;
-  planId: number;
-  amount: Piasters;
-  date: string;
-  categoryId: number;
-  categoryNameAr: string;
-  categoryNameEn: string;
-  spendingChannelId: number | null;
-  /** The channel's name; null when the expense has no channel (Unassigned). */
-  channelName: string | null;
-  merchantNorm: string;
-  note: string;
-  /** The rows the payoff settles, and what it pays in each of them. */
-  allocations: { rowId: number; sequence: number; amount: Piasters }[];
-};
-
-/** One period during which the plan was cancelled. */
-export type InstallmentCancellationView = {
-  /** The date the cancellation took effect. */
-  startedAt: string;
-  /** The date the plan was restored; null while the plan stays cancelled. */
-  endedAt: string | null;
-  /** What was unpaid when the plan was cancelled: the dated snapshot. */
-  unpaidAmount: Piasters;
-  /** The reason the user gave for cancelling, when they gave one. */
-  reason: string | null;
-};
-
-export type InstallmentPlanView = InstallmentPlan & {
-  gameya?: Gameya & { grossReceived: number; received: boolean; payouts: GameyaPayout[] };
-  remainingAmount: Piasters;
-  remainingCount: number;
-  /** Non-voided rows. */
-  totalCount: number;
-  paidCount: number;
-  /** What the linked payments paid in all. */
-  paidAmount: Piasters;
-  nextDue: { rowId: number; dueDate: string; amount: Piasters } | null;
-  lastDueDate: string | null;
-  overdue: boolean;
-  completed: boolean;
-  /** The plan is cancelled: it waits in the history until it is restored. */
-  cancelled: boolean;
-  /** The date the plan was cancelled. */
-  cancelledAt: string | null;
-  /** The reason the user gave for cancelling, when they gave one. */
-  cancellationReason: string | null;
-  /** What was unpaid when the plan was cancelled: the dated snapshot. */
-  cancelledUnpaidAmount: Piasters | null;
-  /** Every cancellation the plan went through, oldest first. */
-  cancellations: InstallmentCancellationView[];
-  /** The payoffs that settled the plan. */
-  settlements: InstallmentSettlementView[];
-  rows: InstallmentRowView[];
-  /** The payments linked to the plan's rows, newest first. */
-  payments: InstallmentPaymentView[];
-};
-
-export type DaftarView = {
-  today: string;
-  cycle: Cycle;
-  /** Unpaid current and overdue dues reserved in this Pay Cycle. */
-  reservedThisCycle: Piasters;
-  /** Linked installment payments dated in this Pay Cycle. */
-  paidThisCycle: Piasters;
-  nextDue: { planId: number; planName: string; rowId: number; dueDate: string; amount: Piasters } | null;
-  plans: InstallmentPlanView[];
-};
-
-export type NewInstallmentPlanInput = {
-  name: string;
-  /** Defaults to the first active expense category. */
-  categoryId?: number;
-  monthlyAmount: Piasters;
-  nextDueDate: string;
-  paymentsRemaining?: number;
-  /** The dated rows the user reviewed. The equal rows are generated when it is absent. */
-  schedule?: ScheduleEntry[];
-  provider?: string | null;
-  purchaseDate?: string | null;
-  cashPrice?: Piasters | null;
-  financedAmount?: Piasters | null;
-  downPaymentAmount?: Piasters | null;
-  downPaymentDate?: string | null;
-  priorCount?: number | null;
-  priorAmount?: Piasters | null;
-  priorLastPaidDate?: string | null;
-  notes?: string | null;
-};
+export { InstallmentNotFoundError, InstallmentConflictError, InstallmentValidationError };
+export { MAX_INSTALLMENTS } from "./installment-types";
+export type {
+  InstallmentPaymentView,
+  InstallmentSettlementView,
+  InstallmentCancellationView,
+  InstallmentPlanView,
+  DaftarView,
+  NewInstallmentPlanInput,
+} from "./installment-types";
 
 const MAX_PROVIDER = 120;
 const MAX_NOTES = 500;
 
-/** An optional fact: absent leaves it alone, blank means unknown. */
-function optionalText(value: string | null | undefined, max: number): string | null | undefined {
-  if (value === undefined) return undefined;
-  const trimmed = value?.trim() ?? "";
-  if (trimmed === "") return null;
-  if (trimmed.length > max) throw new InstallmentValidationError("this text is too long");
-  return trimmed;
-}
-
-/** An optional amount: absent leaves it alone, blank means unknown. */
-function optionalAmount(value: Piasters | null | undefined): Piasters | null | undefined {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
-  if (!Number.isSafeInteger(value) || value < 0) throw new InstallmentValidationError("amount must be zero or more");
-  return value;
-}
-
-/** An optional date: absent leaves it alone, blank means unknown. */
-function optionalDate(value: string | null | undefined): string | null | undefined {
-  if (value === undefined) return undefined;
-  if (value === null || value.trim() === "") return null;
-  if (!isRealDate(value)) throw new InstallmentValidationError("date must be a real YYYY-MM-DD date");
-  return value;
-}
-
-/** The count of payments made before tracking: absent leaves it alone, blank means unknown. */
 export { byDate, planSchedule, validateSchedule } from "./installment-schedule";
 
-function rowViews(rows: ScheduledInstallment[], paid: Map<number, Piasters>): InstallmentRowView[] {
-  return rows.map((row) => ({
-    id: row.id,
-    sequence: row.sequence,
-    dueDate: row.dueDate,
-    plannedAmount: row.plannedAmount,
-    paidAmount: paid.get(row.id) ?? 0,
-    status: installmentRowStatus(row.plannedAmount, paid.get(row.id) ?? 0),
-    voided: row.voidedAt !== null,
-  }));
-}
 
 function planView(
   plan: InstallmentPlan,
@@ -312,24 +135,6 @@ function planView(
     settlements,
     rows: rowViews(rows, paid),
     payments: linked,
-  };
-}
-
-/** The categories and the channels a linked expense is shown with. */
-type LedgerLookups = {
-  categoryById: Map<number, Category>;
-  channelNameById: Map<number, string>;
-};
-
-/** The user's categories and channels, so an expense can be named in the picker and the plan list. */
-async function ledgerLookups(db: Db, userId: number): Promise<LedgerLookups> {
-  const [categories, channels] = await Promise.all([
-    getCategories(db, userId),
-    db.listSpendingChannels(userId, true),
-  ]);
-  return {
-    categoryById: new Map(categories.map((category) => [category.id, category])),
-    channelNameById: new Map(channels.map((channel) => [channel.id, channel.kindName])),
   };
 }
 
@@ -433,15 +238,6 @@ async function settlementViews(
 }
 
 /** Active plans by next due date, then completed ones, for the Daftar. */
-function sortPlans(plans: InstallmentPlanView[]): InstallmentPlanView[] {
-  return [...plans].sort((a, b) => {
-    if (a.completed !== b.completed) return a.completed ? 1 : -1;
-    const aDue = a.nextDue?.dueDate ?? "9999-12-31";
-    const bDue = b.nextDue?.dueDate ?? "9999-12-31";
-    return aDue.localeCompare(bDue) || a.id - b.id;
-  });
-}
-
 /** Everything the Daftar and Home summary need at `today`. */
 export async function listDaftar(db: Db, userId: number, today: string): Promise<DaftarView> {
   const [user, plans, gameyas, payouts, rows, payments, lookups, cancellations, settlements, allocations] = await Promise.all([
@@ -487,9 +283,7 @@ export async function listDaftar(db: Db, userId: number, today: string): Promise
           lookups,
         );
         const planCancellations = cancellations.filter((period) => period.planId === plan.id);
-        const planAllocations = allocations.filter((allocation) =>
-          planRows.some((row) => row.id === allocation.scheduleId),
-        );
+        const planAllocations = allocationsForRows(planRows, allocations);
         const view = planView(plan, planRows, planPayments, today, linked, planCancellations, payoffs, planAllocations);
         const circle = gameyas.find((item) => item.planId === plan.id);
         if (circle) {
@@ -511,20 +305,6 @@ export async function listDaftar(db: Db, userId: number, today: string): Promise
       : null,
     plans: views,
   };
-}
-
-/** An expense category of this profile: the named one, or the first active one. */
-export async function expenseCategory(db: Db, userId: number, categoryId?: number): Promise<Category> {
-  const categories = await getCategories(db, userId);
-  if (categoryId === undefined) {
-    const first = categories.find((candidate) => candidate.kind === "expense" && !candidate.archived);
-    if (!first) throw new InstallmentValidationError("installments need an expense category");
-    return first;
-  }
-  const category = categories.find((candidate) => candidate.id === categoryId);
-  if (!category || category.kind !== "expense") throw new InstallmentValidationError("installments need an expense category");
-  if (category.archived) throw new InstallmentValidationError("category is archived");
-  return category;
 }
 
 /**
@@ -812,629 +592,6 @@ export async function updateInstallmentPlan(
   });
 }
 
-type PlanState = {
-  state: InstallmentsState;
-  target: { id: number; dueDate: string; plannedAmount: Piasters };
-  paidAmount: Piasters;
-  unpaid: Piasters;
-};
-
-/** The plan with its rows and live payment state, and the row a payment would target. */
-export async function loadPlanState(db: Db, userId: number, plan: InstallmentPlan, rowId?: number): Promise<PlanState> {
-  const [rows, payments, allocations] = await Promise.all([
-    listScheduledInstallments(db, userId, plan.id),
-    listInstallmentPayments(db, userId, plan.id),
-    listContributionAllocations(db, userId),
-  ]);
-  const rowIds = new Set(rows.map((row) => row.id));
-  // The payoffs count as payments: a row a payoff settled takes no second payment.
-  const state = toInstallmentsState(rows, payments, {
-    allocations: allocations.filter((allocation) => rowIds.has(allocation.scheduleId)),
-  });
-  const paid = paidByRow(state.payments);
-  const target = rowId === undefined ? nextUnpaidRow(state.rows, state.payments) : rows.find((row) => row.id === rowId && row.voidedAt === null) ?? null;
-  if (!target) throw new InstallmentValidationError("no unpaid installment");
-  const paidAmount = paid.get(target.id) ?? 0;
-  const unpaid = unpaidPortion(target.plannedAmount, paidAmount);
-  if (unpaid <= 0) throw new InstallmentValidationError("installment is already settled");
-  return { state, target, paidAmount, unpaid };
-}
-
-/**
- * The amount a payment takes: the row's unpaid remainder by default, or a positive part of it.
- *
- * A payment above the remainder is refused: it never spills into a later row and never becomes
- * credit. A row that is already settled takes no new payment.
- */
-function validatePayment(input: PreviewPaymentInput, unpaid: Piasters, today: string): Piasters {
-  if (input.date > today) throw new InstallmentValidationError("payment date cannot be in the future");
-  if (input.amount === undefined) return unpaid;
-  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
-    throw new InstallmentValidationError("the payment amount must be positive");
-  }
-  if (input.amount > unpaid) {
-    throw new InstallmentValidationError("this payment is more than the installment's unpaid amount");
-  }
-  return input.amount;
-}
-
-export type PreviewPaymentInput = { rowId?: number; amount?: Piasters; date: string; categoryId?: number };
-export type PaymentPreview = {
-  planId: number;
-  planName: string;
-  rowId: number;
-  dueDate: string;
-  date: string;
-  cycle: Cycle;
-  inCurrentCycle: boolean;
-  amount: Piasters;
-  unpaidBefore: Piasters;
-  /** What the row still owes after this payment. */
-  unpaidAfter: Piasters;
-  rowStatusAfter: InstallmentRowStatus;
-  remainingAmountBefore: Piasters;
-  remainingAmountAfter: Piasters;
-  reserveBefore: Piasters;
-  reserveAfter: Piasters;
-  safeToSpendBefore: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
-  safeToSpendAfter: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
-  defaultCategoryId: number;
-  defaultChannelId: number | null;
-};
-
-/** Negative, so it can never collide with a saved transaction id; only used for the preview snapshot. */
-const PREVIEW_TXN_ID = -1;
-
-/**
- * What a payment would do, without writing anything: the row's status, the plan's remaining amount,
- * the affected cycle's reserve, and Safe-to-Spend before and after.
- */
-export async function previewInstallmentPayment(
-  db: Db,
-  userId: number,
-  planId: number,
-  input: PreviewPaymentInput,
-  today: string,
-): Promise<PaymentPreview> {
-  return paymentPreview(db, userId, planId, input, today);
-}
-
-async function paymentPreview(
-  db: Db, userId: number, planId: number, input: PreviewPaymentInput, today: string, linkedTransactionId?: number,
-): Promise<PaymentPreview> {
-  const plan = await getInstallmentPlan(db, userId, planId);
-  if (!plan) throw new InstallmentNotFoundError();
-  if (await currentCancellation(db, userId, planId)) {
-    throw new InstallmentValidationError("this plan is cancelled; restore it before paying it");
-  }
-  const loaded = await loadPlanState(db, userId, plan, input.rowId);
-  const amount = validatePayment(input, loaded.unpaid, linkedTransactionId === undefined ? today : input.date > today ? input.date : today);
-
-  const categoryId = input.categoryId ?? plan.categoryId;
-  if (linkedTransactionId === undefined) await expenseCategory(db, userId, categoryId);
-  const user = await getUser(db, userId);
-  const cycle = userCycle(input.date, user);
-  const snapshot = await buildSnapshot(db, userId, today, { readOnly: true });
-
-  // Linked expenses enter the budget only through installmentImpact.
-  const all = snapshot.installments ?? loaded.state;
-  const afterState: InstallmentsState = {
-    ...all,
-    rows: all.rows,
-    payments: [
-      ...all.payments,
-      { scheduleId: loaded.target.id, transactionId: linkedTransactionId ?? PREVIEW_TXN_ID, amount, date: input.date },
-    ],
-  };
-  const before = safeToSpend(snapshot);
-  const after = safeToSpend({ ...snapshot, installments: afterState });
-  const remainingBefore = installmentRemaining(loaded.state.rows, loaded.state.payments).amount;
-  const remainingAfter = remainingBefore - amount;
-  const impactBefore = installmentImpact(all, cycle, today);
-  const impactAfter = installmentImpact(afterState, cycle, today);
-
-  return {
-    planId,
-    planName: plan.name,
-    rowId: loaded.target.id,
-    dueDate: loaded.target.dueDate,
-    date: input.date,
-    cycle,
-    inCurrentCycle: cycle.start === snapshot.current.cycle.start,
-    amount,
-    unpaidBefore: loaded.unpaid,
-    unpaidAfter: loaded.unpaid - amount,
-    rowStatusAfter: installmentRowStatus(loaded.target.plannedAmount, loaded.paidAmount + amount),
-    remainingAmountBefore: remainingBefore,
-    remainingAmountAfter: remainingAfter,
-    reserveBefore: impactBefore.reserve,
-    reserveAfter: impactAfter.reserve,
-    safeToSpendBefore: { available: before.available, safePerDay: before.safePerDay, installment: before.installment },
-    safeToSpendAfter: { available: after.available, safePerDay: after.safePerDay, installment: after.installment },
-    defaultCategoryId: plan.categoryId,
-    defaultChannelId: await resolveDefaultChannel(db, userId),
-  };
-}
-
-export type PayInstallmentInput = {
-  rowId?: number;
-  amount: Piasters;
-  date: string;
-  categoryId?: number;
-  spendingChannelId?: number | null;
-  batchId: string;
-};
-
-export type PayInstallmentResult = {
-  paymentId: number;
-  transactionId: number;
-  planId: number;
-  rowId: number;
-  amount: Piasters;
-  date: string;
-  replayed: boolean;
-};
-
-/**
- * Records one Ledger expense linked to one schedule row, inside the channel-ledger transaction:
- * the expense, the link, the channel movement and the budget validation commit together or not
- * at all. Idempotent per `batchId`: a replayed Confirm returns the first call's payment.
- */
-export async function payInstallment(
-  db: Db,
-  userId: number,
-  planId: number,
-  input: PayInstallmentInput,
-  today: string,
-  review?: (tx: Db) => Promise<void>,
-): Promise<PayInstallmentResult> {
-  return runChannelLedgerTransaction(db, userId, async (tx) => {
-    const plan = await getInstallmentPlan(tx, userId, planId);
-    if (!plan) throw new InstallmentNotFoundError();
-    if (input.batchId.startsWith("salary:")) throw new InstallmentValidationError("reserved batch id");
-    const categoryId = input.categoryId ?? plan.categoryId;
-    const replay = await batchExists(tx, userId, input.batchId);
-    const loaded = replay ? null : await loadPlanState(tx, userId, plan, input.rowId);
-    const amount = loaded ? validatePayment(input, loaded.unpaid, today) : input.amount;
-    if (loaded) {
-      await review?.(tx);
-      // A cancelled plan takes no new payment until it is restored.
-      if (await currentCancellation(tx, userId, planId)) {
-        throw new InstallmentValidationError("this plan is cancelled; restore it before paying it");
-      }
-      await expenseCategory(tx, userId, categoryId);
-      const user = await getUser(tx, userId);
-      await ensureSalary(tx, userId, userCycle(today, user), { user });
-    }
-    const [transactionId] = await insertChannelAwareTxnsInTransaction(tx, userId, input.batchId, [
-      {
-        date: input.date,
-        amount,
-        type: "expense",
-        categoryId,
-        spendingChannelId: input.spendingChannelId ?? null,
-        merchantNorm: normalizeMerchant(plan.name),
-        note: "",
-        source: "form",
-      },
-    ], today);
-    if (transactionId === undefined) throw new Error("payment expense was not saved");
-
-    if (!loaded) {
-      const payments = await listInstallmentPayments(tx, userId, planId);
-      const existing = payments.find((payment) => payment.transactionId === transactionId);
-      const expense = await tx.getTxnChannelState(userId, transactionId);
-      if (
-        !existing || !expense || existing.txnDeletedAt !== null ||
-        (input.spendingChannelId != null && input.spendingChannelId !== expense.spendingChannelId) ||
-        (input.rowId !== undefined && input.rowId !== existing.scheduleId) ||
-        input.amount !== existing.amount || input.date !== existing.date
-      ) {
-        throw new InstallmentValidationError("batch already used");
-      }
-      return {
-        paymentId: existing.id,
-        transactionId,
-        planId,
-        rowId: existing.scheduleId,
-        amount: existing.amount,
-        date: existing.date,
-        replayed: true,
-      };
-    }
-    const rowId = loaded.target.id;
-    const paymentId = await insertInstallmentPayment(tx, userId, { scheduleId: rowId, transactionId, amount });
-    return { paymentId, transactionId, planId, rowId, amount, date: input.date, replayed: false };
-  });
-}
-
-/** The most candidates one page offers. */
-const MAX_LINKABLE_EXPENSES = 100;
-
-/** The whole ledger: the picker looks for an expense anywhere in the user's history. */
-const ALL_DATES = { from: "0000-01-01", to: "9999-12-31" } as const;
-
-/** The page cursor: the rows older than this one. */
-export type LinkableCursor = { date: string; id: number };
-
-/**
- * A Ledger expense the user can link to a row, with the context the picker shows: its date,
- * amount, category, channel and what it was for.
- */
-export type LinkableExpenseView = {
-  id: number;
-  date: string;
-  amount: Piasters;
-  categoryId: number;
-  categoryNameAr: string;
-  categoryNameEn: string;
-  spendingChannelId: number | null;
-  /** The channel's name; null when the expense has no channel (Unassigned). */
-  channelName: string | null;
-  merchantNorm: string;
-  note: string;
-  /** The expense fits the row's unpaid remainder. */
-  fits: boolean;
-};
-
-export type LinkableExpensesInput = {
-  /** The row the expense would settle: its unpaid remainder is what the expense has to fit. */
-  rowId?: number;
-  /** Text to look for in the merchant or the note. */
-  search?: string;
-  categoryId?: number;
-  /** The channel to keep; "unassigned" for the expenses that have no channel. */
-  channelId?: number | "unassigned";
-  /** The page: the rows older than this one. */
-  cursor?: LinkableCursor;
-};
-
-export type LinkableExpensesView = {
-  expenses: LinkableExpenseView[];
-  /** The next page: the rows older than the last one on this page. */
-  nextCursor: LinkableCursor | null;
-  /** What the selected row still owes: what a candidate has to fit. */
-  unpaid: Piasters;
-  /** The row the candidates are measured against. */
-  rowId: number | null;
-};
-
-/**
- * The expenses the user can link to a row: their own live expenses that no installment pays yet,
- * with the date, amount, category, channel and context the picker shows.
- *
- * Nothing is matched automatically. The list only says what fits the row's unpaid remainder; the
- * user picks the expense. An expense with no channel stays in the list as Unassigned, and an
- * expense that is already linked to an installment is left out.
- */
-export async function listLinkableExpenses(
-  db: Db,
-  userId: number,
-  planId: number,
-  input: LinkableExpensesInput = {},
-): Promise<LinkableExpensesView> {
-  const plan = await getInstallmentPlan(db, userId, planId);
-  if (!plan) throw new InstallmentNotFoundError();
-  const rows = await listScheduledInstallments(db, userId, planId);
-  const payments = await listInstallmentPayments(db, userId, planId);
-  // The payoffs count as payments: a row a payoff settled has nothing left to link.
-  const allocations = await planAllocations(db, userId, planId, rows);
-  const state = toInstallmentsState(rows, payments, { allocations });
-  const paid = paidByRow(state.payments);
-  const target = input.rowId === undefined
-    ? nextUnpaidRow(state.rows, state.payments)
-    : state.rows.find((row) => row.id === input.rowId && !row.voided) ?? null;
-  const unpaid = target ? unpaidPortion(target.plannedAmount, paid.get(target.id) ?? 0) : 0;
-
-  const [txns, lookups, linked] = await Promise.all([
-    listTxns(db, userId, ALL_DATES.from, ALL_DATES.to),
-    ledgerLookups(db, userId),
-    // An expense pays one thing at a time: an installment, a payoff or a debt.
-    linkedExpenseIds(db, userId),
-  ]);
-  const needle = input.search?.trim().toLowerCase() ?? "";
-  const matched = txns
-    .filter((txn) => txn.type === "expense" && !linked.has(txn.id))
-    .filter((txn) => input.categoryId === undefined || txn.categoryId === input.categoryId)
-    .filter((txn) => {
-      if (input.channelId === undefined) return true;
-      if (input.channelId === "unassigned") return (txn.spendingChannelId ?? null) === null;
-      return (txn.spendingChannelId ?? null) === input.channelId;
-    })
-    .filter((txn) => needle === "" || txn.merchantNorm.toLowerCase().includes(needle) || txn.note.toLowerCase().includes(needle))
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-  // The page: the rows the cursor left behind are on the page before, so the next one starts
-  // where this page ends. Nothing is out of reach: the picker asks for the next page.
-  const cursor = input.cursor;
-  const after = cursor
-    ? matched.filter((txn) => txn.date < cursor.date || (txn.date === cursor.date && txn.id < cursor.id))
-    : matched;
-  const page = after.slice(0, MAX_LINKABLE_EXPENSES);
-  const last = page[page.length - 1];
-  const expenses = page.map((txn) => {
-    const category = lookups.categoryById.get(txn.categoryId);
-    const channelId = txn.spendingChannelId ?? null;
-    return {
-      id: txn.id,
-      date: txn.date,
-      amount: txn.amount,
-      categoryId: txn.categoryId,
-      categoryNameAr: category?.nameAr ?? "",
-      categoryNameEn: category?.nameEn ?? "",
-      spendingChannelId: channelId,
-      channelName: channelId === null ? null : lookups.channelNameById.get(channelId) ?? null,
-      merchantNorm: txn.merchantNorm,
-      note: txn.note,
-      fits: txn.amount <= unpaid,
-    };
-  });
-  return {
-    expenses,
-    nextCursor: after.length > page.length && last ? { date: last.date, id: last.id } : null,
-    unpaid,
-    rowId: target?.id ?? null,
-  };
-}
-
-export type LinkInstallmentExpenseInput = { rowId: number; transactionId: number };
-
-export type InstallmentExpenseLinkPreview = PaymentPreview & {
-  transactionId: number;
-  expense: { categoryId: number; spendingChannelId: number | null; merchantNorm: string; note: string };
-};
-
-/** Preview an existing expense as an installment payment without charging its channel again. */
-export async function previewInstallmentExpenseLink(
-  db: Db, userId: number, planId: number, input: LinkInstallmentExpenseInput, today: string,
-): Promise<InstallmentExpenseLinkPreview> {
-  if (!(await db.columnExists(ORIGIN_TABLE, ORIGIN_COLUMN))) {
-    throw new InstallmentValidationError("linking an expense is not available yet");
-  }
-  const expense = await getTxn(db, userId, input.transactionId);
-  if (!expense || expense.type !== "expense") throw new InstallmentNotFoundError("the expense is not the user's");
-  if ((await linkedExpenseIds(db, userId)).has(expense.id)) {
-    throw new InstallmentConflictError("this expense already pays another obligation");
-  }
-  const preview = await paymentPreview(db, userId, planId, {
-    rowId: input.rowId, amount: expense.amount, date: expense.date, categoryId: expense.categoryId,
-  }, today, expense.id);
-  return { ...preview, defaultCategoryId: expense.categoryId, defaultChannelId: expense.spendingChannelId ?? null,
-    transactionId: expense.id, expense: { categoryId: expense.categoryId, spendingChannelId: expense.spendingChannelId ?? null,
-      merchantNorm: expense.merchantNorm, note: expense.note } };
-}
-
-export type LinkInstallmentExpenseResult = {
-  paymentId: number;
-  transactionId: number;
-  planId: number;
-  rowId: number;
-  amount: Piasters;
-  date: string;
-  replayed: boolean;
-};
-
-/**
- * The column that says where a linked expense came from.
- *
- * It is added by hand (ADR 0015), so the paths that write or read it ask the catalog first. The
- * check runs inside the caller's transaction, so a migration landing in between cannot make one
- * path write a link another path cannot read.
- */
-export const ORIGIN_TABLE = "installment_payments";
-export const ORIGIN_COLUMN = "origin";
-
-/**
- * Links a Ledger expense the user already recorded to one schedule row, in full.
- *
- * The expense keeps its date, amount, category and channel, and the channel is not charged again:
- * the link only changes what the expense means for the budget, so the row's reserve is replaced by
- * the spending that was already recorded. The whole expense has to fit the row's unpaid remainder,
- * and the same expense cannot pay two installments.
- *
- * The write takes the same per-user lock the payment path takes, so two links competing for the
- * same expense or the same row are serialized: the first one wins and the second is refused.
- */
-export async function linkInstallmentExpense(
-  db: Db,
-  userId: number,
-  planId: number,
-  input: LinkInstallmentExpenseInput,
-  review?: (tx: Db) => Promise<void>,
-): Promise<LinkInstallmentExpenseResult> {
-  return runChannelLedgerTransaction(db, userId, async (tx) => {
-    // A link records where its expense came from, so it needs the column that says it. Without
-    // the column the link is refused: guessing would risk deleting the user's own expense later.
-    if (!(await tx.columnExists(ORIGIN_TABLE, ORIGIN_COLUMN))) {
-      throw new InstallmentValidationError("linking an expense is not available yet");
-    }
-    const plan = await getInstallmentPlan(tx, userId, planId);
-    if (!plan) throw new InstallmentNotFoundError();
-    // A cancelled plan takes no new link until it is restored.
-    if (await currentCancellation(tx, userId, planId)) {
-      throw new InstallmentValidationError("this plan is cancelled; restore it before linking to it");
-    }
-    const rows = await listScheduledInstallments(tx, userId, planId);
-    const row = rows.find((candidate) => candidate.id === input.rowId && candidate.voidedAt === null);
-    if (!row) throw new InstallmentNotFoundError("the installment is not the plan's");
-    // The expense: this user's own, an expense, and still there.
-    const expense = await getTxn(tx, userId, input.transactionId);
-    if (!expense || expense.type !== "expense") throw new InstallmentNotFoundError("the expense is not the user's");
-    // One expense pays one plan: an expense that already paid a plan off cannot pay another row.
-    if (await tx.getInstallmentSettlementByTransaction(userId, input.transactionId)) {
-      throw new InstallmentConflictError("this expense already paid an installment plan off");
-    }
-    // One expense pays one thing: an installment that already pays a debt cannot pay a row too.
-    if (await tx.getPersonalDebtRepaymentByTransaction(userId, input.transactionId)) {
-      throw new InstallmentConflictError("this expense already pays a debt");
-    }
-    // The room the row has left.
-    const payments = await listInstallmentPayments(tx, userId, planId);
-    // The payoffs count too: a row a payoff settled has nothing left to link.
-    const allocations = await planAllocations(tx, userId, planId, rows);
-    const paid = paidByRow(toInstallmentsState(rows, payments, { allocations }).payments).get(row.id) ?? 0;
-    const unpaid = unpaidPortion(row.plannedAmount, paid);
-    // The same expense twice: a retry of the same link returns the link it made, even when the
-    // link itself settled the row, and an expense that already pays another installment is refused.
-    const existing = await tx.getInstallmentPaymentByTransaction(userId, input.transactionId);
-    if (existing) {
-      if (existing.scheduleId === row.id && existing.amount === expense.amount) {
-        await review?.(tx);
-        return {
-          paymentId: existing.id,
-          transactionId: existing.transactionId,
-          planId,
-          rowId: row.id,
-          amount: existing.amount,
-          date: existing.date,
-          replayed: true,
-        };
-      }
-      throw new InstallmentConflictError("this expense is already linked to another installment");
-    }
-    if (unpaid <= 0) throw new InstallmentValidationError("installment is already settled");
-    if (expense.amount > unpaid) {
-      throw new InstallmentValidationError("this expense is more than the installment's unpaid amount");
-    }
-    await review?.(tx);
-    // The link only: the expense keeps its fields, and its channel is not charged again.
-    const paymentId = await insertInstallmentPayment(tx, userId, {
-      scheduleId: row.id,
-      transactionId: expense.id,
-      amount: expense.amount,
-      origin: "link",
-    });
-    return {
-      paymentId,
-      transactionId: expense.id,
-      planId,
-      rowId: row.id,
-      amount: expense.amount,
-      date: expense.date,
-      replayed: false,
-    };
-  });
-}
-
-/**
- * Removes the link between an expense and a row and keeps the expense: it goes back to being
- * ordinary spending, and the row's reserve comes back with it.
- *
- * The channel is not touched: the money was spent either way.
- */
-export async function unlinkInstallmentPayment(db: Db, userId: number, paymentId: number): Promise<boolean> {
-  return runChannelLedgerTransaction(db, userId, async (tx) => {
-    const payment = await tx.getInstallmentPayment(userId, paymentId);
-    if (!payment) return false;
-    await tx.deleteInstallmentPayment(userId, paymentId);
-    return true;
-  });
-}
-
-/**
- * Which installment each linked expense pays: the expense id -> the plan and the row it settles.
- *
- * Only the links whose expense still exists count: a deleted expense is an ordinary one again.
- */
-export async function installmentAttributions(db: Db, userId: number): Promise<Map<number, InstallmentAttribution>> {
-  const [plans, rows, payments, settlements, allocations] = await Promise.all([
-    listInstallmentPlans(db, userId),
-    listScheduledInstallments(db, userId),
-    listInstallmentPayments(db, userId),
-    listInstallmentSettlements(db, userId),
-    listContributionAllocations(db, userId),
-  ]);
-  const planById = new Map(plans.map((plan) => [plan.id, plan]));
-  const rowById = new Map(rows.map((row) => [row.id, row]));
-  const out = new Map<number, InstallmentAttribution>();
-  for (const payment of payments) {
-    if (payment.txnDeletedAt !== null) continue;
-    const row = rowById.get(payment.scheduleId);
-    const plan = row ? planById.get(row.planId) : undefined;
-    if (!row || !plan) continue;
-    out.set(payment.transactionId, {
-      planId: plan.id,
-      planName: plan.name,
-      rowId: row.id,
-      sequence: row.sequence,
-    });
-  }
-  // A payoff is one expense that settles several rows: it is attributed to the plan and to every
-  // row it covers.
-  for (const settlement of settlements) {
-    if (settlement.txnDeletedAt !== null) continue;
-    const plan = planById.get(settlement.planId);
-    if (!plan) continue;
-    const covered = allocations
-      .filter((allocation) => allocation.settlementId === settlement.id)
-      .map((allocation) => ({
-        rowId: allocation.scheduleId,
-        sequence: rowById.get(allocation.scheduleId)?.sequence ?? 0,
-        amount: allocation.amount,
-      }));
-    const first = covered[0];
-    if (!first) continue;
-    out.set(settlement.transactionId, {
-      planId: plan.id,
-      planName: plan.name,
-      rowId: first.rowId,
-      sequence: first.sequence,
-      allocations: covered,
-    });
-  }
-  return out;
-}
-
-/**
- * Keeps a linked payment's allocation in step with its expense after an edit, and refuses an edit
- * that would push the row's total above what it plans to collect.
- *
- * The row's paid amount, the plan's remaining amount, its completion and the reserves all follow
- * the allocation, so a correction lands everywhere at once.
- */
-export async function syncInstallmentPaymentAmount(
-  tx: Db,
-  userId: number,
-  transactionId: number,
-  amount: Piasters,
-): Promise<void> {
-  const room = await linkedRowRoom(tx, userId, transactionId);
-  if (!room || room.amount === amount) return;
-  if (room.paid + amount > room.plannedAmount) {
-    throw new InstallmentValidationError("this payment is more than the installment it pays");
-  }
-  await tx.updateInstallmentPaymentAmount(userId, room.id, amount);
-}
-
-/**
- * Immediate Undo of a payment made from the plan: soft-deletes the expense, removes the link and
- * replays the channel cycles. The Ledger's own Undo later restores the expense as ordinary spending.
- *
- * A link is undone the other way round: the expense was the user's own record, so the Undo only
- * removes the link and lets the expense go back to being ordinary spending.
- *
- * The two are told apart by the origin the link was written with. That column is added by hand, so
- * the check runs inside this transaction: with the column there the origin is read, and without it
- * no link can exist (a link is refused before the column is added), so every payment is one the
- * plan created and the Undo reverses its expense as it always did.
- */
-export async function undoInstallmentPayment(db: Db, userId: number, paymentId: number, today: string): Promise<boolean> {
-  return runChannelLedgerTransaction(db, userId, async (tx) => {
-    const withOrigin = await tx.columnExists(ORIGIN_TABLE, ORIGIN_COLUMN);
-    const payment = withOrigin
-      ? await getInstallmentPaymentWithOrigin(tx, userId, paymentId)
-      : await tx.getInstallmentPayment(userId, paymentId);
-    if (!payment) return false;
-    if (payment.origin === "link") {
-      await tx.deleteInstallmentPayment(userId, paymentId);
-      return true;
-    }
-    await tx.softDeleteTxn(userId, payment.transactionId);
-    await tx.deleteInstallmentPayment(userId, paymentId);
-    await assertNonNegativeCycles(tx, userId, [payment.date], today);
-    return true;
-  });
-}
-
 // ------------------------------------------- paying off, cancelling and restoring a plan
 
 /**
@@ -1446,9 +603,6 @@ const CANCELLATION_TABLE = "installment_cancellations";
 const CANCELLATION_COLUMN = "started_at";
 const SETTLEMENT_TABLE = "installment_settlements";
 const SETTLEMENT_COLUMN = "amount";
-
-/** The reason the user gave for cancelling: free text, and blank means none. */
-const MAX_REASON = 300;
 
 /** One row of a plan, as the previews show it. */
 export type PlanRowPreview = {
@@ -1480,8 +634,7 @@ async function loadPlanBundle(db: Db, userId: number, planId: number): Promise<P
     listInstallmentCancellations(db, userId, planId),
     listInstallmentSettlements(db, userId, planId),
   ]);
-  const rowIds = new Set(rows.map((row) => row.id));
-  const mine = allocations.filter((allocation) => rowIds.has(allocation.scheduleId));
+  const mine = allocationsForRows(rows, allocations);
   return {
     state: toInstallmentsState(rows, payments, { allocations: mine, cancellations }),
     rows,
@@ -1489,37 +642,6 @@ async function loadPlanBundle(db: Db, userId: number, planId: number): Promise<P
     allocations: mine,
     cancellations,
     settlements,
-  };
-}
-
-/** The payoff allocations of one plan: what each payoff pays in each of the plan's rows. */
-async function planAllocations(
-  db: Db,
-  userId: number,
-  planId: number,
-  rows?: ScheduledInstallment[],
-): Promise<InstallmentSettlementAllocation[]> {
-  const list = rows ?? (await listScheduledInstallments(db, userId, planId));
-  const rowIds = new Set(list.map((row) => row.id));
-  return (await listContributionAllocations(db, userId)).filter((allocation) => rowIds.has(allocation.scheduleId));
-}
-
-/** The cancellation the plan is in now, or null when the plan is tracked. */
-async function currentCancellation(db: Db, userId: number, planId: number): Promise<InstallmentCancellation | null> {
-  const periods = await listInstallmentCancellations(db, userId, planId);
-  return periods.find((period) => period.endedAt === null) ?? null;
-}
-
-/** The state of one plan: its rows, their payments and its cancellation periods. */
-function planOnlyState(state: InstallmentsState, planId: number): InstallmentsState {
-  const rows = state.rows.filter((row) => row.planId === planId);
-  const rowIds = new Set(rows.map((row) => row.id));
-  return {
-    rows,
-    payments: state.payments.filter((payment) => rowIds.has(payment.scheduleId)),
-    ...(state.cancellations
-      ? { cancellations: state.cancellations.filter((period) => period.planId === planId) }
-      : {}),
   };
 }
 
@@ -1579,17 +701,9 @@ async function futureDatedLinkedExpense(
 }
 
 /** The reason the user gave for cancelling: blank means none. */
-function cancellationReason(value: string | null | undefined): string | null {
-  if (value === undefined || value === null) return null;
-  const trimmed = value.trim();
-  if (trimmed === "") return null;
-  if (trimmed.length > MAX_REASON) throw new InstallmentValidationError("this reason is too long");
-  return trimmed;
-}
-
 // ------------------------------------------------------------------ settling a plan
 
-export type SettlePreview = {
+export type SettlePreview = BudgetChange & {
   planId: number;
   planName: string;
   today: string;
@@ -1600,11 +714,6 @@ export type SettlePreview = {
   amount: Piasters;
   /** The rows the payoff settles, and what it pays in each of them. */
   allocations: PlanRowPreview[];
-  /** The plan's own reserve in the Pay Cycle, before and after the payoff. */
-  reserveBefore: Piasters;
-  reserveAfter: Piasters;
-  safeToSpendBefore: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
-  safeToSpendAfter: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
   defaultCategoryId: number;
   defaultChannelId: number | null;
 };
@@ -1650,10 +759,6 @@ export async function previewInstallmentSettlement(
     ],
     ...(all.cancellations ? { cancellations: all.cancellations } : {}),
   };
-  const before = safeToSpend(snapshot);
-  const after = safeToSpend({ ...snapshot, installments: afterState });
-  const impactBefore = installmentImpact(planOnlyState(all, planId), cycle, today);
-  const impactAfter = installmentImpact(planOnlyState(afterState, planId), cycle, today);
   const rows = planRowPreviews(bundle);
   return {
     planId,
@@ -1663,10 +768,7 @@ export async function previewInstallmentSettlement(
     cycle,
     amount,
     allocations: rows.filter((row) => allocations.some((allocation) => allocation.scheduleId === row.rowId)),
-    reserveBefore: impactBefore.reserve,
-    reserveAfter: impactAfter.reserve,
-    safeToSpendBefore: { available: before.available, safePerDay: before.safePerDay, installment: before.installment },
-    safeToSpendAfter: { available: after.available, safePerDay: after.safePerDay, installment: after.installment },
+    ...previewBudgetChange({ snapshot, before: all, after: afterState, cycle, today, scope: { planId } }),
     defaultCategoryId: plan.categoryId,
     defaultChannelId: await resolveDefaultChannel(db, userId),
   };
@@ -1816,7 +918,7 @@ export async function unlinkInstallmentSettlement(db: Db, userId: number, settle
 
 // -------------------------------------------------------------- cancelling a plan
 
-export type CancellationPreview = {
+export type CancellationPreview = BudgetChange & {
   planId: number;
   planName: string;
   today: string;
@@ -1827,11 +929,6 @@ export type CancellationPreview = {
   paidAmount: Piasters;
   /** The payments that stay, and their ledger and channel effects. */
   linkedPaymentCount: number;
-  /** The plan's own reserve in the Pay Cycle, and what is left of it after. */
-  reserveBefore: Piasters;
-  reserveAfter: Piasters;
-  safeToSpendBefore: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
-  safeToSpendAfter: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
   /** A linked expense dated in the future: the cancellation waits until it is corrected. */
   blocked: FutureDatedExpense | null;
   /** The rows the cancellation voids, and what each one still owes. */
@@ -1871,10 +968,6 @@ export async function previewInstallmentCancellation(
       { planId, startedAt: today, endedAt: null },
     ],
   };
-  const before = safeToSpend(snapshot);
-  const after = safeToSpend({ ...snapshot, installments: afterState });
-  const impactBefore = installmentImpact(planOnlyState(all, planId), cycle, today);
-  const impactAfter = installmentImpact(planOnlyState(afterState, planId), cycle, today);
   const linked = bundle.payments.filter((payment) => payment.txnDeletedAt === null);
   return {
     planId,
@@ -1884,10 +977,7 @@ export async function previewInstallmentCancellation(
     unpaidAmount,
     paidAmount,
     linkedPaymentCount: linked.length + bundle.settlements.filter((settlement) => settlement.txnDeletedAt === null).length,
-    reserveBefore: impactBefore.reserve,
-    reserveAfter: impactAfter.reserve,
-    safeToSpendBefore: { available: before.available, safePerDay: before.safePerDay, installment: before.installment },
-    safeToSpendAfter: { available: after.available, safePerDay: after.safePerDay, installment: after.installment },
+    ...previewBudgetChange({ snapshot, before: all, after: afterState, cycle, today, scope: { planId } }),
     blocked: await futureDatedLinkedExpense(db, userId, planId, today),
     rows,
   };
@@ -1957,7 +1047,7 @@ export async function cancelInstallmentPlan(
 
 // -------------------------------------------------------------- restoring a plan
 
-export type RestorePreview = {
+export type RestorePreview = BudgetChange & {
   planId: number;
   planName: string;
   today: string;
@@ -1966,11 +1056,6 @@ export type RestorePreview = {
   unpaidAmount: Piasters;
   /** What of it is overdue. */
   overdueAmount: Piasters;
-  /** The plan's own reserve in the Pay Cycle, and what comes back with the restore. */
-  reserveBefore: Piasters;
-  reserveAfter: Piasters;
-  safeToSpendBefore: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
-  safeToSpendAfter: Pick<SafeToSpend, "available" | "safePerDay" | "installment">;
   /** Every restored row is settled: the plan comes back completed. */
   becomesCompleted: boolean;
   /** The rows that come back, and what each one still owes. */
@@ -2016,10 +1101,6 @@ export async function previewInstallmentRestore(
       period.planId === planId && period.endedAt === null ? { ...period, endedAt: today } : period,
     ),
   };
-  const before = safeToSpend(snapshot);
-  const after = safeToSpend({ ...snapshot, installments: afterState });
-  const impactBefore = installmentImpact(planOnlyState(all, planId), cycle, today);
-  const impactAfter = installmentImpact(planOnlyState(afterState, planId), cycle, today);
   const unpaidAmount = rows.reduce((sum, row) => sum + row.unpaid, 0);
   return {
     planId,
@@ -2028,10 +1109,7 @@ export async function previewInstallmentRestore(
     cycle,
     unpaidAmount,
     overdueAmount: rows.filter((row) => row.dueDate < today).reduce((sum, row) => sum + row.unpaid, 0),
-    reserveBefore: impactBefore.reserve,
-    reserveAfter: impactAfter.reserve,
-    safeToSpendBefore: { available: before.available, safePerDay: before.safePerDay, installment: before.installment },
-    safeToSpendAfter: { available: after.available, safePerDay: after.safePerDay, installment: after.installment },
+    ...previewBudgetChange({ snapshot, before: all, after: afterState, cycle, today, scope: { planId } }),
     becomesCompleted: rows.length > 0 && rows.every((row) => row.unpaid === 0),
     rows,
   };
@@ -2113,4 +1191,34 @@ export async function deleteInstallmentPlan(db: Db, userId: number, planId: numb
 
 export type { InstallmentPlan, ScheduledInstallment, InstallmentPaymentRow };
 
-export * from "./gameya";
+export { expenseCategory };
+export { loadPlanState, syncInstallmentPaymentAmount, type PreviewPaymentInput } from "./installment-payment";
+export { ORIGIN_TABLE, ORIGIN_COLUMN, type LinkInstallmentExpenseInput } from "./installment-link-checks";
+export {
+  listLinkableExpenses,
+  installmentAttributions,
+  type LinkableCursor,
+  type LinkableExpenseView,
+  type LinkableExpensesInput,
+  type LinkableExpensesView,
+} from "./installment-expenses";
+export type { PaymentPreview, InstallmentExpenseLinkPreview } from "./installment-payment-preview";
+export type {
+  PayInstallmentInput,
+  PayInstallmentResult,
+  LinkInstallmentExpenseResult,
+} from "./installment-payment-commands";
+
+const paymentChecks = { requireInstallmentPlan, expenseCategory, currentCancellation };
+export const { previewInstallmentPayment, previewInstallmentExpenseLink } = createInstallmentPaymentPreviews(paymentChecks);
+export const {
+  payInstallment,
+  linkInstallmentExpense,
+  unlinkInstallmentPayment,
+  undoInstallmentPayment,
+} = createInstallmentPaymentCommands(paymentChecks);
+
+export { gameyaProgress, requireOrdinaryPlan, validateGameyaPayout } from "./gameya";
+export type { GameyaInput, PayoutInput, CompletionInput } from "./gameya";
+
+export const { circleView, createGameya, saveGameyaPayout } = createGameyaService({ listDaftar, savePlan });

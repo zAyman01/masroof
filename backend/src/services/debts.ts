@@ -56,6 +56,7 @@ import { debtScheduleView, type DebtScheduleView } from "./debt-schedule";
 import { receiptView, type DebtReceiptView } from "./debt-receipts";
 import { buildSnapshot } from "./ledger";
 import { debtPaymentToken } from "./assistant-preview";
+import { debtNotes, debtRepayByDate } from "./debt-input";
 
 export { DebtValidationError, syncDebtRepaymentAmount } from "./debt-state";
 
@@ -77,8 +78,6 @@ export const DEBT_REPAYMENT_TABLE = "personal_debt_repayments";
 export const DEBT_REPAYMENT_COLUMN = "amount";
 
 const MAX_NAME = 60;
-const MAX_NOTES = 500;
-
 /** Negative, so it can never collide with a saved transaction id; only used for the preview snapshot. */
 const PREVIEW_TXN_ID = -1;
 
@@ -266,26 +265,7 @@ export async function listDebts(db: Db, userId: number, today: string): Promise<
   };
 }
 
-/** The user's note about the debt: free text, and blank means none. */
-function debtNotes(value: string | null | undefined): string | null {
-  if (value === undefined || value === null) return null;
-  const trimmed = value.trim();
-  if (trimmed === "") return null;
-  if (trimmed.length > MAX_NOTES) throw new DebtValidationError("this note is too long");
-  return trimmed;
-}
 
-/**
- * The optional "Repay by" reminder date: blank means none, and any real date is allowed, including
- * one that has already passed. The date is informational only and never reserves money.
- */
-function debtRepayByDate(value: string | null | undefined): string | null {
-  if (value === undefined || value === null) return null;
-  const trimmed = value.trim();
-  if (trimmed === "") return null;
-  if (!isRealDate(trimmed)) throw new DebtValidationError("the repay-by date must be a real date");
-  return trimmed;
-}
 
 export type NewPersonalDebtInput = {
   /** The person the money is owed to, or what it was borrowed for. */
