@@ -3,6 +3,10 @@ import type { Piasters } from "@masroof/domain/types";
 export type TargetKind = "weekly_allowance" | "category_cap" | "goal_boost" | "bill_review";
 
 export type AgentAction =
+  | { kind: "create_debt"; name: string; originalAmount: Piasters; notes: string | null; repayByDate: string | null }
+  | { kind: "pay_debt"; debtId: number; debtName: string; amount: Piasters; date: string; categoryId: number; spendingChannelId: number | null; remainingBefore: Piasters;
+      previewToken: string; categoryNameAr: string; categoryNameEn: string; channelName: string | null;
+      safeToSpendBefore: { available: Piasters; safePerDay: Piasters }; safeToSpendAfter: { available: Piasters; safePerDay: Piasters } }
   | { kind: "memory_save"; text: string; conversationId?: string }
   | { kind: "memory_update"; memoryId: string; oldText: string; text: string }
   | { kind: "memory_delete"; memoryId: string; text: string }

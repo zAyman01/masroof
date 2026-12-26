@@ -92,6 +92,7 @@ type TargetRow = Target & { userId: number };
 type CounterRow = { key: string; count: number; expiresAt: number };
 
 type Data = {
+  assistantConfirmations: { userId: number; key: string; digest: string }[];
   users: UserRow[];
   categories: CategoryRow[];
   fixedItems: (FixedItem & { userId: number })[];
@@ -158,6 +159,7 @@ export class MemoryDb implements Db {
     personalDebtRepayments: [],
     personalDebtSchedules: [],
     personalDebtScheduleRows: [],
+    assistantConfirmations: [],
     transactions: [],
     spendingChannels: [],
     channelTransfers: [],
@@ -175,6 +177,15 @@ export class MemoryDb implements Db {
     authSessions: [],
     authTokens: [],
   };
+
+  async getAssistantConfirmation(userId: number, key: string): Promise<string | null> {
+    return this.data.assistantConfirmations.find((r) => r.userId === userId && r.key === key)?.digest ?? null;
+  }
+
+  async insertAssistantConfirmation(userId: number, key: string, digest: string): Promise<void> {
+    if (await this.getAssistantConfirmation(userId, key)) throw new Error("Duplicate confirmation");
+    this.data.assistantConfirmations.push({ userId, key, digest });
+  }
 
   async lockUserForChannelMutation(): Promise<void> {
     // runChannelLedgerTransaction serializes users in-process; PostgreSQL also takes a DB lock.

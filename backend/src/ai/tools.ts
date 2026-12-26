@@ -20,9 +20,14 @@ import { parseEntries } from "./parser";
 import type { Draft } from "./postprocess";
 import { daftarTools } from "./daftar-tools";
 import { channelTools } from "./channel-tools";
+import { debtTools } from "./debt-tools";
 import { memoryTools, type MemoryAction } from "./memory-tools";
 
 export type AgentAction = MemoryAction
+  | { kind: "create_debt"; name: string; originalAmount: Piasters; notes: string | null; repayByDate: string | null }
+  | { kind: "pay_debt"; debtId: number; debtName: string; amount: Piasters; date: string; categoryId: number; spendingChannelId: number | null; remainingBefore: Piasters; previewToken: string;
+      safeToSpendBefore: { available: Piasters; safePerDay: Piasters }; safeToSpendAfter: { available: Piasters; safePerDay: Piasters };
+      categoryNameAr?: string; categoryNameEn?: string; channelName?: string | null }
   | {
       kind: "create_goal";
       name: string;
@@ -1394,6 +1399,7 @@ export const TOOLS: readonly AgentTool[] = [
   ...memoryTools,
   ...daftarTools,
   ...channelTools,
+  ...debtTools,
   parseEntriesTool,
   safeToSpendTool,
   affordCheckTool,

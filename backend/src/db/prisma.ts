@@ -333,6 +333,15 @@ export class PrismaDb implements Db {
     return this.client.$transaction(async (tx) => fn(new PrismaDb(tx, false, this.presentRelations)));
   }
 
+  async getAssistantConfirmation(userId: number, key: string): Promise<string | null> {
+    const rows = await this.client.$queryRaw<{ digest: string }[]>`SELECT "digest" FROM "assistant_confirmations" WHERE "user_id" = ${userId} AND "key" = ${key}`;
+    return rows[0]?.digest ?? null;
+  }
+
+  async insertAssistantConfirmation(userId: number, key: string, digest: string): Promise<void> {
+    await this.client.$executeRaw`INSERT INTO "assistant_confirmations" ("user_id", "key", "digest") VALUES (${userId}, ${key}, ${digest})`;
+  }
+
   async lockUserForChannelMutation(userId: number): Promise<void> {
     await this.client.$executeRaw`SELECT pg_advisory_xact_lock(${CHANNEL_LEDGER_LOCK_NAMESPACE}, ${userId})`;
   }

@@ -548,6 +548,7 @@ export function AskView({
                       lang={lang}
                       categories={categories}
                       today={today}
+                      proposalId={userId === undefined ? undefined : `${userId}:${chatId}:${m.id}:${idx}`}
                       initialStatus={m.actionStates?.[idx]}
                       onStatusChange={(nextStatus) => {
                         setMessages((prev) =>

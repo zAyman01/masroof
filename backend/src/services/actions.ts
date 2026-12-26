@@ -1,3 +1,4 @@
+import { createPersonalDebt, payPersonalDebt } from "./debts";
 import { createGoal } from "./goals";
 import { createHash } from "node:crypto";
 import { parseNewGoal } from "./goal-input";
@@ -50,6 +51,17 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
   const viewer = { authAccountId: `user:${userId}`, userId };
 
   switch (action.kind) {
+    case "create_debt": {
+      await createPersonalDebt(db, userId, action);
+      return { kind: action.kind };
+    }
+    case "pay_debt": {
+      await payPersonalDebt(db, userId, action.debtId, {
+        amount: action.amount, date: action.date, categoryId: action.categoryId,
+        spendingChannelId: action.spendingChannelId, batchId: creationKey ?? `assistant:${createHash("sha256").update(JSON.stringify([userId, action])).digest("hex")}`,
+      }, today(), { debtName: action.debtName, remainingBefore: action.remainingBefore, previewToken: action.previewToken, safeToSpendBefore: action.safeToSpendBefore, safeToSpendAfter: action.safeToSpendAfter });
+      return { kind: action.kind };
+    }
     case "memory_save": {
       const saved = await saveAssistantMemory(db, userId, {
         text: action.text, source: "inferred", conversationIds: action.conversationId ? [action.conversationId] : [],
@@ -230,11 +242,37 @@ async function executeBatch(db: Db, userId: number, actions: AgentAction[], now:
 
   for (const [index, action] of actions.entries()) {
     const key = confirmationId ? createHash("sha256").update(`telegram:${confirmationId}:${index}`).digest("hex") : undefined;
-    const result = await executeAgentAction(db, userId, action, now, key);
+    const result = key ? await executeReviewedAction(db, userId, action, now, key) : await executeAgentAction(db, userId, action, now);
     results.push(result);
     if (result.deletedEntryId !== undefined) deletedEntryIds.push(result.deletedEntryId);
     if (result.languageChangedTo !== undefined) languageChangedTo = result.languageChangedTo;
   }
 
   return { results, deletedEntryIds, languageChangedTo };
+}
+
+const reviewedOperations = new WeakMap<Db, Map<number, Promise<unknown>>>();
+
+/** Serialize reviewed operations with their durable receipt in the same transaction. */
+export async function executeReviewedAction(db: Db, userId: number, action: AgentAction, now: Date, key: string): Promise<ExecutedActionResult> {
+  const byUser = reviewedOperations.get(db) ?? new Map<number, Promise<unknown>>();
+  reviewedOperations.set(db, byUser);
+  const previousOperation = byUser.get(userId) ?? Promise.resolve();
+  const operation = previousOperation.then(() => db.transaction(async (tx) => {
+    await tx.lockUserForChannelMutation(userId);
+    const digest = createHash("sha256").update(JSON.stringify(action)).digest("hex");
+    const previous = await tx.getAssistantConfirmation(userId, key);
+    if (previous !== null) {
+      if (previous !== digest) throw new Error("Confirmation idempotency key already used for different inputs");
+      return { kind: action.kind, ...(action.kind === "delete_entry" ? { deletedEntryId: action.entryId } : {}),
+        ...(action.kind === "update_profile" && action.language ? { languageChangedTo: action.language } : {}) };
+    }
+    const result = await executeAgentAction(tx, userId, action, now, key);
+    await tx.insertAssistantConfirmation(userId, key, digest);
+    return result;
+  }));
+  const settled = operation.catch(() => {});
+  byUser.set(userId, settled);
+  void settled.then(() => { if (byUser.get(userId) === settled) byUser.delete(userId); });
+  return operation;
 }

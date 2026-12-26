@@ -88,6 +88,8 @@ describe("TOOLS", () => {
         "list_recurring_channel_splits",
         "month_summary",
         "parse_entries",
+        "propose_debt",
+        "propose_debt_repayment",
         "propose_entry_edit",
         "propose_entry_undo",
         "propose_finding_action",
@@ -118,6 +120,8 @@ describe("TOOLS", () => {
     const fKey = (await getFindings(db, userId, TODAY)).findings[0]!.key;
     const args: Record<string, unknown> = {
       get_daftar_schedule: { kind: "debt", id: debt.id },
+      propose_debt: { name: "New debt", originalAmount: 100 },
+      propose_debt_repayment: { debtId: debt.id, amount: 10, date: TODAY },
       afford_check: { price: 3000 },
       goal_plan: { target: 20000, deadline: "2027-06-30" },
       month_summary: { cycle_offset: 1 },

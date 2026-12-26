@@ -1,3 +1,4 @@
+import { assistantActionsRoute } from "./routes/assistant-actions/route";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { except } from "hono/combine";
@@ -207,6 +208,7 @@ export function createApp(opts: AppOptions = {}) {
   app.route("/api/evidence", evidenceRoute);
   app.route("/api/transcribe", transcribeRoute);
   app.route("/api/agent", agentRoute);
+  app.route("/api/assistant-actions", assistantActionsRoute);
   app.route("/api/categories", categoriesRoute);
   app.route("/api/channel-transfers", channelTransfersRoute);
   app.route("/api/dashboard", dashboardRoute);

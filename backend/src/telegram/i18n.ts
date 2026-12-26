@@ -78,6 +78,25 @@ export function formatActionLine(
   const ar = locale === "ar";
   const n = index + 1;
   switch (action.kind) {
+    case "create_debt": {
+      const due = action.repayByDate ? (ar ? ` (حتى ${action.repayByDate})` : ` (due ${action.repayByDate})`) : "";
+      const note = action.notes ? (ar ? ` · ملاحظة: ${action.notes}` : ` · Note: ${action.notes}`) : "";
+      return ar
+        ? `${n}. تسجيل دين "${action.name}" بقيمة ${formatMoney(action.originalAmount, locale)}${due}${note}`
+        : `${n}. Record debt "${action.name}" for ${formatMoney(action.originalAmount, locale)}${due}${note}`;
+    }
+    case "pay_debt": {
+      const category = (ar ? action.categoryNameAr : action.categoryNameEn) || String(action.categoryId);
+      const channel = action.channelName || (action.spendingChannelId === null ? "—" : String(action.spendingChannelId));
+      const remaining = formatMoney(action.remainingBefore - action.amount, locale);
+      const before = formatMoney(action.safeToSpendBefore.available, locale);
+      const after = formatMoney(action.safeToSpendAfter.available, locale);
+      const dayBefore = formatMoney(action.safeToSpendBefore.safePerDay, locale);
+      const dayAfter = formatMoney(action.safeToSpendAfter.safePerDay, locale);
+      return ar
+        ? `${n}. سداد ${formatMoney(action.amount, locale)} من دين "${action.debtName}" بتاريخ ${action.date} (المتبقي بعد السداد ${remaining}، التصنيف ${category}، القناة ${channel}) · المتاح للإنفاق ${before} ← ${after} · الآمن يوميًا ${dayBefore} ← ${dayAfter}`
+        : `${n}. Pay ${formatMoney(action.amount, locale)} on debt "${action.debtName}" on ${action.date} (remaining ${remaining}, category ${category}, channel ${channel}) · Available to spend ${before} → ${after} · Safe per day ${dayBefore} → ${dayAfter}`;
+    }
     case "memory_save":
       return ar ? `${n}. حفظ تفضيل: ${action.text}` : `${n}. Remember preference: ${action.text}`;
     case "memory_update":

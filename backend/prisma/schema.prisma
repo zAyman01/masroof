@@ -117,6 +117,7 @@ enum InstallmentFrequency {
 model User {
   personalMemoryEnabled Boolean @default(true) @map("personal_memory_enabled")
   personalMemories PersonalMemory[]
+  assistantConfirmations AssistantConfirmation[]
   gameyas Gameya[]
   gameyaPayouts GameyaPayout[]
   id              Int               @id @default(autoincrement())
@@ -887,4 +888,14 @@ model GameyaPayout {
   requestId String @map("request_id")
   @@unique([userId, requestId])
   @@map("gameya_payouts")
+}
+
+/// Durable receipts for reviewed assistant operations.
+model AssistantConfirmation {
+  userId Int @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key String
+  digest String
+  @@id([userId, key])
+  @@map("assistant_confirmations")
 }

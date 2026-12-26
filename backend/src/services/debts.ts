@@ -55,6 +55,7 @@ import type { DebtAttribution } from "./debt-state";
 import { debtScheduleView, type DebtScheduleView } from "./debt-schedule";
 import { receiptView, type DebtReceiptView } from "./debt-receipts";
 import { buildSnapshot } from "./ledger";
+import { debtPaymentToken } from "./assistant-preview";
 
 export { DebtValidationError, syncDebtRepaymentAmount } from "./debt-state";
 
@@ -567,6 +568,13 @@ export async function payPersonalDebt(
   debtId: number,
   input: PayDebtInput,
   today: string,
+  expected?: {
+    debtName: string;
+    remainingBefore: Piasters;
+    previewToken?: string;
+    safeToSpendBefore?: Pick<SafeToSpend, "available" | "safePerDay">;
+    safeToSpendAfter?: Pick<SafeToSpend, "available" | "safePerDay">;
+  },
 ): Promise<DebtRepaymentResult> {
   return runChannelLedgerTransaction(db, userId, async (tx) => {
     if (
@@ -581,6 +589,26 @@ export async function payPersonalDebt(
     const replay = await batchExists(tx, userId, input.batchId);
     const room = replay ? null : await debtRoom(tx, userId, debtId);
     if (room) {
+      if (expected && (debt.name !== expected.debtName || room.remaining !== expected.remainingBefore)) {
+        throw new DebtConflictError("the debt changed since this repayment was proposed");
+      }
+      if (expected && input.spendingChannelId == null && (await resolveDefaultChannel(tx, userId)) !== null) {
+        throw new DebtConflictError("the default spending channel changed since this repayment was proposed");
+      }
+      if (expected && (expected.previewToken !== undefined || expected.safeToSpendBefore || expected.safeToSpendAfter)) {
+        const preview = await previewDebtRepayment(tx, userId, debtId, {
+          amount: input.amount, date: input.date, categoryId: input.categoryId,
+        }, today);
+        const changed = (actual: Pick<SafeToSpend, "available" | "safePerDay">, reviewed?: Pick<SafeToSpend, "available" | "safePerDay">) =>
+          reviewed !== undefined && (actual.available !== reviewed.available || actual.safePerDay !== reviewed.safePerDay);
+        if (
+          (expected.previewToken !== undefined && debtPaymentToken(userId, preview, input.spendingChannelId ?? null) !== expected.previewToken) ||
+          changed(preview.safeToSpendBefore, expected.safeToSpendBefore) ||
+          changed(preview.safeToSpendAfter, expected.safeToSpendAfter)
+        ) {
+          throw new DebtConflictError("the repayment preview changed; review it again");
+        }
+      }
       validateRepayment(input.amount, room.remaining, input.date, today);
       await expenseCategory(tx, userId, input.categoryId);
       const user = await getUser(tx, userId);

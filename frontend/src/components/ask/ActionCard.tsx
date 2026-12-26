@@ -22,6 +22,7 @@ import { formatMoney } from "@masroof/domain/money";
 import { normalizeDigits } from "@masroof/domain/text";
 import { useAppDispatch, setLang } from "@/store";
 import { apiSlice, useRestoreEntryMutation } from "@/store/api";
+import { FinancialActionCard } from "@/components/ask/FinancialActionCard";
 
 type CardStatus = "open" | "applying" | "done" | "undone" | "cancelled";
 
@@ -58,7 +59,7 @@ function findingActionLabel(action: "accept" | "dismiss" | "snooze" | "not_helpf
   }
 }
 
-function titleFor(action: AgentAction, t: Dict): string {
+function titleFor(action: StandardAction, t: Dict): string {
   switch (action.kind) {
     case "memory_save": return t.memoryAdd;
     case "memory_update": return t.memoryEdit;
@@ -89,7 +90,7 @@ function titleFor(action: AgentAction, t: Dict): string {
   }
 }
 
-function doneCopy(action: AgentAction, t: Dict): { text: string; href: string; linkLabel: string } {
+function doneCopy(action: StandardAction, t: Dict): { text: string; href: string; linkLabel: string } {
   switch (action.kind) {
     case "memory_save":
     case "memory_update":
@@ -138,7 +139,28 @@ function isDestructiveAction(action: AgentAction): boolean {
  * Editable one-tap confirmation card for assistant-proposed actions (entries, goals, fixed bills,
  * budget targets, profile updates, and coach findings). Nothing is persisted until Confirm.
  */
-export function ActionCard({
+type ActionCardProps = {
+  action: AgentAction;
+  t: Dict;
+  lang: Lang;
+  categories: CategoryOption[];
+  today: string;
+  proposalId?: string;
+  initialStatus?: "done" | "cancelled" | "undone";
+  onStatusChange?: (status: "done" | "cancelled" | "undone") => void;
+  registerConfirm?: (confirm: (() => void) | null) => void;
+};
+
+export function ActionCard(props: ActionCardProps) {
+  if (props.action.kind === "create_debt" || props.action.kind === "pay_debt") {
+    return <FinancialActionCard {...props} action={props.action} />;
+  }
+  return <StandardActionCard {...props} action={props.action} />;
+}
+
+type StandardAction = Exclude<AgentAction, { kind: "create_debt" | "pay_debt" }>;
+
+function StandardActionCard({
   action,
   t,
   lang,
@@ -148,7 +170,7 @@ export function ActionCard({
   onStatusChange,
   registerConfirm,
 }: {
-  action: AgentAction;
+  action: StandardAction;
   t: Dict;
   lang: Lang;
   categories: CategoryOption[];
