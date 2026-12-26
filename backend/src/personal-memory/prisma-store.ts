@@ -51,13 +51,13 @@ export class PrismaPersonalMemoryStore implements PersonalMemoryStore {
     return toMemory(row);
   }
 
-  async update(userId: number, id: string, text: string) {
+  async update(userId: number, id: string, text: string, independent = true) {
     // The caller uses a transaction so the source detachment and edit succeed together.
     const changed = await this.client.personalMemory.updateMany({
-      where: { id, userId }, data: { text, source: "settings", updatedAt: now() },
+      where: { id, userId }, data: { text, ...(independent ? { source: "settings" } : {}), updatedAt: now() },
     });
     if (!changed.count) return null;
-    await this.client.personalMemorySource.deleteMany({ where: { memoryId: id } });
+    if (independent) await this.client.personalMemorySource.deleteMany({ where: { memoryId: id } });
     const row = await this.client.personalMemory.findFirst({ where: { id, userId }, include });
     return row ? toMemory(row) : null;
   }

@@ -251,6 +251,10 @@ export const apiSlice = createApi({
       query: (body) => ({ url: "settings/memory", method: "POST", body }),
       invalidatesTags: ["PersonalMemory"],
     }),
+    addLegacyPersonalMemory: builder.mutation<{ memory: PersonalMemory }, { text: string }>({
+      query: (body) => ({ url: "settings/memory/legacy", method: "POST", body }),
+      invalidatesTags: ["PersonalMemory"],
+    }),
     editPersonalMemory: builder.mutation<{ memory: PersonalMemory }, { id: string; text: string }>({
       query: ({ id, text }) => ({ url: `settings/memory/${encodeURIComponent(id)}`, method: "PATCH", body: { text } }),
       invalidatesTags: ["PersonalMemory"],
@@ -750,6 +754,7 @@ export const {
   useSettingsQuery,
   usePersonalMemoryQuery,
   useAddPersonalMemoryMutation,
+  useAddLegacyPersonalMemoryMutation,
   useEditPersonalMemoryMutation,
   useDeletePersonalMemoryMutation,
   useClearPersonalMemoryMutation,

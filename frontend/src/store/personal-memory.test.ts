@@ -21,6 +21,7 @@ describe("personal memory settings API", () => {
     expect(await query.unwrap()).toEqual({ enabled: true, memories: [memory] });
     query.unsubscribe();
     await store.dispatch(apiSlice.endpoints.addPersonalMemory.initiate({ text: "Prefers tea" })).unwrap();
+    await store.dispatch(apiSlice.endpoints.addLegacyPersonalMemory.initiate({ text: "Prefers coffee" })).unwrap();
     await store.dispatch(apiSlice.endpoints.editPersonalMemory.initiate({ id: "abc", text: "Prefers coffee" })).unwrap();
     await store.dispatch(apiSlice.endpoints.setPersonalMemoryEnabled.initiate({ enabled: false })).unwrap();
     await store.dispatch(apiSlice.endpoints.deletePersonalMemory.initiate("abc")).unwrap();
@@ -28,6 +29,7 @@ describe("personal memory settings API", () => {
     expect(requests.map(({ path, method, body }) => ({ path, method, body }))).toEqual([
       { path: "/api/settings/memory", method: "GET", body: undefined },
       { path: "/api/settings/memory", method: "POST", body: { text: "Prefers tea" } },
+      { path: "/api/settings/memory/legacy", method: "POST", body: { text: "Prefers coffee" } },
       { path: "/api/settings/memory/abc", method: "PATCH", body: { text: "Prefers coffee" } },
       { path: "/api/settings/memory", method: "PATCH", body: { enabled: false } },
       { path: "/api/settings/memory/abc", method: "DELETE", body: undefined },

@@ -9,6 +9,7 @@ import { handleFindings } from "@/routes/findings/handler";
 import { handleDeleteGoal, handlePatchGoal } from "@/routes/goals/handler";
 import { handleDeleteFixedItem, handlePatchProfile, handlePostFixedItem } from "@/routes/settings/handler";
 import { handleDeleteTarget, handlePostTarget } from "@/routes/targets/handler";
+import { memoryText, saveAssistantMemory } from "@/personal-memory/service";
 
 export type ExecutedActionResult = {
   kind: AgentAction["kind"];
@@ -49,6 +50,31 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
   const viewer = { authAccountId: `user:${userId}`, userId };
 
   switch (action.kind) {
+    case "memory_save": {
+      const saved = await saveAssistantMemory(db, userId, {
+        text: action.text, source: "inferred", conversationIds: action.conversationId ? [action.conversationId] : [],
+      });
+      if (!saved) throw new Error("Personal memory is paused");
+      return { kind: action.kind };
+    }
+    case "memory_update":
+    case "memory_delete":
+    case "memory_clear": {
+      await db.transaction(async (tx) => {
+        const { memories } = await tx.personalMemoryStore.list(userId);
+        if (action.kind === "memory_clear") {
+          const ids = new Set(action.memoryIds);
+          if (ids.size !== memories.length || memories.some((m) => !ids.has(m.id))) throw new Error("Memories changed; review again");
+          for (const id of ids) await tx.personalMemoryStore.delete(userId, id);
+          return;
+        }
+        const memory = memories.find((m) => m.id === action.memoryId);
+        if (!memory || memory.text !== (action.kind === "memory_update" ? action.oldText : action.text)) throw new Error("Memory changed; review again");
+        if (action.kind === "memory_update") await tx.personalMemoryStore.update(userId, memory.id, memoryText(action.text), false);
+        else await tx.personalMemoryStore.delete(userId, memory.id);
+      });
+      return { kind: action.kind };
+    }
     case "create_goal": {
       if (!(await db.getUser(userId))) throw new Error("no profile");
       const date = today();

@@ -25,7 +25,7 @@ export interface PersonalMemoryStore {
   setEnabled(userId: number, enabled: boolean): Promise<void>;
   create(userId: number, input: NewPersonalMemory): Promise<PersonalMemory>;
   /** A Settings correction becomes independently owned and loses its source dependencies. */
-  update(userId: number, id: string, text: string): Promise<PersonalMemory | null>;
+  update(userId: number, id: string, text: string, independent?: boolean): Promise<PersonalMemory | null>;
   delete(userId: number, id: string): Promise<boolean>;
   clear(userId: number): Promise<void>;
   /** Memories exclusively supported by this conversation, for deletion preview. */

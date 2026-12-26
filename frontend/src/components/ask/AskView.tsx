@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { apiFetch } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { HistoryIcon, PencilLineIcon, PlusIcon, RotateCcwIcon } from "lucide-react";
+import { LegacyMemoryPicker } from "@/components/ask/LegacyMemoryPicker";
 import { ActionCard } from "@/components/ask/ActionCard";
 import { ChatHistorySheet, RecentChatsStrip } from "@/components/ask/ChatHistorySheet";
 import { Composer, MAX_ATTACHMENTS, type PendingAttachment } from "@/components/ask/Composer";
@@ -441,7 +442,12 @@ export function AskView({
         </div>
       </header>
 
-      {legacyRef.current && !empty && <p className="text-sm text-ink-2">{t.chatLegacyNotice}</p>}
+      {legacyRef.current && !empty && (
+        <div className="space-y-3">
+          <p className="text-sm text-ink-2">{t.chatLegacyNotice}</p>
+          <LegacyMemoryPicker key={chatId} messages={messages} t={t} />
+        </div>
+      )}
 
       {empty && (
         <div className="grid gap-6">

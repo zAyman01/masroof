@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { AgentAction, TargetKind } from "@/lib/actions";
+import { memoryConfirmation } from "@/lib/memory-action";
 import { apiFetch } from "@/lib/api";
 import { catName, type CategoryOption } from "@/lib/category-options";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
@@ -59,6 +60,10 @@ function findingActionLabel(action: "accept" | "dismiss" | "snooze" | "not_helpf
 
 function titleFor(action: AgentAction, t: Dict): string {
   switch (action.kind) {
+    case "memory_save": return t.memoryAdd;
+    case "memory_update": return t.memoryEdit;
+    case "memory_delete": return t.delete;
+    case "memory_clear": return t.memoryClear;
     case "create_goal":
       return t.actionCreateGoalTitle;
     case "update_goal":
@@ -86,6 +91,11 @@ function titleFor(action: AgentAction, t: Dict): string {
 
 function doneCopy(action: AgentAction, t: Dict): { text: string; href: string; linkLabel: string } {
   switch (action.kind) {
+    case "memory_save":
+    case "memory_update":
+    case "memory_delete":
+    case "memory_clear":
+      return { text: t.memoryActionDone, href: "/settings", linkLabel: t.memoryTitle };
     case "create_goal":
     case "update_goal":
       return { text: t.actionDoneGoal, href: "/goals", linkLabel: t.actionViewGoals };
@@ -115,6 +125,8 @@ function doneCopy(action: AgentAction, t: Dict): { text: string; href: string; l
 
 function isDestructiveAction(action: AgentAction): boolean {
   return (
+    action.kind === "memory_delete" ||
+    action.kind === "memory_clear" ||
     action.kind === "delete_entry" ||
     action.kind === "delete_goal" ||
     action.kind === "delete_fixed_item" ||
@@ -154,6 +166,8 @@ export function ActionCard({
   const goalRequestKey = useRef<string | null>(null);
   const undoing = useRef(false);
   const [restoreEntry] = useRestoreEntryMutation();
+
+  const [memoryText, setMemoryText] = useState(action.kind === "memory_save" || action.kind === "memory_update" ? action.text : "");
 
   // Goal state
   const [goalName, setGoalName] = useState(action.kind === "create_goal" || action.kind === "update_goal" ? action.name : "");
@@ -338,6 +352,12 @@ export function ActionCard({
     } else if (action.kind === "delete_target") {
       url = `/api/targets/${action.targetId}`;
       method = "DELETE";
+    } else if (action.kind === "memory_save" || action.kind === "memory_update" || action.kind === "memory_delete" || action.kind === "memory_clear") {
+      const confirmation = memoryConfirmation(action, memoryText);
+      if (!confirmation) return setError(t.errSaveFailed);
+      url = "/api/settings/memory/confirm";
+      method = "POST";
+      body = confirmation;
     } else if (action.kind === "finding_action") {
       if (action.action === "accept" && action.targetKind && action.targetKind !== "bill_review") {
         if (egpTextToPiasters(findingAmount) === null) return setError(t.errAmount);
@@ -369,7 +389,7 @@ export function ActionCard({
           ...(action.kind === "create_goal" ? { "Idempotency-Key": goalRequestKey.current ?? (goalRequestKey.current = crypto.randomUUID()) } : {}),
         }, body: JSON.stringify(body) } : {}),
       });
-      if (res.status === 409) {
+      if (res.status === 409 && !action.kind.startsWith("memory_")) {
         router.push("/setup");
         return;
       }
@@ -385,7 +405,7 @@ export function ActionCard({
       // The card writes to a different endpoint per action kind, so there is no single mutation
       // hook: the tags it can touch are invalidated instead. A router.refresh() would not do
       // that in a static export - it re-reads a build-time payload that holds no user data.
-      dispatch(apiSlice.util.invalidateTags(["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Installments"]));
+      dispatch(apiSlice.util.invalidateTags(["Profile", "Settings", "Dashboard", "Insights", "Ledger", "Goals", "Channels", "Installments", "PersonalMemory"]));
     } catch {
       setError(t.actFailed);
       setStatus("open");
@@ -758,6 +778,18 @@ export function ActionCard({
             </div>
           </div>
         )}
+
+        {(action.kind === "memory_save" || action.kind === "memory_update") && (
+          <div className="space-y-2">
+            {action.kind === "memory_update" && <p dir="auto" className="text-sm text-ink-2">{action.oldText}</p>}
+            <Label htmlFor={fid("memory")}>{t.memoryLabel}</Label>
+            <textarea id={fid("memory")} dir="auto" maxLength={500} value={memoryText} disabled={busy}
+              className="block min-h-20 w-full rounded-lg border border-rule bg-background p-3 text-sm"
+              onChange={(event) => setMemoryText(event.target.value)} />
+          </div>
+        )}
+        {action.kind === "memory_delete" && <p dir="auto" className="text-sm">{action.text}</p>}
+        {action.kind === "memory_clear" && <p className="text-sm">{t.memoryConfirmClear} ({action.count})</p>}
 
         {action.kind === "delete_entry" && (
           <div className="space-y-2 rounded-md border border-dashed border-rule bg-paper-2/60 p-3 text-sm">

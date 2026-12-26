@@ -78,6 +78,14 @@ export function formatActionLine(
   const ar = locale === "ar";
   const n = index + 1;
   switch (action.kind) {
+    case "memory_save":
+      return ar ? `${n}. حفظ تفضيل: ${action.text}` : `${n}. Remember preference: ${action.text}`;
+    case "memory_update":
+      return ar ? `${n}. تعديل الذاكرة: ${action.oldText} ← ${action.text}` : `${n}. Edit memory: ${action.oldText} → ${action.text}`;
+    case "memory_delete":
+      return ar ? `${n}. نسيان: ${action.text}` : `${n}. Forget: ${action.text}`;
+    case "memory_clear":
+      return ar ? `${n}. مسح كل الذكريات (${action.count})` : `${n}. Clear all memories (${action.count})`;
     case "create_goal": {
       const target = formatMoney(action.target, locale);
       const monthly = action.monthlyContribution > 0 ? ` (${ar ? "شهريًا" : "monthly"} ${formatMoney(action.monthlyContribution, locale)})` : "";

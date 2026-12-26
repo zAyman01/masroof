@@ -68,7 +68,7 @@ const ask = (text: string) => [{ role: "user" as const, text }];
 describe("TOOLS", () => {
   beforeEach(async () => { await setup(); });
 
-  it("holds the read and proposal tools, none of them a direct DB write", async () => {
+  it("holds the expected tools, with explicit memory saving as the only direct write", async () => {
     const names = TOOLS.map((t) => t.name);
     expect(names.sort()).toEqual(
       [
@@ -81,6 +81,7 @@ describe("TOOLS", () => {
         "get_settings_overview",
         "goal_plan",
         "list_goals",
+        "list_personal_memories",
         "list_daftar",
         "list_spending_channels",
         "list_channel_transfers",
@@ -94,15 +95,20 @@ describe("TOOLS", () => {
         "propose_fixed_item_drop",
         "propose_goal",
         "propose_goal_drop",
+        "propose_memory_clear",
+        "propose_memory_edit",
+        "propose_memory_forget",
+        "propose_personal_memory",
         "propose_profile",
         "propose_target",
         "propose_target_drop",
         "read_note",
         "safe_to_spend",
+        "save_personal_memory",
         "search_records",
       ].sort(),
     );
-    for (const n of names) expect(n).not.toMatch(/save|accept|delete|update|insert|write|remove/);
+    for (const n of names.filter((n) => n !== "save_personal_memory")) expect(n).not.toMatch(/save|accept|delete|update|insert|write|remove/);
   });
 
   it("every tool result includes evidenceIds", async () => {
@@ -135,7 +141,7 @@ describe("TOOLS", () => {
     const targetId = await insertTarget(db, userId, { findingKey: "test:weekly", kind: "weekly_allowance", amount: 150_000, fromCycle: "2026-11-25" });
     args.propose_target_drop = { targetId };
     for (const t of TOOLS) {
-      if (t.name === "parse_entries") continue;
+      if (t.name === "parse_entries" || ["save_personal_memory", "propose_personal_memory", "propose_memory_edit", "propose_memory_forget", "propose_memory_clear"].includes(t.name)) continue;
       const r = await t.run(toolCtx(), args[t.name] ?? {});
       expect(r.error, t.name).toBeUndefined();
       expect(Array.isArray(r.evidenceIds), t.name).toBe(true);

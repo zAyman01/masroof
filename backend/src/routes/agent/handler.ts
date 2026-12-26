@@ -132,6 +132,7 @@ export async function handleAgent(req: Request, userId: number | null, deps: Age
         history,
         receiptAttached: parsed.data.receiptAttached,
         channel: "web",
+        conversationId: String(thread.id),
         onUsage: (tokens) => {
           // Counted after the turn: the units are counted, so a small turn still counts as one.
           void Promise.all([

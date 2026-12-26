@@ -20,8 +20,9 @@ import { parseEntries } from "./parser";
 import type { Draft } from "./postprocess";
 import { daftarTools } from "./daftar-tools";
 import { channelTools } from "./channel-tools";
+import { memoryTools, type MemoryAction } from "./memory-tools";
 
-export type AgentAction =
+export type AgentAction = MemoryAction
   | {
       kind: "create_goal";
       name: string;
@@ -116,6 +117,9 @@ export type ToolContext = {
   db: Db;
   userId: number;
   today: string;
+  /** Server-verified conversation identity and latest user input. */
+  conversationId?: string;
+  latestUserMessage?: string;
   /** Profile language, for category names in results. Default `ar`. */
   locale?: Locale;
   /** Used by `parse_entries` only. Defaults to `getModel()` inside `parseEntries`. */
@@ -1387,6 +1391,7 @@ const readNoteTool = defineTool({
 });
 
 export const TOOLS: readonly AgentTool[] = [
+  ...memoryTools,
   ...daftarTools,
   ...channelTools,
   parseEntriesTool,

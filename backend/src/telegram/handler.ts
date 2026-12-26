@@ -274,7 +274,7 @@ async function sendChatText(
 
   try {
     const out = await askAssistant(
-      { userId, history, receiptAttached, channel: TELEGRAM_CHANNEL },
+      { userId, history, receiptAttached, channel: TELEGRAM_CHANNEL, conversationId: String(thread.id) },
       { db: deps.db, getClient: deps.getClient, guard: deps.getGuard?.() ?? null, now },
     );
     if (out.blocked) return deps.telegram.sendMessage(chatId, out.text);

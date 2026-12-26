@@ -37,10 +37,11 @@ export class MemoryPersonalMemoryStore implements PersonalMemoryStore {
     return structuredClone(memory);
   }
 
-  async update(userId: number, id: string, text: string) {
+  async update(userId: number, id: string, text: string, independent = true) {
     const row = this.rows.find((r) => r.userId === userId && r.memory.id === id);
     if (!row) return null;
-    Object.assign(row.memory, { text, source: "settings", sources: [], updatedAt: Math.floor(Date.now() / 1000) });
+    Object.assign(row.memory, { text, updatedAt: Math.floor(Date.now() / 1000) });
+    if (independent) Object.assign(row.memory, { source: "settings", sources: [] });
     return structuredClone(row.memory);
   }
 
