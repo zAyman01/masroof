@@ -68,7 +68,7 @@ const ask = (text: string) => [{ role: "user" as const, text }];
 describe("TOOLS", () => {
   beforeEach(async () => { await setup(); });
 
-  it("holds the 23 read and proposal tools, none of them a direct DB write", async () => {
+  it("holds the read and proposal tools, none of them a direct DB write", async () => {
     const names = TOOLS.map((t) => t.name);
     expect(names.sort()).toEqual(
       [
@@ -77,9 +77,11 @@ describe("TOOLS", () => {
         "compare_periods",
         "detect_recurring",
         "get_findings",
+        "get_daftar_schedule",
         "get_settings_overview",
         "goal_plan",
         "list_goals",
+        "list_daftar",
         "month_summary",
         "parse_entries",
         "propose_entry_edit",
@@ -101,9 +103,12 @@ describe("TOOLS", () => {
   });
 
   it("every tool result includes evidenceIds", async () => {
+    const { createPersonalDebt } = await import("../services/debts");
+    const debt = await createPersonalDebt(db, userId, { name: "Test debt", originalAmount: 10000 });
     const firstTxnId = (await listTxns(db, userId, "1900-01-01", "2999-12-31"))[0]!.id;
     const fKey = (await getFindings(db, userId, TODAY)).findings[0]!.key;
     const args: Record<string, unknown> = {
+      get_daftar_schedule: { kind: "debt", id: debt.id },
       afford_check: { price: 3000 },
       goal_plan: { target: 20000, deadline: "2027-06-30" },
       month_summary: { cycle_offset: 1 },
@@ -600,7 +605,7 @@ describe("system prompt", () => {
 
   it("covers the PRD §7 must-nots", async () => {
     const p = buildSystemPrompt(TODAY, "en").toLowerCase();
-    expect(p).toContain("never mention specific dates");
+    expect(p).toContain("never mention record ids");
     for (const w of ["investment", "tax", "legal", "provider", "rent", "medicine", "school", "placeholder", "what changed"]) {
       expect(p, w).toContain(w);
     }

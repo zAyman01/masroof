@@ -1,4 +1,5 @@
 import { formatMoney } from "@masroof/domain/money";
+import { isRealDate } from "../lib/today";
 
 /** Tool results keyed by tool-call id: `{ t1: {...}, t2: {...} }`. */
 export type ToolResults = Record<string, Record<string, unknown>>;
@@ -35,7 +36,7 @@ const DIGIT_RE = /\p{Nd}/u;
 const STRAY_BRACE_RE = /\{\{|\}\}/;
 const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 
-type Resolved = { ok: true; value: number; money: boolean } | { ok: false; error: string };
+type Resolved = { ok: true; value: number; money: boolean } | { ok: true; date: string } | { ok: false; error: string };
 
 function resolve(id: string, path: string, results: ToolResults): Resolved {
   const ref = `{{${id}.${path}}}`;
@@ -47,10 +48,13 @@ function resolve(id: string, path: string, results: ToolResults): Resolved {
     }
     cur = (cur as Record<string, unknown>)[seg];
   }
+  const last = path.split(".").at(-1) as string;
+  if (["dueDate", "date", "repayByDate", "turnDate"].includes(last) && typeof cur === "string" && isRealDate(cur)) {
+    return { ok: true, date: cur };
+  }
   if (typeof cur !== "number" || !Number.isFinite(cur)) {
     return { ok: false, error: `Placeholder is not a number: ${ref}` };
   }
-  const last = path.split(".").at(-1) as string;
   const money = MONEY_FIELDS.has(last);
   if (money && !Number.isInteger(cur)) {
     return { ok: false, error: `Money field is not an integer number of piasters: ${ref}` };
@@ -88,6 +92,9 @@ export function renderAnswer(text: string, results: ToolResults, locale: Locale)
   return text.replace(PLACEHOLDER_RE, (_match, id: string, path: string) => {
     const r = resolve(id, path, results);
     if (!r.ok) throw new Error(r.error);
+    if ("date" in r) return new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", {
+      day: "numeric", month: "long", year: "numeric", timeZone: "UTC", calendar: "gregory",
+    }).format(new Date(`${r.date}T00:00:00Z`));
     return r.money ? formatMoney(r.value, locale) : formatPlain(r.value, locale);
   });
 }

@@ -96,6 +96,8 @@ describe("renderAnswer", () => {
 
 describe("fallbackAnswer", () => {
   const samples: Record<string, Record<string, unknown>[]> = {
+    list_daftar: [{ debts: { count: 1, total: 100000 }, installments: { count: 2 }, gameyas: { count: 0 } }],
+    get_daftar_schedule: [{ remaining: { amount: 100000 }, paid: { amount: 50000 } }],
     parse_entries: [{ count: 3 }],
     safe_to_spend: [
       { safePerDay: 60000, available: 600000, daysRemaining: 10, reason: null },
@@ -147,7 +149,7 @@ describe("fallbackAnswer", () => {
   };
   const FORBIDDEN = /\b(buy|don'?t buy|because|should)\b|بسبب|اشتري|متشتريش/i;
 
-  it("covers all 22 tools", async () => {
+  it("covers all tools", async () => {
     expect([...FALLBACK_TOOLS].sort()).toEqual(Object.keys(samples).sort());
   });
 

@@ -14,6 +14,12 @@ const GENERIC: Record<Locale, string> = {
  * result values only; no number is ever written outside a placeholder.
  */
 const TEMPLATES: Record<string, (r: Result, l: Locale) => string> = {
+  list_daftar: (_r, l) => l === "en"
+    ? "Personal debts: {{t1.debts.count}}. Remaining: {{t1.debts.total}}. Installment plans: {{t1.installments.count}}. Game'ya plans: {{t1.gameyas.count}}."
+    : "الديون الشخصية: {{t1.debts.count}}. المتبقي: {{t1.debts.total}}. خطط الأقساط: {{t1.installments.count}}. الجمعيات: {{t1.gameyas.count}}.",
+  get_daftar_schedule: (_r, l) => l === "en"
+    ? "Remaining: {{t1.remaining.amount}}. Paid: {{t1.paid.amount}}."
+    : "المتبقي: {{t1.remaining.amount}}. المدفوع: {{t1.paid.amount}}.",
   parse_entries: (_r, l) =>
     l === "en" ? "I found {{t1.count}} entries. Review them below." : "عدد العمليات: {{t1.count}}. راجعها تحت.",
 

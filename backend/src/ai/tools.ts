@@ -18,6 +18,7 @@ import type { ModelClient } from "./model";
 import type { Locale } from "./grounding";
 import { parseEntries } from "./parser";
 import type { Draft } from "./postprocess";
+import { daftarTools } from "./daftar-tools";
 
 export type AgentAction =
   | {
@@ -1385,6 +1386,7 @@ const readNoteTool = defineTool({
 });
 
 export const TOOLS: readonly AgentTool[] = [
+  ...daftarTools,
   parseEntriesTool,
   safeToSpendTool,
   affordCheckTool,
