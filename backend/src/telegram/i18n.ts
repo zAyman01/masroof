@@ -89,6 +89,7 @@ export function formatActionLine(
         const rows = plan.rows.map((row) => `${row.dueDate} · ${formatMoney(row.plannedAmount, locale)}` +
           (row.paidAmount ? (ar ? ` (مدفوع ${formatMoney(row.paidAmount, locale)})` : ` (paid ${formatMoney(row.paidAmount, locale)})`) : ""));
         const facts = [
+          ar ? `يوم القسط المعتاد: ${plan.anchorDay}` : `Schedule day: ${plan.anchorDay}`,
           plan.provider && (ar ? `المزود: ${plan.provider}` : `Provider: ${plan.provider}`),
           plan.purchaseDate && (ar ? `تاريخ الشراء: ${plan.purchaseDate}` : `Purchase date: ${plan.purchaseDate}`),
           plan.cashPrice !== null && (ar ? `السعر النقدي: ${formatMoney(plan.cashPrice, locale)}` : `Cash price: ${formatMoney(plan.cashPrice, locale)}`),
