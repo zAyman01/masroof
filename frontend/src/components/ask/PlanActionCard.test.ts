@@ -3,12 +3,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { dict } from "@/lib/i18n";
 import type { PlanAction } from "@/lib/plan-action";
+import type { Target } from "@/services/coach";
+import type { Goal } from "@/services/goals";
 import { canConfirmPlanAction, PlanActionCard } from "./PlanActionCard";
 
 vi.mock("@/store", () => ({ useAppDispatch: () => vi.fn() }));
 vi.mock("@/store/api", () => ({ apiSlice: { util: { invalidateTags: vi.fn() } } }));
 
-const previous = {
+const previous: Goal = {
   id: 7, name: "Emergency fund", target: 100000, saved: 25000, deadline: "2027-05-01",
   monthlyContribution: 5000, savingsChannelId: null, savingsConvertedAt: null,
 };
@@ -82,7 +84,7 @@ describe("canConfirmPlanAction", () => {
       deadline: "2027-06-01", monthlyContribution: 0, previewToken: "" })).toBe(false);
   });
   it("requires matching snapshots for goal edits and deletes", () => {
-    const previous = { id: 7, name: "Emergency fund", target: 100000, saved: 25000, deadline: "2027-05-01",
+    const previous: Goal = { id: 7, name: "Emergency fund", target: 100000, saved: 25000, deadline: "2027-05-01",
       monthlyContribution: 5000, savingsChannelId: null, savingsConvertedAt: null };
     const update = { kind: "update_goal" as const, goalId: 7, name: "Rainy day", target: 120000, saved: 25000,
       deadline: "2027-06-01", monthlyContribution: 7000, previous, previewToken: token };
@@ -111,10 +113,10 @@ describe("canConfirmPlanAction", () => {
     expect(canConfirmPlanAction({ ...del, previous: { ...del.previous, id: 9 } })).toBe(false);
   });
   it("requires a matching target snapshot for target deletion", () => {
-    const previous = { id: 3, findingKey: "assistant:weekly_allowance:all:2026-11-29", kind: "weekly_allowance",
+    const previous: Target = { id: 3, findingKey: "assistant:weekly_allowance:all:2026-11-29", kind: "weekly_allowance",
       categoryId: null, amount: 150000, fromCycle: "2026-11-25", createdOn: "2026-11-29" };
     const del = { kind: "delete_target" as const, targetId: 3, targetKind: "weekly_allowance", categoryKey: null,
-      amount: 150000, previous, previewToken: token };
+      amount: 150000, previous, previewToken: token } satisfies Extract<PlanAction, { kind: "delete_target" }>;
     expect(canConfirmPlanAction(del)).toBe(true);
     expect(canConfirmPlanAction({ ...del, previous: { ...previous, id: 4 } })).toBe(false);
     expect(canConfirmPlanAction({ ...del, previous: undefined } as unknown as PlanAction)).toBe(false);

@@ -1723,49 +1723,45 @@ export async function settleInstallmentPlan(
     }
     if (input.date > today) throw new InstallmentValidationError("payment date cannot be in the future");
     const replay = await batchExists(tx, userId, input.batchId);
-    const bundle = await loadPlanBundle(tx, userId, planId);
-    const allocations = replay ? [] : settlementAllocations(bundle.state.rows, bundle.state.payments);
-    if (!replay) {
-      await review?.(tx);
-      if (allocations.length === 0) throw new InstallmentValidationError("this plan is already settled");
-      const exact = allocations.reduce((sum, allocation) => sum + allocation.amount, 0);
-      if (exact !== input.amount) {
-        throw new InstallmentValidationError("the payoff amount changed; preview it again");
-      }
-    }
     const categoryId = input.categoryId ?? plan.categoryId;
-    await expenseCategory(tx, userId, categoryId);
-    const user = await getUser(tx, userId);
-    await ensureSalary(tx, userId, userCycle(today, user), { user });
-
-    const [transactionId] = await insertChannelAwareTxnsInTransaction(tx, userId, input.batchId, [
-      {
-        date: input.date,
-        amount: input.amount,
-        type: "expense",
-        categoryId,
-        spendingChannelId: input.spendingChannelId ?? null,
-        merchantNorm: normalizeMerchant(plan.name),
-        note: "",
-        source: "form",
-      },
-    ], today);
-    if (transactionId === undefined) throw new Error("the payoff expense was not saved");
-
-    const existing = await getInstallmentSettlementByTransaction(tx, userId, transactionId);
-    if (existing) {
+    const expenseInput = {
+      date: input.date, amount: input.amount, type: "expense" as const, categoryId,
+      spendingChannelId: input.spendingChannelId ?? null,
+      merchantNorm: normalizeMerchant(plan.name), note: "", source: "form" as const,
+    };
+    if (replay) {
+      const ids = await insertChannelAwareTxnsInTransaction(tx, userId, input.batchId, [expenseInput], today);
+      const transactionId = ids[0];
+      const existing = transactionId === undefined ? null : await getInstallmentSettlementByTransaction(tx, userId, transactionId);
+      const expense = transactionId === undefined ? null : await tx.getTxn(userId, transactionId);
+      if (ids.length !== 1 || !existing || existing.planId !== planId || existing.txnDeletedAt !== null ||
+          !expense || expense.type !== "expense" || expense.amount !== input.amount ||
+          existing.amount !== input.amount || expense.date !== input.date || expense.categoryId !== categoryId ||
+          (input.spendingChannelId != null && expense.spendingChannelId !== input.spendingChannelId)) {
+        throw new InstallmentValidationError("batch already used");
+      }
       const settled = await listInstallmentSettlementAllocations(tx, userId, existing.id);
       return {
-        settlementId: existing.id,
-        transactionId,
-        planId,
-        amount: existing.amount,
-        date: existing.date,
+        settlementId: existing.id, transactionId: existing.transactionId, planId,
+        amount: existing.amount, date: existing.date,
         allocations: settled.map((allocation) => ({ rowId: allocation.scheduleId, amount: allocation.amount })),
         replayed: true,
       };
     }
-    if (replay) throw new InstallmentValidationError("batch already used");
+    const bundle = await loadPlanBundle(tx, userId, planId);
+    const allocations = settlementAllocations(bundle.state.rows, bundle.state.payments);
+    await review?.(tx);
+    if (allocations.length === 0) throw new InstallmentValidationError("this plan is already settled");
+    const exact = allocations.reduce((sum, allocation) => sum + allocation.amount, 0);
+    if (exact !== input.amount) {
+      throw new InstallmentValidationError("the payoff amount changed; preview it again");
+    }
+    await expenseCategory(tx, userId, categoryId);
+    const user = await getUser(tx, userId);
+    await ensureSalary(tx, userId, userCycle(today, user), { user });
+
+    const [transactionId] = await insertChannelAwareTxnsInTransaction(tx, userId, input.batchId, [expenseInput], today);
+    if (transactionId === undefined) throw new Error("the payoff expense was not saved");
 
     const settlementId = await insertInstallmentSettlement(tx, userId, { planId, transactionId, amount: input.amount });
     await insertInstallmentSettlementAllocations(

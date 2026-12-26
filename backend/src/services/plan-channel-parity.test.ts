@@ -307,6 +307,8 @@ describe("Plan channel parity (#73)", () => {
     const finding = (await getFindings(db, ownerId, TODAY)).findings.find((f) => f.type === "FixedDrift")!;
     const { action: findingAction } = await runTool("propose_finding_action", { findingKey: finding.key, decision: "dismiss" }, db, ownerId);
 
+    const now = new Date(TODAY + "T10:00:00Z");
+    const nowSec = Math.floor(now.getTime() / 1000);
     const pending = {
       userId: ownerId,
       channel: "telegram" as const,
@@ -318,11 +320,11 @@ describe("Plan channel parity (#73)", () => {
       pendingActions: [fixedAction!, targetAction!, findingAction!],
       evidenceIds: [],
       status: "open" as const,
-      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      expiresAt: nowSec + 3600,
     };
-    await db.telegramStore.savePendingDraft(pending, Math.floor(Date.now() / 1000));
+    await db.telegramStore.savePendingDraft(pending, nowSec);
 
-    const result = await confirmPendingDraft(db, db.telegramStore, ownerId, "123", new Date(TODAY + "T10:00:00Z"));
+    const result = await confirmPendingDraft(db, db.telegramStore, ownerId, "123", now);
     expect(result).toMatchObject({ appliedActionCount: 3 });
 
     expect((await listFixedItems(db, ownerId)).length).toBe(beforeFixed + 1);
