@@ -8,6 +8,8 @@ import { installmentPaymentToken, installmentPlanLifecycleToken } from "./assist
 import { installmentPlanToken, previewInstallmentPlanCreation, previewInstallmentPlanUpdate } from "./installment-plan-preview";
 import { gameyaToken, previewGameyaCreation, previewGameyaPayout, previewGameyaCompletion } from "./gameya-preview";
 import { runChannelLedgerTransaction } from "./channel-ledger";
+import { channelChangeToken, executeChannelChange } from "./channel-change";
+import { ChannelLedgerConflict } from "./channel-ledger";
 import { parseNewGoal } from "./goal-input";
 import type { AgentAction } from "@/ai/tools";
 import type { Db } from "@/db/client";
@@ -58,6 +60,13 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
   const viewer = { authAccountId: `user:${userId}`, userId };
 
   switch (action.kind) {
+    case "change_spending_channels": {
+      if (channelChangeToken(userId, action.input, action.preview) !== action.previewToken) {
+        throw new ChannelLedgerConflict("stale_record", "channel preview changed. Review a new preview.");
+      }
+      await executeChannelChange(db, userId, action.input, action.previewToken, today());
+      return { kind: action.kind };
+    }
     case "create_gameya": {
       await createGameya(db, userId, today(), action.input, async (tx) => {
         const preview = await previewGameyaCreation(tx, userId, action.input);

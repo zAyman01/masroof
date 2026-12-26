@@ -3,6 +3,7 @@ import type { InstallmentPlanPreview, NewInstallmentPlanInput, UpdateInstallment
 import type { PaymentPreviewDto } from "@/services/installments";
 import type { InstallmentLifecycleAction } from "./installment-lifecycle-action";
 import type { GameyaAction } from "./gameya-action";
+import type { ChannelChangeAction } from "./channel-change-action";
 
 export type InstallmentExpenseLinkPreview = PaymentPreviewDto & {
   transactionId: number;
@@ -12,6 +13,7 @@ export type InstallmentExpenseLinkPreview = PaymentPreviewDto & {
 export type TargetKind = "weekly_allowance" | "category_cap" | "goal_boost" | "bill_review";
 
 export type AgentAction =
+  | ChannelChangeAction
   | GameyaAction
   | InstallmentLifecycleAction
   | { kind: "pay_installment"; planId: number; input: { rowId: number; amount: number; date: string; categoryId: number; spendingChannelId: number | null };

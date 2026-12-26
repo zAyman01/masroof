@@ -12,15 +12,17 @@ import { useAppDispatch } from "@/store";
 import { apiSlice } from "@/store/api";
 
 /** The same schedule and purchase facts are shown for both sides of an edit. */
-export function InstallmentSnapshot({ snapshot: s, t, lang }: { snapshot: InstallmentPlanSnapshot; t: Dict; lang: Lang }) {
+export function InstallmentSnapshot({ snapshot: s, t, lang, gameyaFrequency }: {
+  snapshot: InstallmentPlanSnapshot; t: Dict; lang: Lang; gameyaFrequency?: "weekly" | "monthly";
+}) {
   const money = (n: number) => formatMoney(n, lang);
   const date = (d: string) => shortDate(d, lang);
   const rows: [string, string][] = [
     [t.daftarPlanName, s.name],
     [t.daftarPlanCategory, lang === "ar" ? s.categoryNameAr : s.categoryNameEn],
-    [t.daftarPlanAmount, money(s.monthlyAmount)],
+    [gameyaFrequency ? t.gameyaAmount : t.daftarPlanAmount, money(s.monthlyAmount)],
     [t.daftarPlanNextDue, date(s.nextDueDate)],
-    [t.installmentAnchorDay, localDigits(s.anchorDay, lang)],
+    ...(gameyaFrequency === "weekly" ? [] : [[t.installmentAnchorDay, localDigits(s.anchorDay, lang)] as [string, string]]),
     [t.daftarPlanCount, localDigits(s.paymentCount, lang)],
     [t.daftarScheduleTotal, money(s.totalAmount)],
   ];

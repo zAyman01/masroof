@@ -20,6 +20,8 @@ import { parseEntries } from "./parser";
 import type { Draft } from "./postprocess";
 import { daftarTools } from "./daftar-tools";
 import { channelTools } from "./channel-tools";
+import { channelChangeTools } from "./channel-change-tools";
+import type { ChannelChangeInput, ChannelChangePreview } from "../services/channel-change";
 import { debtTools } from "./debt-tools";
 import { installmentPlanTools } from "./installment-plan-tools";
 import { installmentPaymentTools } from "./installment-payment-tools";
@@ -31,6 +33,7 @@ import type { InstallmentPlanPreview } from "../services/installment-plan-previe
 import { memoryTools, type MemoryAction } from "./memory-tools";
 
 export type AgentAction = MemoryAction
+  | { kind: "change_spending_channels"; input: ChannelChangeInput; preview: ChannelChangePreview; previewToken: string }
   | { kind: "create_gameya"; input: GameyaCreationInput; preview: GameyaCreationPreview; previewToken: string }
   | { kind: "record_gameya_payout"; planId: number; input: GameyaPayoutInput; preview: GameyaPayoutPreview; previewToken: string }
   | { kind: "complete_gameya_payout"; planId: number; input: GameyaCompletionInput; preview: GameyaCompletionPreview; previewToken: string }
@@ -1420,6 +1423,7 @@ export const TOOLS: readonly AgentTool[] = [
   ...memoryTools,
   ...daftarTools,
   ...channelTools,
+  ...channelChangeTools,
   ...debtTools,
   parseEntriesTool,
   safeToSpendTool,

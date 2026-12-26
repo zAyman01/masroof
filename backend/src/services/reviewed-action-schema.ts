@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isRealDate } from "../lib/today";
+import { channelChangeInputSchema, channelChangePreviewSchema } from "./channel-change-schema";
 
 // Reviewed actions carry integer piasters, unlike the web form's EGP strings.
 const date = z.string().refine(isRealDate);
@@ -101,6 +102,8 @@ const completionPreview = z.strictObject({ planId: id, planName: z.string().max(
 
 // Add each reviewed action here as its confirmation contract becomes available.
 export const reviewedActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("change_spending_channels"), input: channelChangeInputSchema,
+    preview: channelChangePreviewSchema, previewToken: token }),
   z.strictObject({ kind: z.literal("create_gameya"), input: gameyaInput, preview: gameyaPreview, previewToken: token }),
   z.strictObject({ kind: z.literal("record_gameya_payout"), planId: id, input: payoutInput, preview: payoutPreview, previewToken: token }),
   z.strictObject({ kind: z.literal("complete_gameya_payout"), planId: id, input: completionInput, preview: completionPreview, previewToken: token }),

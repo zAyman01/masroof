@@ -2,10 +2,37 @@ import { formatMoney } from "@masroof/domain/money";
 import type { Draft } from "../ai/postprocess";
 import type { AgentAction } from "../ai/tools";
 import type { DraftEditField } from "./drafts";
+import type { ChannelChangePreview } from "../services/channel-change";
 
 export type TelegramLocale = "ar" | "en";
 
 export type TelegramCategoryLabel = { key: string; kind: string; nameAr?: string; nameEn?: string };
+
+function formatChannelChange(preview: Pick<ChannelChangePreview, "before" | "after"> & Partial<Pick<ChannelChangePreview, "transferBefore" | "transferAfter">>, locale: TelegramLocale): string[] {
+  const ar = locale === "ar";
+  const describe = (snapshot: ChannelChangePreview["before"]) => [
+    `${ar ? "قناة استقبال الدخل" : "Income receiving channel"} · ${snapshot.incomeReceivingChannel ?? "—"}`,
+    ...snapshot.channels.map((channel) => `${channel.name} · ${formatMoney(channel.remaining, locale)}` +
+      (channel.archived ? (ar ? " · مؤرشفة" : " · Archived") : "")),
+    ...snapshot.splits.map((split) => {
+      const destinations = split.destinations.map((destination) => {
+        const share = destination.shareBasisPoints === undefined
+          ? (destination.flatAmount === undefined ? "" : formatMoney(destination.flatAmount, locale))
+          : `${destination.shareBasisPoints / 100}%`;
+        return `${destination.name ?? "—"} ${share}`;
+      });
+      return `${ar ? "توزيع الدخل" : "Income split"} · ${split.source ?? "—"} · ${destinations.join(" · ")}`;
+    }),
+  ].join("\n");
+  const transfer = (value: NonNullable<ChannelChangePreview["transferBefore"]>) =>
+    `${value.from} → ${value.to} · ${formatMoney(value.amount, locale)} · ${value.date}` +
+      (value.note ? ` · ${value.note}` : "");
+  return [
+    ...(preview.transferBefore ? [`${ar ? "التحويل قبل" : "Transfer before"} · ${transfer(preview.transferBefore)}`] : []),
+    ...(preview.transferAfter ? [`${ar ? "التحويل بعد" : "Transfer after"} · ${transfer(preview.transferAfter)}`] : []),
+    ar ? "قبل" : "Before", describe(preview.before), ar ? "بعد" : "After", describe(preview.after),
+  ];
+}
 
 const FIELD_LABELS: Record<DraftEditField, Record<TelegramLocale, string>> = {
   amount: { ar: "المبلغ", en: "amount" },
@@ -78,6 +105,23 @@ export function formatActionLine(
   const ar = locale === "ar";
   const n = index + 1;
   switch (action.kind) {
+    case "change_spending_channels": {
+      const labels: Record<typeof action.input.operation, Record<TelegramLocale, string>> = {
+        transfer: { ar: "تحويل بين القنوات", en: "Transfer between channels" },
+        edit_transfer: { ar: "تعديل تحويل", en: "Edit transfer" },
+        delete_transfer: { ar: "حذف تحويل", en: "Delete transfer" },
+        restore_transfer: { ar: "استعادة تحويل", en: "Restore transfer" },
+        rename: { ar: "إعادة تسمية قناة", en: "Rename channel" },
+        replace: { ar: "تعديل القنوات", en: "Manage channels" },
+        setup: { ar: "إعداد القنوات", en: "Set up channels" },
+        save_split: { ar: "تعديل توزيع الدخل", en: "Save income split" },
+        delete_split: { ar: "حذف توزيع الدخل", en: "Delete income split" },
+      };
+      const p = action.preview;
+      return [`${n}. ${labels[action.input.operation][locale]} · ${p.date}`,
+        ...formatChannelChange(p, locale),
+        ...p.otherCycles.flatMap((cycle) => [cycle.date, ...formatChannelChange(cycle, locale)])].join("\n");
+    }
     case "create_gameya": {
       const p = action.preview.after;
       const money = (value: number) => formatMoney(value, locale);

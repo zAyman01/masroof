@@ -64,8 +64,8 @@ export function GameyaActionCard({ action, t, lang, proposalId, initialStatus, o
   </div>;
 
   const title = creating ? t.gameyaNew : action.kind === "complete_gameya_payout"
-    ? action.input.action === "correct" ? t.gameyaCorrect
-      : action.preview.expectedGross !== null && action.preview.grossReceived < action.preview.expectedGross
+    ? action.input?.action === "correct" ? t.gameyaCorrect
+      : action.preview?.expectedGross != null && action.preview.grossReceived < action.preview.expectedGross
         ? t.gameyaShort : t.gameyaComplete
     : t.gameyaPayout;
   const money = (amount: number) => formatMoney(amount, lang);
@@ -101,7 +101,8 @@ export function GameyaActionCard({ action, t, lang, proposalId, initialStatus, o
       <h2 className="kicker">{title}</h2>
       <p className="text-sm text-ink-2">{t.confirmIntro}</p>
       {ready && <>
-        {action.kind === "create_gameya" && <InstallmentSnapshot snapshot={action.preview.after} t={t} lang={lang} />}
+        {action.kind === "create_gameya" && <InstallmentSnapshot snapshot={action.preview.after} t={t} lang={lang}
+          gameyaFrequency={action.preview.after.frequency} />}
         <dl className="space-y-2 rounded-md border border-dashed border-rule bg-paper-2/60 p-3 text-sm">
           {details.map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-2">
             <dt className="text-ink-2">{label}</dt><dd dir="auto" className="font-semibold text-ink">{value}</dd>

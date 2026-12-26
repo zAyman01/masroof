@@ -37,6 +37,12 @@ Masroof is a personal expense and pay-cycle budgeting assistant. It helps one au
 - Confirmation rechecks the displayed effects and selected inputs within the plan mutation transaction. Changed effects require a new proposal and confirmation. Retrying the same reviewed confirmation does not repeat the mutation.
 - A future-dated linked expense blocks cancellation until its date or link is corrected, or the expense is deleted.
 
+### Spending Channel actions
+
+- Both assistants can propose transfers, transfer edits, deletion and restoration, channel renames and replacement, channel setup, and recurring split changes.
+- Proposals run the manual ledger operations in a transaction that rolls back. The preview shows channel balances, split rules, and affected transfer details. Moving a transfer between cycles also shows the other affected cycle.
+- Confirmation rechecks the reviewed effects under the channel ledger lock. Changed effects require a fresh preview. Invalid destinations and insufficient funds leave the ledger unchanged. Retrying a confirmed proposal does not repeat it.
+
 ### Receipt Photos
 
 - Users can attach up to 3 optional receipt images per message, via chat composer, manual add, or Telegram; the assistant never asks for a receipt photo when none is attached.

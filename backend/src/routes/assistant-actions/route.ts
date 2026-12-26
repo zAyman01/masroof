@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../../auth/middleware";
 import { executeReviewedAction } from "../../services/actions";
 import { DebtConflictError, DebtNotFoundError, DebtValidationError } from "../../services/debts";
-import { isChannelLedgerConflict } from "../../services/channel-ledger";
+import { isChannelLedgerConflict, isChannelTransferValidationError } from "../../services/channel-ledger";
 import { InstallmentConflictError, InstallmentNotFoundError, InstallmentValidationError } from "../../services/installments";
 import { reviewedActionSchema } from "../../services/reviewed-action-schema";
 
@@ -19,7 +19,7 @@ assistantActionsRoute.post("/confirm", async (c) => {
   } catch (error) {
     if (error instanceof DebtConflictError || error instanceof DebtNotFoundError || error instanceof DebtValidationError ||
       error instanceof InstallmentConflictError || error instanceof InstallmentNotFoundError || error instanceof InstallmentValidationError ||
-      isChannelLedgerConflict(error) || error instanceof Error && /Confirmation idempotency key already used/.test(error.message)) {
+      isChannelLedgerConflict(error) || isChannelTransferValidationError(error) || error instanceof Error && /Confirmation idempotency key already used/.test(error.message)) {
       return c.json({ error: "The reviewed action changed or is unavailable. Request a new preview." }, 409);
     }
     throw error;
