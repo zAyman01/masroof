@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { AgentAction, TargetKind } from "@/lib/actions";
+import type { GameyaAction } from "@/lib/gameya-action";
 import { memoryConfirmation } from "@/lib/memory-action";
 import { apiFetch } from "@/lib/api";
 import { catName, type CategoryOption } from "@/lib/category-options";
@@ -26,6 +27,7 @@ import { FinancialActionCard } from "@/components/ask/FinancialActionCard";
 import { InstallmentActionCard } from "@/components/ask/InstallmentActionCard";
 import { InstallmentPaymentCard } from "@/components/ask/InstallmentPaymentCard";
 import { InstallmentLifecycleCard } from "@/components/ask/InstallmentLifecycleCard";
+import { GameyaActionCard } from "@/components/ask/GameyaActionCard";
 
 type CardStatus = "open" | "applying" | "done" | "undone" | "cancelled";
 
@@ -155,6 +157,9 @@ type ActionCardProps = {
 };
 
 export function ActionCard(props: ActionCardProps) {
+  if (props.action.kind === "create_gameya" || props.action.kind === "record_gameya_payout" || props.action.kind === "complete_gameya_payout") {
+    return <GameyaActionCard {...props} action={props.action} />;
+  }
   if (props.action.kind === "settle_installment_plan" || props.action.kind === "cancel_installment_plan" || props.action.kind === "restore_installment_plan") {
     return <InstallmentLifecycleCard {...props} action={props.action} />;
   }
@@ -170,7 +175,7 @@ export function ActionCard(props: ActionCardProps) {
   return <StandardActionCard {...props} action={props.action} />;
 }
 
-type StandardAction = Exclude<AgentAction, { kind: "create_debt" | "pay_debt" | "create_installment_plan" | "update_installment_plan" | "pay_installment" | "link_installment_expense" | "settle_installment_plan" | "cancel_installment_plan" | "restore_installment_plan" }>;
+type StandardAction = Exclude<AgentAction, GameyaAction | { kind: "create_debt" | "pay_debt" | "create_installment_plan" | "update_installment_plan" | "pay_installment" | "link_installment_expense" | "settle_installment_plan" | "cancel_installment_plan" | "restore_installment_plan" }>;
 
 function StandardActionCard({
   action,

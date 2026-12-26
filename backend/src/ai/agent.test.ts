@@ -104,6 +104,10 @@ describe("TOOLS", () => {
         "propose_installment_cancellation",
         "propose_installment_restoration",
         "propose_installment_expense_link",
+        "propose_gameya",
+        "propose_gameya_contribution",
+        "propose_gameya_payout",
+        "propose_gameya_payout_completion",
         "propose_memory_clear",
         "propose_memory_edit",
         "propose_memory_forget",
@@ -122,7 +126,11 @@ describe("TOOLS", () => {
 
   it("every tool result includes evidenceIds", async () => {
     const { createPersonalDebt } = await import("../services/debts");
-    const { createInstallmentPlan, cancelInstallmentPlan } = await import("../services/installments");
+    const { createInstallmentPlan, cancelInstallmentPlan, createGameya, saveGameyaPayout } = await import("../services/installments");
+    const circle = await createGameya(db, userId, TODAY, { name: "Savings circle", frequency: "monthly", regularAmount: 10000,
+      nextDueDate: "2026-12-01", remainingCount: 3, expectedGross: 200000, turnDate: null, requestId: "test-circle" });
+    await saveGameyaPayout(db, userId, circle.id, TODAY, { date: TODAY, amount: 10000, spendingChannelId: null,
+      withheldRowId: null, withheldAmount: 0, requestId: "test-circle-payout" });
     const cancelled = await createInstallmentPlan(db, userId, TODAY, {
       name: "Cancelled plan", monthlyAmount: 10000, nextDueDate: "2026-12-01", paymentsRemaining: 3,
     });
@@ -145,6 +153,10 @@ describe("TOOLS", () => {
       propose_installment_cancellation: { planId: plan.id },
       propose_installment_restoration: { planId: cancelled.id },
       propose_installment_expense_link: { planId: plan.id, rowId: plan.rows[0]!.id, transactionId: linkExpense },
+      propose_gameya: { name: "New circle", frequency: "monthly", regularAmount: 100, nextDueDate: "2026-12-01", remainingCount: 3 },
+      propose_gameya_contribution: { planId: circle.id, date: TODAY },
+      propose_gameya_payout: { planId: circle.id, date: TODAY, amount: 100 },
+      propose_gameya_payout_completion: { planId: circle.id, action: "accept" },
       propose_debt_repayment: { debtId: debt.id, amount: 10, date: TODAY },
       afford_check: { price: 3000 },
       goal_plan: { target: 20000, deadline: "2027-06-30" },

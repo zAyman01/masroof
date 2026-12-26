@@ -29,6 +29,9 @@ Masroof is a personal expense and pay-cycle budgeting assistant. It helps one au
 
 ### Installment plan actions
 
+- Both assistants can propose a Gameya with weekly or monthly contributions, record a contribution as a linked expense, and record or complete a payout. A withheld contribution is selected from the circle's unpaid rows. Expected payout corrections and early completion require confirmation.
+- Gameya proposals use the manual schedule and payment rules. Payouts enter the selected spending channel and withheld contributions count toward the gross payout. A changed preview requires a fresh confirmation.
+
 - The assistants can propose a payoff, cancellation, or restoration of an ordinary installment plan. Each proposal uses the same preview as the manual flow.
 - A payoff records one expense and allocates it to the unpaid rows. Cancellation keeps linked payments and releases unpaid reserves. Restoration resumes the plan's reserves without creating an expense.
 - Confirmation rechecks the displayed effects and selected inputs within the plan mutation transaction. Changed effects require a new proposal and confirmation. Retrying the same reviewed confirmation does not repeat the mutation.

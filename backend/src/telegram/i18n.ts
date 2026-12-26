@@ -78,6 +78,37 @@ export function formatActionLine(
   const ar = locale === "ar";
   const n = index + 1;
   switch (action.kind) {
+    case "create_gameya": {
+      const p = action.preview.after;
+      const money = (value: number) => formatMoney(value, locale);
+      const frequency = p.frequency === "weekly" ? (ar ? "أسبوعي" : "Weekly") : (ar ? "شهري" : "Monthly");
+      return [ar ? `${n}. إنشاء جمعية · ${p.name}` : `${n}. Create Game'ya · ${p.name}`,
+        `${frequency} ${money(p.monthlyAmount)} · ${ar ? p.categoryNameAr : p.categoryNameEn}`,
+        ar ? `${p.paymentCount} مساهمات · الإجمالي ${money(p.totalAmount)}` : `${p.paymentCount} contributions · Total ${money(p.totalAmount)}`,
+        p.expectedGross === null ? (ar ? "القبض المتوقع غير محدد" : "Expected payout unspecified")
+          : `${ar ? "القبض المتوقع" : "Expected payout"} ${money(p.expectedGross)}`,
+        p.turnDate ? `${ar ? "موعد القبض" : "Payout date"} ${p.turnDate}` : "",
+        ...p.rows.map((row) => `${row.dueDate} · ${money(row.plannedAmount)}`)].filter(Boolean).join("\n");
+    }
+    case "record_gameya_payout": {
+      const p = action.preview;
+      const money = (value: number) => formatMoney(value, locale);
+      return [ar ? `${n}. تسجيل قبض جمعية · ${p.planName}` : `${n}. Record Game'ya payout · ${p.planName}`,
+        `${money(p.amount)} · ${p.date} · ${p.channelName ?? (ar ? "بدون قناة" : "Unassigned")}`,
+        p.withheldRowId === null ? "" : `${ar ? "المساهمة المستقطعة" : "Withheld contribution"} ${money(p.withheldAmount)} · ${p.withheldDueDate}`,
+        ar ? `إجمالي المقبوض ${money(p.grossBefore)} ← ${money(p.grossAfter)}` : `Gross received ${money(p.grossBefore)} → ${money(p.grossAfter)}`,
+        p.expectedGross === null ? "" : `${ar ? "المتوقع" : "Expected"} ${money(p.expectedGross)}`,
+        p.receivedAfter ? (ar ? "يكتمل القبض" : "Payout complete") : ""].filter(Boolean).join("\n");
+    }
+    case "complete_gameya_payout": {
+      const p = action.preview;
+      const verb = action.input.action === "correct" ? (ar ? "تصحيح القبض المتوقع" : "Correct expected payout")
+        : (ar ? "تأكيد اكتمال القبض" : "Confirm payout completion");
+      return [`${n}. ${verb} · ${p.planName}`,
+        `${ar ? "المقبوض" : "Received"} ${formatMoney(p.grossReceived, locale)}`,
+        p.expectedGrossAfter === null ? "" : `${ar ? "المتوقع بعد التعديل" : "Expected after"} ${formatMoney(p.expectedGrossAfter, locale)}`,
+        p.receivedAfter ? (ar ? "القبض مكتمل" : "Payout complete") : (ar ? "القبض غير مكتمل" : "Payout incomplete")].filter(Boolean).join("\n");
+    }
     case "settle_installment_plan":
     case "cancel_installment_plan":
     case "restore_installment_plan": {

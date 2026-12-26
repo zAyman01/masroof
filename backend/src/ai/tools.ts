@@ -24,11 +24,16 @@ import { debtTools } from "./debt-tools";
 import { installmentPlanTools } from "./installment-plan-tools";
 import { installmentPaymentTools } from "./installment-payment-tools";
 import { installmentLifecycleTools } from "./installment-lifecycle-tools";
+import { gameyaTools } from "./gameya-tools";
+import type { GameyaCreationPreview, GameyaPayoutPreview, GameyaCompletionPreview, GameyaCreationInput, GameyaPayoutInput, GameyaCompletionInput } from "../services/gameya-preview";
 import type { NewInstallmentPlanInput, UpdateInstallmentPlanInput, PaymentPreview, InstallmentExpenseLinkPreview, SettlePreview, CancellationPreview, RestorePreview } from "../services/installments";
 import type { InstallmentPlanPreview } from "../services/installment-plan-preview";
 import { memoryTools, type MemoryAction } from "./memory-tools";
 
 export type AgentAction = MemoryAction
+  | { kind: "create_gameya"; input: GameyaCreationInput; preview: GameyaCreationPreview; previewToken: string }
+  | { kind: "record_gameya_payout"; planId: number; input: GameyaPayoutInput; preview: GameyaPayoutPreview; previewToken: string }
+  | { kind: "complete_gameya_payout"; planId: number; input: GameyaCompletionInput; preview: GameyaCompletionPreview; previewToken: string }
   | { kind: "settle_installment_plan"; planId: number; input: { date: string; amount: Piasters; categoryId: number; spendingChannelId: number | null }; preview: SettlePreview; previewToken: string }
   | { kind: "cancel_installment_plan"; planId: number; input: { reason: string | null }; preview: CancellationPreview; previewToken: string }
   | { kind: "restore_installment_plan"; planId: number; preview: RestorePreview; previewToken: string }
@@ -1411,6 +1416,7 @@ export const TOOLS: readonly AgentTool[] = [
   ...installmentPlanTools,
   ...installmentPaymentTools,
   ...installmentLifecycleTools,
+  ...gameyaTools,
   ...memoryTools,
   ...daftarTools,
   ...channelTools,

@@ -2,10 +2,11 @@ import { createPersonalDebt, payPersonalDebt } from "./debts";
 import { createGoal } from "./goals";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { createInstallmentPlan, updateInstallmentPlan, InstallmentConflictError, payInstallment, linkInstallmentExpense, previewInstallmentPayment, previewInstallmentExpenseLink,
+import { createGameya, saveGameyaPayout, createInstallmentPlan, updateInstallmentPlan, InstallmentConflictError, payInstallment, linkInstallmentExpense, previewInstallmentPayment, previewInstallmentExpenseLink,
   settleInstallmentPlan, cancelInstallmentPlan, restoreInstallmentPlan, previewInstallmentSettlement, previewInstallmentCancellation, previewInstallmentRestore } from "./installments";
 import { installmentPaymentToken, installmentPlanLifecycleToken } from "./assistant-installment-preview";
 import { installmentPlanToken, previewInstallmentPlanCreation, previewInstallmentPlanUpdate } from "./installment-plan-preview";
+import { gameyaToken, previewGameyaCreation, previewGameyaPayout, previewGameyaCompletion } from "./gameya-preview";
 import { runChannelLedgerTransaction } from "./channel-ledger";
 import { parseNewGoal } from "./goal-input";
 import type { AgentAction } from "@/ai/tools";
@@ -57,6 +58,30 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
   const viewer = { authAccountId: `user:${userId}`, userId };
 
   switch (action.kind) {
+    case "create_gameya": {
+      await createGameya(db, userId, today(), action.input, async (tx) => {
+        const preview = await previewGameyaCreation(tx, userId, action.input);
+        if (!isDeepStrictEqual(preview, action.preview) ||
+          gameyaToken(userId, action.kind, null, action.input, preview) !== action.previewToken) throw new InstallmentConflictError();
+      });
+      return { kind: action.kind };
+    }
+    case "record_gameya_payout": {
+      await saveGameyaPayout(db, userId, action.planId, today(), action.input, async (tx) => {
+        const preview = await previewGameyaPayout(tx, userId, action.planId, action.input, today());
+        if (!isDeepStrictEqual(preview, action.preview) ||
+          gameyaToken(userId, action.kind, action.planId, action.input, preview) !== action.previewToken) throw new InstallmentConflictError();
+      });
+      return { kind: action.kind };
+    }
+    case "complete_gameya_payout": {
+      await saveGameyaPayout(db, userId, action.planId, today(), action.input, async (tx) => {
+        const preview = await previewGameyaCompletion(tx, userId, action.planId, action.input, today());
+        if (!isDeepStrictEqual(preview, action.preview) ||
+          gameyaToken(userId, action.kind, action.planId, action.input, preview) !== action.previewToken) throw new InstallmentConflictError();
+      });
+      return { kind: action.kind };
+    }
     case "settle_installment_plan": {
       const batchId = createHash("sha256").update(creationKey ?? JSON.stringify([userId, action])).digest("hex");
       await settleInstallmentPlan(db, userId, action.planId, { ...action.input, batchId }, today(), async (tx) => {

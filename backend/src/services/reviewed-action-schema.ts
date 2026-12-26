@@ -78,9 +78,32 @@ const cancellationPreview = z.strictObject({
 const restorePreview = z.strictObject({
   ...lifecycle, unpaidAmount: aggregate, overdueAmount: aggregate, becomesCompleted: z.boolean(), rows: z.array(planRow),
 });
+const requestId = z.string().trim().min(1).max(100);
+const gameyaInput = z.strictObject({ name, categoryId: id.optional(), frequency: z.enum(["monthly", "weekly"]),
+  regularAmount: amount, nextDueDate: date, remainingCount: z.number().int().min(1).max(600),
+  expectedGross: amount.nullable(), turnDate: date.nullable(), requestId });
+const gameyaPreview = z.strictObject({ before: z.null(), after: snapshot.extend({
+  frequency: z.enum(["monthly", "weekly"]), expectedGross: amount.nullable(), turnDate: date.nullable(),
+}) });
+const payoutInput = z.strictObject({ date, amount, requestId, spendingChannelId: id.nullable(),
+  withheldRowId: id.nullable(), withheldAmount: nonnegative });
+const payoutPreview = z.strictObject({ planId: id, planName: z.string().max(120), date, amount,
+  withheldRowId: id.nullable(), withheldAmount: nonnegative, spendingChannelId: id.nullable(),
+  expectedGross: amount.nullable(), grossBefore: aggregate, grossAfter: aggregate, receivedAfter: z.boolean(),
+  channelName: z.string().nullable(), withheldDueDate: date.nullable() });
+const completionInput = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("accept") }), z.strictObject({ action: z.literal("complete") }),
+  z.strictObject({ action: z.literal("correct"), expectedGross: amount }),
+]);
+const completionPreview = z.strictObject({ planId: id, planName: z.string().max(120), expectedGross: amount.nullable(),
+  grossReceived: aggregate, received: z.boolean(), action: z.enum(["accept", "complete", "correct"]),
+  expectedGrossAfter: amount.nullable(), receivedAfter: z.boolean() });
 
 // Add each reviewed action here as its confirmation contract becomes available.
 export const reviewedActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("create_gameya"), input: gameyaInput, preview: gameyaPreview, previewToken: token }),
+  z.strictObject({ kind: z.literal("record_gameya_payout"), planId: id, input: payoutInput, preview: payoutPreview, previewToken: token }),
+  z.strictObject({ kind: z.literal("complete_gameya_payout"), planId: id, input: completionInput, preview: completionPreview, previewToken: token }),
   z.strictObject({ kind: z.literal("settle_installment_plan"), planId: id,
     input: z.strictObject({ date, amount, categoryId: id, spendingChannelId: id.nullable() }),
     preview: settlementPreview, previewToken: token }),

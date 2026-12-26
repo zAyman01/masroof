@@ -2,6 +2,7 @@ import type { Piasters } from "@masroof/domain/types";
 import type { InstallmentPlanPreview, NewInstallmentPlanInput, UpdateInstallmentPlanInput } from "./installment-action";
 import type { PaymentPreviewDto } from "@/services/installments";
 import type { InstallmentLifecycleAction } from "./installment-lifecycle-action";
+import type { GameyaAction } from "./gameya-action";
 
 export type InstallmentExpenseLinkPreview = PaymentPreviewDto & {
   transactionId: number;
@@ -11,6 +12,7 @@ export type InstallmentExpenseLinkPreview = PaymentPreviewDto & {
 export type TargetKind = "weekly_allowance" | "category_cap" | "goal_boost" | "bill_review";
 
 export type AgentAction =
+  | GameyaAction
   | InstallmentLifecycleAction
   | { kind: "pay_installment"; planId: number; input: { rowId: number; amount: number; date: string; categoryId: number; spendingChannelId: number | null };
       preview: PaymentPreviewDto; previewToken: string; categoryNameAr?: string; categoryNameEn?: string; channelName?: string | null }
