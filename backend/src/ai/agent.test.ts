@@ -142,7 +142,7 @@ describe("TOOLS", () => {
     const debt = await createPersonalDebt(db, userId, { name: "Test debt", originalAmount: 10000 });
     const [linkExpense] = await insertTxns(db, userId, "test-link", [{ date: TODAY, amount: 1000, type: "expense",
       categoryId: plan.categoryId, merchantNorm: "shop", note: "", source: "form" }]);
-    const firstTxnId = (await listTxns(db, userId, "1900-01-01", "2999-12-31"))[0]!.id;
+    const firstTxnId = (await listTxns(db, userId, "1900-01-01", "2999-12-31")).find((txn) => txn.source !== "salary")!.id;
     const fKey = (await getFindings(db, userId, TODAY)).findings[0]!.key;
     const args: Record<string, unknown> = {
       get_daftar_schedule: { kind: "debt", id: debt.id },
@@ -542,7 +542,7 @@ describe("runAgent", () => {
   });
 
   it("propose_fixed_item, propose_target, propose_profile, and propose_entry_undo emit actions", async () => {
-    const txnId = (await listTxns(db, userId, "1900-01-01", "2999-12-31"))[0]!.id;
+    const txnId = (await listTxns(db, userId, "1900-01-01", "2999-12-31")).find((txn) => txn.source !== "salary")!.id;
     const m = fake([
       [
         call("propose_fixed_item", { name: "Fiber", categoryKey: "internet_mobile", expected: 400 }),
@@ -557,7 +557,7 @@ describe("runAgent", () => {
   });
 
   it("dynamic edit/drop/finding tools emit confirmation actions without mutating the DB", async () => {
-    const txn = (await listTxns(db, userId, "1900-01-01", "2999-12-31"))[0]!;
+    const txn = (await listTxns(db, userId, "1900-01-01", "2999-12-31")).find((txn) => txn.source !== "salary")!;
     const fKey = (await getFindings(db, userId, TODAY)).findings[0]!.key;
     const { insertTarget, listTargets } = await import("../db/repo");
     const targetId = await insertTarget(db, userId, { findingKey: "test:weekly", kind: "weekly_allowance", amount: 150_000, fromCycle: "2026-11-25" });

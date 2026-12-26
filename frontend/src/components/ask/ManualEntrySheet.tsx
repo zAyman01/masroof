@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SpendingChannelPicker, type SpendingChannelOption } from "@/components/SpendingChannelPicker";
-import { type CategoryOption } from "@/lib/category-options";
+import { categoryForType, type CategoryOption } from "@/lib/category-options";
 import { formToDraft, type Draft, type FormFields } from "@/lib/drafts";
 import {
   MAX_RECEIPTS_PER_MESSAGE,
@@ -49,7 +49,7 @@ export function ManualEntrySheet({
   const ids = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const firstOf = (kind: FormFields["type"]) => categories.find((c) => c.kind === kind)?.key ?? "";
+  const firstOf = (kind: FormFields["type"]) => categoryForType(categories, kind);
   const blank = (): FormFields => ({ amount: "", type: "expense", categoryKey: firstOf("expense"), spendingChannelId: defaultChannelId, date: today, note: "" });
   const [form, setForm] = useState<FormFields>(blank);
   const [error, setError] = useState<string | null>(null);

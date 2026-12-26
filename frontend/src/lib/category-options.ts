@@ -17,3 +17,12 @@ export function catName(c: Pick<Category, "nameAr" | "nameEn">, lang: Lang): str
 export function activeCategories(categories: CategoryOption[], kind: "expense" | "income"): CategoryOption[] {
   return categories.filter((c) => c.kind === kind && !c.archived);
 }
+
+/** Keep a compatible selection, or choose an active category for the new type. */
+export function categoryForType(categories: CategoryOption[], kind: "expense" | "income", current?: string): string {
+  const selected = categories.find((c) => c.key === current && c.kind === kind);
+  if (selected) return selected.key;
+  const active = activeCategories(categories, kind);
+  const preferred = kind === "income" ? "salary" : "other";
+  return active.find((c) => c.key === preferred)?.key ?? active[0]?.key ?? "";
+}

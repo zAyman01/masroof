@@ -2,7 +2,7 @@ import { toPiasters } from "@masroof/domain/money";
 import type { Db } from "../db/client";
 import { isRealDate, todayCairo } from "../lib/today";
 import { evidenceStorage } from "../storage";
-import { handleEntries } from "../routes/entries/handler";
+import { saveEntryBatch, SalaryAlreadyRecorded } from "../services/entry-drafts";
 import { executeAgentActions } from "../services/actions";
 import type { Draft, Flag } from "../ai/postprocess";
 import type { PendingDraftRecord, TelegramStore } from "./store";
@@ -200,51 +200,35 @@ export async function confirmPendingDraft(
   if (!locked) return null;
 
   try {
-    let savedIds: number[] = [];
-    if (locked.editedDrafts.length > 0) {
-      const response = await handleEntries(
-        new Request("http://telegram.local/api/entries", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
+    const result = await db.transaction(async (tx) => {
+      await tx.lockUserForChannelMutation(userId);
+      let savedIds: number[] = [];
+      if (locked.editedDrafts.length > 0) {
+        try {
+          savedIds = await saveEntryBatch(tx, userId, {
             batchId: locked.batchId,
             source: locked.source,
             entries: locked.editedDrafts,
             corrected: computeCorrected(locked.originalDrafts, locked.editedDrafts),
             evidenceIds: locked.evidenceIds,
-          }),
-        }),
-        userId,
-        { getDb: async () => db, now: () => now },
-      );
-      if (response.status === 409 && (await response.json()).code === "salary_already_recorded") {
-        throw new DuplicateSalaryError();
+          }, now);
+        } catch (error) {
+          if (error instanceof SalaryAlreadyRecorded) throw new DuplicateSalaryError();
+          throw error;
+        }
       }
-      if (!response.ok) throw new Error("telegram confirmation rejected");
-      const saved = (await response.json()) as { ids?: unknown };
-      if (!Array.isArray(saved.ids) || !saved.ids.every((id) => Number.isSafeInteger(id))) {
-        throw new Error("telegram confirmation response invalid");
-      }
-      savedIds = saved.ids as number[];
-    }
-
-    let appliedActionCount = 0;
-    let deletedEntryIds: number[] = [];
-    let languageChangedTo: "ar" | "en" | undefined;
-    if (locked.pendingActions.length > 0) {
-      const actionResult = await executeAgentActions(db, userId, locked.pendingActions, now, locked.batchId);
-      appliedActionCount = actionResult.results.length;
-      deletedEntryIds = actionResult.deletedEntryIds;
-      languageChangedTo = actionResult.languageChangedTo;
-    }
+      const actions = await executeAgentActions(tx, userId, locked.pendingActions, now, locked.batchId);
+      return { savedIds, appliedActionCount: actions.results.length, deletedEntryIds: actions.deletedEntryIds,
+        languageChangedTo: actions.languageChangedTo };
+    });
 
     await store.updatePendingDraft(
       userId,
       address,
-      { status: "saved", savedIds, deletedEntryIds },
+      { status: "saved", savedIds: result.savedIds, deletedEntryIds: result.deletedEntryIds },
       nowSec,
     );
-    return { savedIds, appliedActionCount, deletedEntryIds, languageChangedTo };
+    return result;
   } catch (error) {
     await store.updatePendingDraft(userId, address, { status: "open" }, nowSec);
     throw error;

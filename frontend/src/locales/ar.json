@@ -454,6 +454,7 @@
   "actionTargetKindLabel": "نوع الحد",
   "actionFindingActionLabel": "الإجراء",
   "actionMerchantLabel": "المكان / التاجر",
+  "actionNoteChanged": "الملاحظة هتتغير.",
   "actionAppliedStamp": "اتنفّذ",
   "goalsTitle": "الأهداف",
   "goalsIntro": "حط هدف وميعاد، ونقولك محتاج تحوّش كام في الشهر وده ماشي مع فايضك ولا لأ.",

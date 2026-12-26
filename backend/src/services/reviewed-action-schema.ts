@@ -102,6 +102,13 @@ const completionPreview = z.strictObject({ planId: id, planName: z.string().max(
 
 // Add each reviewed action here as its confirmation contract becomes available.
 export const reviewedActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("edit_entry"), entryId: id, expectedRevision: id, date, amount,
+    type: z.enum(["expense", "income"]), categoryKey: z.string().min(1).max(60),
+    merchantNorm: z.string().max(60), note: z.string().max(200),
+    previous: z.strictObject({ date, amount, type: z.enum(["expense", "income"]),
+      categoryKey: z.string().min(1).max(60), merchantNorm: z.string().max(60), note: z.string().max(200) }) }),
+  z.strictObject({ kind: z.literal("delete_entry"), entryId: id, expectedRevision: id, date, amount,
+    merchantNorm: z.string().max(60), note: z.string().max(200), categoryKey: z.string().max(60).nullable() }),
   z.strictObject({ kind: z.literal("change_spending_channels"), input: channelChangeInputSchema,
     preview: channelChangePreviewSchema, previewToken: token }),
   z.strictObject({ kind: z.literal("create_gameya"), input: gameyaInput, preview: gameyaPreview, previewToken: token }),

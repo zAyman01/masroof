@@ -14,7 +14,10 @@ import { parseNewGoal } from "./goal-input";
 import type { AgentAction } from "@/ai/tools";
 import type { Db } from "@/db/client";
 import { todayCairo } from "@/lib/today";
-import { handleDeleteEntry, handlePatchEntry } from "@/routes/entries/[id]/handler";
+import { getTxn } from "@/db/repo";
+import { getCategories } from "@/db/categories";
+import { applyEntryEdit, EntryNotFound } from "./entry-edit";
+import { deleteChannelAwareTxn } from "./channel-ledger";
 import { handleFindings } from "@/routes/findings/handler";
 import { handleDeleteGoal, handlePatchGoal } from "@/routes/goals/handler";
 import { handleDeleteFixedItem, handlePatchProfile, handlePostFixedItem } from "@/routes/settings/handler";
@@ -284,28 +287,33 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
       };
     }
     case "edit_entry": {
-      const res = await handlePatchEntry(
-        jsonReq(
-          {
-            amount: piastersToEgpString(action.amount),
-            type: action.type,
-            categoryKey: action.categoryKey,
-            date: action.date,
-            merchantNorm: action.merchantNorm,
-            note: action.note,
-          },
-          "PATCH",
-        ),
-        String(action.entryId),
-        userId,
-        { getDb },
-      );
-      await assertOk(res, action.kind);
+      await db.transaction(async (tx) => {
+        await tx.lockUserForChannelMutation(userId);
+        const existing = await getTxn(tx, userId, action.entryId);
+        if (!existing) throw new EntryNotFound("entry not found");
+        const category = (await getCategories(tx, userId)).find(c => c.id === existing.categoryId);
+        if (!category || !isDeepStrictEqual(action.previous, {
+          date: existing.date, amount: existing.amount, type: existing.type, categoryKey: category.key,
+          merchantNorm: existing.merchantNorm, note: existing.note,
+        })) throw new ChannelLedgerConflict("stale_record", "entry changed; review again");
+        await applyEntryEdit({
+          tx, userId, id: action.entryId, existing, today: today(),
+          edit: { amount: action.amount, type: action.type, categoryKey: action.categoryKey,
+            date: action.date, merchantNorm: action.merchantNorm, note: action.note,
+            expectedRevision: action.expectedRevision },
+        });
+      });
       return { kind: action.kind };
     }
     case "delete_entry": {
-      const res = await handleDeleteEntry(String(action.entryId), userId, { getDb });
-      await assertOk(res, action.kind);
+      await db.transaction(async (tx) => {
+        await tx.lockUserForChannelMutation(userId);
+        const existing = await tx.getTxnChannelState(userId, action.entryId);
+        if (!existing || existing.deletedAt !== null || existing.revision !== action.expectedRevision) {
+          throw new ChannelLedgerConflict("stale_record", "entry changed; review again");
+        }
+        if (!(await deleteChannelAwareTxn(tx, userId, action.entryId))) throw new EntryNotFound("entry not found");
+      });
       return { kind: action.kind, deletedEntryId: action.entryId };
     }
     case "finding_action": {

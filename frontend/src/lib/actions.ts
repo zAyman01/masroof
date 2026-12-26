@@ -70,6 +70,7 @@ export type AgentAction =
   | {
       kind: "delete_entry";
       entryId: number;
+      expectedRevision: number;
       date: string;
       amount: Piasters;
       merchantNorm: string;
@@ -79,6 +80,8 @@ export type AgentAction =
   | {
       kind: "edit_entry";
       entryId: number;
+      expectedRevision: number;
+      previous: { date: string; amount: Piasters; type: "expense" | "income"; categoryKey: string; merchantNorm: string; note: string };
       date: string;
       amount: Piasters;
       type: "expense" | "income";

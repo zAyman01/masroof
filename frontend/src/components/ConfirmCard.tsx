@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SpendingChannelPicker, type SpendingChannelOption } from "@/components/SpendingChannelPicker";
-import { type CategoryOption } from "@/lib/category-options";
+import { categoryForType, type CategoryOption } from "@/lib/category-options";
 import {
   buildEntriesPayload,
   egpTextToPiasters,
@@ -98,11 +98,7 @@ export function ConfirmCard({
   }
 
   function changeType(row: Row, type: Draft["type"]) {
-    const ok = categories.some((c) => c.key === row.draft.categoryKey && c.kind === type);
-    const fallback =
-      categories.find((c) => c.kind === type && (type === "income" ? c.key === "salary" : c.key === "other")) ??
-      categories.find((c) => c.kind === type);
-    patch(row.draft.draftId, { type, categoryKey: ok ? row.draft.categoryKey : (fallback?.key ?? row.draft.categoryKey) });
+    patch(row.draft.draftId, { type, categoryKey: categoryForType(categories, type, row.draft.categoryKey) });
   }
 
   async function confirm() {

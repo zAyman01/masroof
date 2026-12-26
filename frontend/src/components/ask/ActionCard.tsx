@@ -3,8 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckIcon, Trash2Icon, Undo2Icon } from "lucide-react";
-import { toast } from "sonner";
+import { CheckIcon, Trash2Icon } from "lucide-react";
 import { Stamp } from "@/components/motion/Stamp";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { Button } from "@/components/ui/button";
@@ -17,18 +16,19 @@ import { memoryConfirmation } from "@/lib/memory-action";
 import { apiFetch } from "@/lib/api";
 import { catName, type CategoryOption } from "@/lib/category-options";
 import { egpTextToPiasters, piastersToEgpText } from "@/lib/drafts";
-import { localDigits, shortDate, type Dict, type Lang } from "@/lib/i18n";
+import { type Dict, type Lang } from "@/lib/i18n";
 import { applyLang, writeLangCookie } from "@/lib/lang-client";
 import { formatMoney } from "@masroof/domain/money";
 import { normalizeDigits } from "@masroof/domain/text";
 import { useAppDispatch, setLang } from "@/store";
-import { apiSlice, useRestoreEntryMutation } from "@/store/api";
+import { apiSlice } from "@/store/api";
 import { FinancialActionCard } from "@/components/ask/FinancialActionCard";
 import { InstallmentActionCard } from "@/components/ask/InstallmentActionCard";
 import { InstallmentPaymentCard } from "@/components/ask/InstallmentPaymentCard";
 import { InstallmentLifecycleCard } from "@/components/ask/InstallmentLifecycleCard";
 import { GameyaActionCard } from "@/components/ask/GameyaActionCard";
 import { ChannelChangeCard } from "@/components/ask/ChannelChangeCard";
+import { LedgerActionCard } from "@/components/ask/LedgerActionCard";
 
 type CardStatus = "open" | "applying" | "done" | "undone" | "cancelled";
 
@@ -87,10 +87,6 @@ function titleFor(action: StandardAction, t: Dict): string {
       return t.actionDeleteTargetTitle;
     case "update_profile":
       return t.actionProfileTitle;
-    case "delete_entry":
-      return t.actionDeleteEntryTitle;
-    case "edit_entry":
-      return t.actionEditEntryTitle;
     case "finding_action":
       return t.actionFindingTitle;
   }
@@ -123,10 +119,6 @@ function doneCopy(action: StandardAction, t: Dict): { text: string; href: string
       return { text: t.actionDoneTargetDeleted, href: "/insights", linkLabel: t.actionViewInsights };
     case "finding_action":
       return { text: t.actionDoneFinding, href: "/insights", linkLabel: t.actionViewInsights };
-    case "delete_entry":
-      return { text: t.actionDoneDeleted, href: "/ledger", linkLabel: t.viewAllRecords };
-    case "edit_entry":
-      return { text: t.actionDoneEdited, href: `/ledger#txn-${action.entryId}`, linkLabel: t.viewAllRecords };
   }
 }
 
@@ -158,6 +150,9 @@ type ActionCardProps = {
 };
 
 export function ActionCard(props: ActionCardProps) {
+  if (props.action.kind === "edit_entry" || props.action.kind === "delete_entry") {
+    return <LedgerActionCard {...props} action={props.action} />;
+  }
   if (props.action.kind === "change_spending_channels") {
     return <ChannelChangeCard {...props} action={props.action} />;
   }
@@ -179,7 +174,7 @@ export function ActionCard(props: ActionCardProps) {
   return <StandardActionCard {...props} action={props.action} />;
 }
 
-type StandardAction = Exclude<AgentAction, GameyaAction | { kind: "change_spending_channels" | "create_debt" | "pay_debt" | "create_installment_plan" | "update_installment_plan" | "pay_installment" | "link_installment_expense" | "settle_installment_plan" | "cancel_installment_plan" | "restore_installment_plan" }>;
+type StandardAction = Exclude<AgentAction, GameyaAction | { kind: "edit_entry" | "delete_entry" | "change_spending_channels" | "create_debt" | "pay_debt" | "create_installment_plan" | "update_installment_plan" | "pay_installment" | "link_installment_expense" | "settle_installment_plan" | "cancel_installment_plan" | "restore_installment_plan" }>;
 
 function StandardActionCard({
   action,
@@ -207,8 +202,6 @@ function StandardActionCard({
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const goalRequestKey = useRef<string | null>(null);
-  const undoing = useRef(false);
-  const [restoreEntry] = useRestoreEntryMutation();
 
   const [memoryText, setMemoryText] = useState(action.kind === "memory_save" || action.kind === "memory_update" ? action.text : "");
 
@@ -256,29 +249,10 @@ function StandardActionCard({
     action.kind === "update_profile" && action.language !== undefined ? action.language : lang,
   );
 
-  // Edit entry state
-  const [entryAmount, setEntryAmount] = useState(action.kind === "edit_entry" ? piastersToEgpText(action.amount) : "");
-  const [entryType, setEntryType] = useState<"expense" | "income">(action.kind === "edit_entry" ? action.type : "expense");
-  const [entryCat, setEntryCat] = useState(action.kind === "edit_entry" ? action.categoryKey : (expenseCats[0]?.key ?? "other"));
-  const [entryDate, setEntryDate] = useState(action.kind === "edit_entry" ? action.date : today);
-  const [entryMerchant, setEntryMerchant] = useState(action.kind === "edit_entry" ? action.merchantNorm : "");
-  const [entryNote, setEntryNote] = useState(action.kind === "edit_entry" ? action.note : "");
-
   // Finding action state
   const [findingAmount, setFindingAmount] = useState(
     action.kind === "finding_action" && action.amount != null ? piastersToEgpText(action.amount) : "",
   );
-
-  function changeEntryType(nextType: "expense" | "income") {
-    setEntryType(nextType);
-    const valid = categories.some((c) => c.key === entryCat && c.kind === nextType);
-    if (!valid) {
-      const fallback =
-        categories.find((c) => c.kind === nextType && (nextType === "income" ? c.key === "salary" : c.key === "other")) ??
-        categories.find((c) => c.kind === nextType);
-      if (fallback) setEntryCat(fallback.key);
-    }
-  }
 
   async function confirm() {
     if (inFlight.current || status !== "open") return;
@@ -370,22 +344,6 @@ function StandardActionCard({
       url = "/api/settings/profile";
       method = "PATCH";
       body = patch;
-    } else if (action.kind === "delete_entry") {
-      url = `/api/entries/${action.entryId}`;
-      method = "DELETE";
-    } else if (action.kind === "edit_entry") {
-      if (egpTextToPiasters(entryAmount) === null) return setError(t.errAmount);
-      if (!entryDate || entryDate > today) return setError(t.flagDateOutOfRange);
-      url = `/api/entries/${action.entryId}`;
-      method = "PATCH";
-      body = {
-        amount: egpOut(entryAmount),
-        type: entryType,
-        categoryKey: entryCat,
-        date: entryDate,
-        merchantNorm: entryMerchant.trim(),
-        note: entryNote.trim(),
-      };
     } else if (action.kind === "delete_goal") {
       url = `/api/goals/${action.goalId}`;
       method = "DELETE";
@@ -456,20 +414,6 @@ function StandardActionCard({
     }
   }
 
-  async function undoDelete() {
-    if (action.kind !== "delete_entry" || undoing.current) return;
-    undoing.current = true;
-    try {
-      // The mutation invalidates the Ledger tag, so the restored entry shows up again.
-      await restoreEntry({ id: action.entryId }).unwrap();
-      setStatus("undone");
-      onStatusChange?.("undone");
-    } catch {
-      toast.error(t.restoreFailed);
-      undoing.current = false;
-    }
-  }
-
   useEffect(() => {
     if (status === "open") {
       registerConfirm?.(() => {
@@ -507,19 +451,9 @@ function StandardActionCard({
           </Stamp>
         </span>
         <p className="text-sm font-medium text-green">{info.text}</p>
-        {action.kind === "delete_entry" ? (
-          <Button type="button" variant="ghost" size="sm" className="h-11" onClick={() => void undoDelete()}>
-            <Undo2Icon className="rtl:-scale-x-100" aria-hidden />
-            {t.undo}
-          </Button>
-        ) : (
-          <Link
-            href={info.href}
-            className="text-sm font-bold text-blue underline decoration-margin/60 underline-offset-4 hover:decoration-2"
-          >
-            {info.linkLabel}
-          </Link>
-        )}
+        <Link href={info.href} className="text-sm font-bold text-blue underline decoration-margin/60 underline-offset-4 hover:decoration-2">
+          {info.linkLabel}
+        </Link>
       </div>
     );
   }
@@ -743,85 +677,6 @@ function StandardActionCard({
           </div>
         )}
 
-        {action.kind === "edit_entry" && (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor={fid("eamt")}>{t.amount}</Label>
-              <Input
-                id={fid("eamt")}
-                className="num h-11 font-semibold"
-                inputMode="decimal"
-                placeholder={t.placeholderAmount}
-                value={entryAmount}
-                disabled={busy}
-                onChange={(e) => setEntryAmount(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={fid("etype")}>{t.type}</Label>
-              <NativeSelect
-                id={fid("etype")}
-                value={entryType}
-                disabled={busy}
-                onChange={(e) => changeEntryType(e.target.value as "expense" | "income")}
-              >
-                <option value="expense">{t.typeExpense}</option>
-                <option value="income">{t.typeIncome}</option>
-              </NativeSelect>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={fid("ecat")}>{t.category}</Label>
-              <CategoryPicker
-                id={fid("ecat")}
-                t={t}
-                lang={lang}
-                categories={categories}
-                value={entryCat}
-                onChange={setEntryCat}
-                kind={entryType}
-                nature="variable"
-                disabled={busy}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={fid("edate")}>{t.date}</Label>
-              <Input
-                id={fid("edate")}
-                type="date"
-                className="num h-11"
-                value={entryDate}
-                max={today}
-                disabled={busy}
-                onChange={(e) => setEntryDate(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={fid("emerch")}>{t.actionMerchantLabel}</Label>
-              <Input
-                id={fid("emerch")}
-                className="h-11"
-                placeholder={t.placeholderMerchant}
-                maxLength={60}
-                value={entryMerchant}
-                disabled={busy}
-                onChange={(e) => setEntryMerchant(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={fid("enote")}>{t.note}</Label>
-              <Input
-                id={fid("enote")}
-                className="h-11"
-                placeholder={t.placeholderNote}
-                maxLength={200}
-                value={entryNote}
-                disabled={busy}
-                onChange={(e) => setEntryNote(e.target.value)}
-              />
-            </div>
-          </div>
-        )}
-
         {(action.kind === "memory_save" || action.kind === "memory_update") && (
           <div className="space-y-2">
             {action.kind === "memory_update" && <p dir="auto" className="text-sm text-ink-2">{action.oldText}</p>}
@@ -833,21 +688,6 @@ function StandardActionCard({
         )}
         {action.kind === "memory_delete" && <p dir="auto" className="text-sm">{action.text}</p>}
         {action.kind === "memory_clear" && <p className="text-sm">{t.memoryConfirmClear} ({action.count})</p>}
-
-        {action.kind === "delete_entry" && (
-          <div className="space-y-2 rounded-md border border-dashed border-rule bg-paper-2/60 p-3 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="font-semibold text-ink">
-                {action.note || action.merchantNorm || catLabel(action.categoryKey) || t.entryN}
-              </span>
-              <span className="num font-bold text-margin">{formatMoney(action.amount, lang)}</span>
-            </div>
-            <p className="num text-xs text-ink-2">
-              {shortDate(action.date, lang)} · #{localDigits(action.entryId, lang)}
-            </p>
-            <p className="text-xs text-ink-2">{t.actionDeleteConfirmNote}</p>
-          </div>
-        )}
 
         {action.kind === "delete_goal" && (
           <div className="space-y-2 rounded-md border border-dashed border-rule bg-paper-2/60 p-3 text-sm">

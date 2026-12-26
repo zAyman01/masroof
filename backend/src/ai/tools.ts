@@ -8,7 +8,7 @@ import { affordCheck, goalPlan, safeToSpend } from "@masroof/domain/formulas";
 import { divRoundHalfUp, toPiasters } from "@masroof/domain/money";
 import { detectRecurring } from "@masroof/domain/recurring";
 import type { LedgerSnapshot } from "@masroof/domain/snapshot";
-import { foldText, normalizeMerchant } from "@masroof/domain/text";
+import { foldText, normalizeDigits, normalizeMerchant } from "@masroof/domain/text";
 import type { Category, Piasters, Txn } from "@masroof/domain/types";
 import { getFindings } from "../services/coach";
 import { buildSnapshot } from "../services/ledger";
@@ -31,6 +31,7 @@ import type { GameyaCreationPreview, GameyaPayoutPreview, GameyaCompletionPrevie
 import type { NewInstallmentPlanInput, UpdateInstallmentPlanInput, PaymentPreview, InstallmentExpenseLinkPreview, SettlePreview, CancellationPreview, RestorePreview } from "../services/installments";
 import type { InstallmentPlanPreview } from "../services/installment-plan-preview";
 import { memoryTools, type MemoryAction } from "./memory-tools";
+import { isInvalidEntry, resolveEntryCategory } from "../services/entry-edit";
 
 export type AgentAction = MemoryAction
   | { kind: "change_spending_channels"; input: ChannelChangeInput; preview: ChannelChangePreview; previewToken: string }
@@ -88,6 +89,7 @@ export type AgentAction = MemoryAction
   | {
       kind: "delete_entry";
       entryId: number;
+      expectedRevision: number;
       date: string;
       amount: Piasters;
       merchantNorm: string;
@@ -97,6 +99,8 @@ export type AgentAction = MemoryAction
   | {
       kind: "edit_entry";
       entryId: number;
+      expectedRevision: number;
+      previous: { date: string; amount: Piasters; type: "expense" | "income"; categoryKey: string | null; merchantNorm: string; note: string };
       date: string;
       amount: Piasters;
       type: "expense" | "income";
@@ -629,6 +633,7 @@ const searchRecordsTool = defineTool({
     filters: z
       .strictObject({
         category: z.string().optional(),
+        query: z.string().trim().min(1).max(NOTE_MAX).optional(),
         merchant: z.string().trim().min(1).max(MERCHANT_MAX).optional(),
         from: date.optional(),
         to: date.optional(),
@@ -646,6 +651,7 @@ const searchRecordsTool = defineTool({
         type: "object",
         properties: {
           category: { type: "string", description: "Category key." },
+          query: { type: "string", description: "Text in merchant or either category name. Private notes are excluded." },
           merchant: { type: "string", description: "Part of the merchant name." },
           from: { type: "string", description: "First date, YYYY-MM-DD." },
           to: { type: "string", description: "Last date, YYYY-MM-DD." },
@@ -666,12 +672,27 @@ const searchRecordsTool = defineTool({
     const cats = await getCategories(ctx.db, ctx.userId);
     const byId = new Map(cats.map((c) => [c.id, c]));
     const cat = f.category ? cats.find((c) => c.key === f.category) : undefined;
+    if (f.category && !cat) return { error: "Unknown category.", evidenceIds: [] };
+    if ((f.from && !isRealDate(f.from)) || (f.to && !isRealDate(f.to)) || (f.from && f.to && f.from > f.to)) {
+      return { error: "Invalid date range.", evidenceIds: [] };
+    }
+    if (f.minAmount !== undefined && f.maxAmount !== undefined && f.minAmount > f.maxAmount) {
+      return { error: "Invalid amount range.", evidenceIds: [] };
+    }
     const type = f.type ?? cat?.kind ?? "expense";
     const merchant = f.merchant ? normalizeMerchant(f.merchant) : undefined;
-    const matches = (await listTxns(ctx.db, ctx.userId, f.from ?? "0000-01-01", f.to ?? ctx.today))
+    const foldQuery = (s: string) => foldText(normalizeDigits(s));
+    const query = f.query ? foldQuery(f.query) : undefined;
+    const matches = (await listTxns(ctx.db, ctx.userId, f.from ?? "0000-01-01", f.to ?? "9999-12-31"))
       .filter((t) => type === "all" || t.type === type)
       .filter((t) => cat === undefined || t.categoryId === cat.id)
       .filter((t) => merchant === undefined || t.merchantNorm.includes(merchant))
+      .filter((t) => {
+        if (!query) return true;
+        const category = byId.get(t.categoryId);
+        return [t.merchantNorm, category?.nameAr ?? "", category?.nameEn ?? ""]
+          .some((value) => foldQuery(value).includes(query));
+      })
       .filter((t) => f.minAmount === undefined || t.amount >= f.minAmount)
       .filter((t) => f.maxAmount === undefined || t.amount <= f.maxAmount)
       .sort((x, y) => (x.date === y.date ? y.id - x.id : x.date < y.date ? 1 : -1));
@@ -1051,12 +1072,15 @@ const proposeEntryUndoTool = defineTool({
   async run(ctx, { entryId }) {
     const locale = ctx.locale ?? "ar";
     // One row by id, not the user's whole history read into memory.
+    const state = await ctx.db.getTxnChannelState(ctx.userId, entryId);
     const match = await getTxn(ctx.db, ctx.userId, entryId);
-    if (!match) return { error: "Entry not found.", evidenceIds: [] };
+    if (!state || !match) return { error: "Entry not found.", evidenceIds: [] };
+    if (match.source === "salary") return { error: "Manage regular income in Channels.", evidenceIds: [] };
     const cat = (await getCategories(ctx.db, ctx.userId)).find((c) => c.id === match.categoryId);
     ctx.onAction?.({
       kind: "delete_entry",
       entryId: match.id,
+      expectedRevision: state.revision,
       date: match.date,
       amount: match.amount,
       merchantNorm: match.merchantNorm,
@@ -1105,7 +1129,7 @@ const proposeEntryEditTool = defineTool({
       amount: { type: "number", description: "New amount in EGP." },
       type: { type: "string", enum: ["expense", "income"], description: "Entry type." },
       categoryKey: { type: "string", description: "Category key matching the entry type." },
-      date: { type: "string", description: "New date YYYY-MM-DD (not in the future)." },
+      date: { type: "string", description: "New date YYYY-MM-DD." },
       merchantNorm: { type: "string", description: "Updated merchant/place text." },
       note: { type: "string", description: "Updated note text." },
     },
@@ -1114,33 +1138,38 @@ const proposeEntryEditTool = defineTool({
   async run(ctx, args) {
     const locale = ctx.locale ?? "ar";
     // One row by id, not the user's whole history read into memory.
+    const state = await ctx.db.getTxnChannelState(ctx.userId, args.entryId);
     const match = await getTxn(ctx.db, ctx.userId, args.entryId);
-    if (!match) return { error: "Entry not found. Call search_records first.", evidenceIds: [] };
-    if (args.date !== undefined && (!isRealDate(args.date) || args.date > ctx.today)) {
-      return { error: "Date must be a real YYYY-MM-DD calendar date on or before today.", evidenceIds: [] };
+    if (!state || !match) return { error: "Entry not found. Call search_records first.", evidenceIds: [] };
+    if (match.source === "salary") return { error: "Manage regular income in Channels.", evidenceIds: [] };
+    if (args.date !== undefined && !isRealDate(args.date)) {
+      return { error: "Date must be a real YYYY-MM-DD calendar date.", evidenceIds: [] };
     }
     const cats = await getCategories(ctx.db, ctx.userId);
-    const curCat = cats.find((c) => c.id === match.categoryId);
     const nextType = args.type ?? match.type;
-    let nextCat = args.categoryKey !== undefined ? cats.find((c) => c.key === args.categoryKey) : curCat;
-    if (args.categoryKey !== undefined && (!nextCat || nextCat.kind !== nextType)) {
-      return { error: "Category does not match the entry type.", evidenceIds: [] };
+    let nextCat;
+    try {
+      nextCat = resolveEntryCategory(cats, match, args);
+    } catch (error) {
+      if (!isInvalidEntry(error)) throw error;
+      return { error: (error as Error).message, evidenceIds: [] };
     }
-    if (!nextCat || nextCat.kind !== nextType) {
-      nextCat =
-        cats.find((c) => c.kind === nextType && (nextType === "income" ? c.key === "salary" : c.key === "other")) ??
-        cats.find((c) => c.kind === nextType);
-    }
-    if (!nextCat) return { error: "Category not found.", evidenceIds: [] };
 
     const nextAmount = args.amount ?? match.amount;
     const nextDate = args.date ?? match.date;
     const nextMerchant = args.merchantNorm !== undefined ? normalizeMerchant(args.merchantNorm) : match.merchantNorm;
-    const nextNote = args.note ?? match.note;
+    const nextNote = args.note === undefined ? match.note : (ctx.restore?.(args.note) ?? args.note);
+    if (nextNote.length > NOTE_MAX) return { error: "Note must be at most 200 characters.", evidenceIds: [] };
 
     ctx.onAction?.({
       kind: "edit_entry",
       entryId: match.id,
+      expectedRevision: state.revision,
+      previous: {
+        date: match.date, amount: match.amount, type: match.type,
+        categoryKey: cats.find((c) => c.id === match.categoryId)?.key ?? null,
+        merchantNorm: match.merchantNorm, note: match.note,
+      },
       date: nextDate,
       amount: nextAmount,
       type: nextType,

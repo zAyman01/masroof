@@ -173,6 +173,10 @@ describe("executeAgentAction", () => {
       {
         kind: "edit_entry",
         entryId: existingTxn.id,
+        expectedRevision: (await db.getTxnChannelState(userId, existingTxn.id))!.revision,
+        previous: { date: existingTxn.date, amount: existingTxn.amount, type: existingTxn.type,
+          categoryKey: (await getCategories(db, userId)).find(c => c.id === existingTxn.categoryId)!.key,
+          merchantNorm: existingTxn.merchantNorm, note: existingTxn.note },
         date: existingTxn.date,
         amount: 33_300,
         type: "expense",
@@ -191,6 +195,7 @@ describe("executeAgentAction", () => {
       {
         kind: "delete_entry",
         entryId: existingTxn.id,
+        expectedRevision: (await db.getTxnChannelState(userId, existingTxn.id))!.revision,
         date: existingTxn.date,
         amount: 33_300,
         merchantNorm: "Metro",

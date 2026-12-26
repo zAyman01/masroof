@@ -54,7 +54,9 @@ Masroof is a personal expense and pay-cycle budgeting assistant. It helps one au
 
 ### Ledger / Dashboard / Insights
 
-- Ledger shows saved records, newest first, and supports delete/undo.
+- Ledger shows saved records, newest first, with calendar navigation, editing, and delete/undo. The manual screen filters the pages it has loaded.
+- Both assistants can search the user's full saved history by category, merchant, dates, amounts, and type. Text search matches merchant and category names. Private notes are excluded from assistant search and require a separate note read.
+- Assistant edits and deletions require confirmation and carry the record revision. Edits use the same category and linked-payment rules as manual edits. Changing an entry's type requires a matching category.
 - Dashboard summarizes the current pay cycle, safe-to-spend, category totals, and recent records.
 - Insights and agent answers must cite/derive numbers from tool or stored data, not guess.
 

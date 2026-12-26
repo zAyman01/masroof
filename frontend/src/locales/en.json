@@ -454,6 +454,7 @@
   "actionTargetKindLabel": "Target type",
   "actionFindingActionLabel": "Action",
   "actionMerchantLabel": "Merchant / place",
+  "actionNoteChanged": "The note will change.",
   "actionAppliedStamp": "Done",
   "goalsTitle": "Goals",
   "goalsIntro": "Set a goal and a date, and see how much to put aside each month and whether it fits your surplus.",

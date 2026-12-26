@@ -6,6 +6,7 @@ import { DebtConflictError, DebtNotFoundError, DebtValidationError } from "../..
 import { isChannelLedgerConflict, isChannelTransferValidationError } from "../../services/channel-ledger";
 import { InstallmentConflictError, InstallmentNotFoundError, InstallmentValidationError } from "../../services/installments";
 import { reviewedActionSchema } from "../../services/reviewed-action-schema";
+import { EntryNotFound, isInvalidEntry } from "../../services/entry-edit";
 
 export const assistantActionsRoute = new Hono<AppEnv>();
 assistantActionsRoute.post("/confirm", async (c) => {
@@ -19,6 +20,7 @@ assistantActionsRoute.post("/confirm", async (c) => {
   } catch (error) {
     if (error instanceof DebtConflictError || error instanceof DebtNotFoundError || error instanceof DebtValidationError ||
       error instanceof InstallmentConflictError || error instanceof InstallmentNotFoundError || error instanceof InstallmentValidationError ||
+      error instanceof EntryNotFound || isInvalidEntry(error) ||
       isChannelLedgerConflict(error) || isChannelTransferValidationError(error) || error instanceof Error && /Confirmation idempotency key already used/.test(error.message)) {
       return c.json({ error: "The reviewed action changed or is unavailable. Request a new preview." }, 409);
     }

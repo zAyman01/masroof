@@ -319,14 +319,17 @@ export function formatActionLine(
     }
     case "edit_entry": {
       const cat = categoryLabel(action.categoryKey, categories, locale);
-      const label = action.note || action.merchantNorm || cat;
+      const type = action.type === "expense" ? (ar ? "مصروف" : "Expense") : (ar ? "دخل" : "Income");
+      const merchant = action.merchantNorm !== action.previous?.merchantNorm
+        ? ` · ${ar ? "التاجر" : "Merchant"} ${action.merchantNorm || (ar ? "بدون" : "none")}` : "";
+      const note = action.previous && action.note !== action.previous.note ? ` · ${ar ? "تغيير الملاحظة" : "Note changed"}` : "";
       return ar
-        ? `${n}. تعديل معاملة: ${formatMoney(action.amount, locale)} — ${label} (${cat} · ${action.date})`
-        : `${n}. Edit record: ${formatMoney(action.amount, locale)} — ${label} (${cat} · ${action.date})`;
+        ? `${n}. تعديل معاملة: ${type} · ${formatMoney(action.amount, locale)} (${cat} · ${action.date})${merchant}${note}`
+        : `${n}. Edit record: ${type} · ${formatMoney(action.amount, locale)} (${cat} · ${action.date})${merchant}${note}`;
     }
     case "delete_entry": {
       const cat = action.categoryKey ? categoryLabel(action.categoryKey, categories, locale) : "";
-      const label = action.note || action.merchantNorm || cat || (ar ? "معاملة" : "record");
+      const label = action.merchantNorm || cat || (ar ? "معاملة" : "record");
       return ar
         ? `${n}. حذف معاملة: ${formatMoney(action.amount, locale)} — ${label} (${action.date})`
         : `${n}. Delete record: ${formatMoney(action.amount, locale)} — ${label} (${action.date})`;
