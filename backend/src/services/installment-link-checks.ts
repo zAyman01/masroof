@@ -14,7 +14,6 @@ export const ORIGIN_COLUMN = "origin";
 
 export type LinkInstallmentExpenseInput = { rowId: number; transactionId: number };
 
-/** Linking requires the manually installed origin column to distinguish user expenses from plan expenses. */
 export async function requireLinkOrigin(db: Db): Promise<void> {
   if (!(await db.columnExists(ORIGIN_TABLE, ORIGIN_COLUMN))) {
     throw new InstallmentValidationError("linking an expense is not available yet");

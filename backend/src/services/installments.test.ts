@@ -169,10 +169,10 @@ describe("payment", () => {
     const before = await cashRemaining();
     const failure = new Error("review changed");
     await expect(payInstallment(db, userId, created.id, input, TODAY, async (tx) => {
-      await tx.insertAssistantConfirmation(userId, "rejected-review", "digest");
+      await tx.insertAssistantConfirmation(userId, input.batchId, "digest");
       throw failure;
     })).rejects.toBe(failure);
-    expect(await db.getAssistantConfirmation(userId, "rejected-review")).toBeNull();
+    expect(await db.getAssistantConfirmation(userId, input.batchId)).toBeNull();
     expect(await listInstallmentPayments(db, userId, created.id)).toHaveLength(0);
     expect((await listTxns(db, userId, "0000-01-01", "9999-12-31")).filter((txn) => txn.type === "expense")).toHaveLength(0);
     expect(await cashRemaining()).toBe(before);
@@ -180,6 +180,11 @@ describe("payment", () => {
 
     const saved = await payInstallment(db, userId, created.id, input, TODAY);
     expect(saved.replayed).toBe(false);
+    // A recorded batch has already passed review. A retry must not consume a second confirmation.
+    const review = vi.fn(async () => { throw failure; });
+    await expect(payInstallment(db, userId, created.id, input, TODAY, review))
+      .resolves.toMatchObject({ paymentId: saved.paymentId, replayed: true });
+    expect(review).not.toHaveBeenCalled();
     expect(await cashRemaining()).toBe(before - input.amount);
   });
 
@@ -920,7 +925,13 @@ describe("linking an existing expense", () => {
     expect((await db.getTxnChannelState(userId, transactionId))?.deletedAt).toBeNull();
     expect(await cashRemaining()).toBe(before);
 
-    expect(await linkInstallmentExpense(db, userId, created.id, input)).toMatchObject({ transactionId, replayed: false });
+    const saved = await linkInstallmentExpense(db, userId, created.id, input);
+    expect(saved).toMatchObject({ transactionId, replayed: false });
+    // An expense-link retry still checks the reviewed expense, even if this link already exists.
+    await expect(linkInstallmentExpense(db, userId, created.id, input, async () => {
+      throw failure;
+    })).rejects.toBe(failure);
+    expect(await listInstallmentPayments(db, userId, created.id)).toMatchObject([{ id: saved.paymentId }]);
     expect(await cashRemaining()).toBe(before);
   });
 

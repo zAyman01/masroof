@@ -38,7 +38,11 @@ export type PayInstallmentResult = {
 export type LinkInstallmentExpenseResult = PayInstallmentResult;
 
 /** Commands share the same serialized channel-ledger transaction boundary. */
-export function createInstallmentPaymentCommands({ requireInstallmentPlan, expenseCategory, currentCancellation }: PaymentDependencies) {
+export function createInstallmentPaymentCommands({
+  requireInstallmentPlan,
+  currentCancellation,
+  expenseCategory,
+}: PaymentDependencies) {
   async function payInstallment(
     db: Db,
     userId: number,
@@ -56,7 +60,6 @@ export function createInstallmentPaymentCommands({ requireInstallmentPlan, expen
       const amount = loaded ? validatePayment(input, loaded.unpaid, today) : input.amount;
       if (loaded) {
         await review?.(tx);
-        // A cancelled plan takes no new payment until it is restored.
         if (await currentCancellation(tx, userId, planId)) {
           throw new InstallmentValidationError("this plan is cancelled; restore it before paying it");
         }
@@ -115,18 +118,14 @@ export function createInstallmentPaymentCommands({ requireInstallmentPlan, expen
     review?: (tx: Db) => Promise<void>,
   ): Promise<LinkInstallmentExpenseResult> {
     return runChannelLedgerTransaction(db, userId, async (tx) => {
-      // A link records where its expense came from, so it needs the column that says it. Without
-      // the column the link is refused: guessing would risk deleting the user's own expense later.
       await requireLinkOrigin(tx);
       await requireInstallmentPlan(tx, userId, planId);
-      // A cancelled plan takes no new link until it is restored.
       if (await currentCancellation(tx, userId, planId)) {
         throw new InstallmentValidationError("this plan is cancelled; restore it before linking to it");
       }
       const rows = await listScheduledInstallments(tx, userId, planId);
       const row = rows.find((candidate) => candidate.id === input.rowId && candidate.voidedAt === null);
       if (!row) throw new InstallmentNotFoundError("the installment is not the plan's");
-      // The expense: this user's own, an expense, and still there.
       const expense = await getLinkExpense(tx, userId, input.transactionId);
       // One expense pays one plan: an expense that already paid a plan off cannot pay another row.
       if (await tx.getInstallmentSettlementByTransaction(userId, input.transactionId)) {
@@ -183,6 +182,7 @@ export function createInstallmentPaymentCommands({ requireInstallmentPlan, expen
     });
   }
 
+  /** Remove only the allocation, leaving the expense and its channel balance intact. */
   async function unlinkInstallmentPayment(db: Db, userId: number, paymentId: number): Promise<boolean> {
     return runChannelLedgerTransaction(db, userId, async (tx) => {
       const payment = await tx.getInstallmentPayment(userId, paymentId);
@@ -192,7 +192,7 @@ export function createInstallmentPaymentCommands({ requireInstallmentPlan, expen
     });
   }
 
-  /** Only plan-created expenses are reversed. A linked expense stays in the ledger. */
+  /** Undo reverses a plan-created expense. A linked expense stays in the ledger. */
   async function undoInstallmentPayment(db: Db, userId: number, paymentId: number, today: string): Promise<boolean> {
     return runChannelLedgerTransaction(db, userId, async (tx) => {
       const withOrigin = await tx.columnExists(ORIGIN_TABLE, ORIGIN_COLUMN);

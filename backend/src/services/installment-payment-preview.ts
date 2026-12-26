@@ -38,7 +38,11 @@ export type InstallmentExpenseLinkPreview = PaymentPreview & {
   expense: { categoryId: number; spendingChannelId: number | null; merchantNorm: string; note: string };
 };
 
-export function createInstallmentPaymentPreviews({ requireInstallmentPlan, currentCancellation, expenseCategory }: PaymentDependencies) {
+export function createInstallmentPaymentPreviews({
+  requireInstallmentPlan,
+  currentCancellation,
+  expenseCategory,
+}: PaymentDependencies) {
   /**
    * What a payment would do, without writing anything: the row's status, the plan's remaining amount,
    * the affected cycle's reserve, and Safe-to-Spend before and after.
