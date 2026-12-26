@@ -19,3 +19,9 @@ Use this workflow for `to-tickets` and subsequent implementation of its GitHub i
 5. Before **each push**, recheck all three guards against the outgoing commits. Confirm that the reviewed and tested changes match the commits, the branch and remote are correct, and no late worker edits were missed. Repeat affected reviews and checks if anything changed. Record any unavailable checks or unresolved findings accurately.
 6. After an authorized push, verify the remote commit. Read the latest issue body, preserve other edits, and mark each verified acceptance criterion with `- [x]`. Add a comment with the commit link, evidence for each criterion and any limitations. Leave unverified items unchecked and the issue open. Verify the saved checklist and assignee before closing, then confirm GitHub reports the issue closed before moving on.
 7. Reconcile the parent checklist against the delivered features and closed sub-issues before closing the parent. Report any blockers explicitly.
+
+### Acceptance audits and handoff between sessions
+
+- When the user requests a solo audit, stop active subagents and finish verification personally. Resume fresh implementation, review and verification subagents only after that audit, unless the user directs otherwise.
+- Evaluate every checkbox independently, including the automated behavior tests, applicable ADRs and file-responsibility review. Record the relevant test scenarios, decision checks and oversized-file findings for each ticket. Never infer completion from a ticket number, a prior closure or a passing suite alone.
+- At handoff or session start, reconcile the working tree and remote with the live parent, sub-issues, assignments, comments and checklists. Correct gaps before advancing. Preserve unrelated edits. Follow the user's push and closure authorization for the current task.
