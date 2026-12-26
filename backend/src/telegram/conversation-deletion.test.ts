@@ -77,7 +77,7 @@ describe("Telegram conversation deletion", () => {
     await callback(`conv:select:${selected.id.toString(36)}`);
     expect(sent.at(-1)?.text).toContain("My topic");
     expect(sent.at(-1)?.text).toContain("First memory");
-    const confirm = sent.at(-1)?.markup?.inline_keyboard[0]?.[0]?.callback_data!;
+    const confirm = sent.at(-1)?.markup?.inline_keyboard[0]?.[0]?.callback_data ?? "";
     expect(Buffer.byteLength(confirm)).toBeLessThanOrEqual(64);
     await callback("conv:cancel");
     expect(await db.telegramStore.getConversation(userId, "telegram", selected.id)).not.toBeNull();

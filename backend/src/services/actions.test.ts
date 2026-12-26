@@ -4,7 +4,31 @@ import { getDb, migrate, type Db } from "@/db/client";
 import { getFindingStates, getUser, listFixedItems, listGoals, listTargets, listTxns } from "@/db/repo";
 import { generateKarim, loadLedger } from "@/db/seed-data";
 import { getFindings } from "@/services/coach";
-import { executeAgentAction, executeAgentActions, piastersToEgpString } from "./actions";
+import { executeAgentAction as executeAction, executeAgentActions as executeActions, piastersToEgpString } from "./actions";
+import { planActionToken } from "./plan-action-token";
+import type { AgentAction } from "../ai/tools";
+
+
+async function reviewedFixture(db: Db, userId: number, input: unknown): Promise<AgentAction> {
+  const action = { ...(input as Record<string, unknown>) };
+  if (["update_goal", "delete_goal"].includes(String(action.kind))) {
+    action.previous = (await listGoals(db, userId)).find(g => g.id === action.goalId);
+  } else if (["upsert_fixed_item", "delete_fixed_item"].includes(String(action.kind))) {
+    action.previous = (await listFixedItems(db, userId)).find(f => f.id === action.fixedItemId) ?? null;
+  } else if (action.kind === "delete_target") {
+    action.previous = (await listTargets(db, userId)).find(t => t.id === action.targetId);
+  }
+  if (["create_goal", "update_goal", "delete_goal", "upsert_fixed_item", "delete_fixed_item", "create_target", "delete_target", "finding_action"].includes(String(action.kind))) {
+    action.previewToken = planActionToken(userId, action);
+  }
+  return action as AgentAction;
+}
+async function executeAgentAction(db: Db, userId: number, input: unknown, now: Date) {
+  return executeAction(db, userId, await reviewedFixture(db, userId, input), now);
+}
+async function executeAgentActions(db: Db, userId: number, inputs: unknown[], now: Date, key?: string) {
+  return executeActions(db, userId, await Promise.all(inputs.map(a => reviewedFixture(db, userId, a))), now, key);
+}
 
 const TODAY = "2026-11-29";
 const NOW = new Date("2026-11-29T12:00:00.000Z");

@@ -1,5 +1,6 @@
 import { createPersonalDebt, payPersonalDebt } from "./debts";
-import { createGoal } from "./goals";
+import { patchProfile } from "./plan-business";
+import { profilePatchSchema } from "./business-input";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { createGameya, saveGameyaPayout, createInstallmentPlan, updateInstallmentPlan, InstallmentConflictError, payInstallment, linkInstallmentExpense, previewInstallmentPayment, previewInstallmentExpenseLink,
@@ -10,19 +11,22 @@ import { gameyaToken, previewGameyaCreation, previewGameyaPayout, previewGameyaC
 import { runChannelLedgerTransaction } from "./channel-ledger";
 import { channelChangeToken, executeChannelChange } from "./channel-change";
 import { ChannelLedgerConflict } from "./channel-ledger";
-import { parseNewGoal } from "./goal-input";
 import type { AgentAction } from "@/ai/tools";
+import type { PlanAction } from "./plan-action-schema";
+import { executePlanAction, piastersToEgpString } from "./plan-actions";
 import type { Db } from "@/db/client";
 import { todayCairo } from "@/lib/today";
 import { getTxn } from "@/db/repo";
 import { getCategories } from "@/db/categories";
 import { applyEntryEdit, EntryNotFound } from "./entry-edit";
 import { deleteChannelAwareTxn } from "./channel-ledger";
-import { handleFindings } from "@/routes/findings/handler";
-import { handleDeleteGoal, handlePatchGoal } from "@/routes/goals/handler";
-import { handleDeleteFixedItem, handlePatchProfile, handlePostFixedItem } from "@/routes/settings/handler";
-import { handleDeleteTarget, handlePostTarget } from "@/routes/targets/handler";
 import { memoryText, saveAssistantMemory } from "@/personal-memory/service";
+
+export { piastersToEgpString } from "./plan-actions";
+const PLAN_ACTION_KINDS = new Set<AgentAction["kind"]>(["create_goal", "update_goal", "delete_goal", "upsert_fixed_item", "delete_fixed_item", "create_target", "delete_target", "finding_action"]);
+function isPlanAction(action: AgentAction): action is PlanAction {
+  return PLAN_ACTION_KINDS.has(action.kind);
+}
 
 export type ExecutedActionResult = {
   kind: AgentAction["kind"];
@@ -30,37 +34,13 @@ export type ExecutedActionResult = {
   languageChangedTo?: "ar" | "en";
 };
 
-export function piastersToEgpString(piasters: number): string {
-  const sign = piasters < 0 ? "-" : "";
-  const abs = Math.abs(Math.trunc(piasters));
-  const whole = Math.trunc(abs / 100);
-  const frac = abs % 100;
-  return frac === 0 ? `${sign}${whole}` : `${sign}${whole}.${String(frac).padStart(2, "0")}`;
-}
-
-function jsonReq(body: unknown, method: "POST" | "PATCH" = "POST"): Request {
-  return new Request("http://actions.local/internal", {
-    method,
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-}
-
-async function assertOk(res: Response, kind: AgentAction["kind"]): Promise<void> {
-  if (res.ok) return;
-  const payload = (await res.json().catch(() => null)) as { error?: unknown } | null;
-  const detail = typeof payload?.error === "string" && payload.error.trim() ? payload.error : `status ${res.status}`;
-  throw new Error(`action ${kind} rejected (${res.status}): ${detail}`);
-}
-
 /**
  * Executes a single confirmed `AgentAction` through the same backend route handlers used by the
  * web UI, keeping validation, merchant memory, and business rules identical across channels.
  */
 export async function executeAgentAction(db: Db, userId: number, action: AgentAction, now: Date, creationKey?: string): Promise<ExecutedActionResult> {
-  const getDb = () => db;
   const today = () => todayCairo(now);
-  const viewer = { authAccountId: `user:${userId}`, userId };
+  if (isPlanAction(action)) return executePlanAction(db, userId, action, now, creationKey);
 
   switch (action.kind) {
     case "change_spending_channels": {
@@ -198,93 +178,15 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
       });
       return { kind: action.kind };
     }
-    case "create_goal": {
-      if (!(await db.getUser(userId))) throw new Error("no profile");
-      const date = today();
-      const parsed = parseNewGoal({
-        name: action.name,
-        target: piastersToEgpString(action.target),
-        saved: piastersToEgpString(action.saved),
-        deadline: action.deadline,
-        monthlyContribution: piastersToEgpString(action.monthlyContribution),
-      }, date);
-      if (parsed.error) throw new Error(parsed.error);
-      await createGoal(db, userId, date, parsed.data, creationKey);
-      return { kind: action.kind };
-    }
-    case "update_goal": {
-      const res = await handlePatchGoal(
-        jsonReq(
-          {
-            name: action.name,
-            target: piastersToEgpString(action.target),
-            saved: piastersToEgpString(action.saved),
-            deadline: action.deadline,
-            monthlyContribution: piastersToEgpString(action.monthlyContribution),
-          },
-          "PATCH",
-        ),
-        String(action.goalId),
-        userId,
-        { getDb, today },
-      );
-      await assertOk(res, action.kind);
-      return { kind: action.kind };
-    }
-    case "delete_goal": {
-      const res = await handleDeleteGoal(String(action.goalId), userId, { getDb, today });
-      await assertOk(res, action.kind);
-      return { kind: action.kind };
-    }
-    case "upsert_fixed_item": {
-      const res = await handlePostFixedItem(
-        jsonReq({
-          ...(action.fixedItemId !== undefined ? { id: action.fixedItemId } : {}),
-          name: action.name,
-          categoryKey: action.categoryKey,
-          expected: piastersToEgpString(action.expected),
-        }),
-        viewer,
-        { getDb },
-      );
-      await assertOk(res, action.kind);
-      return { kind: action.kind };
-    }
-    case "delete_fixed_item": {
-      const res = await handleDeleteFixedItem(String(action.fixedItemId), viewer, { getDb });
-      await assertOk(res, action.kind);
-      return { kind: action.kind };
-    }
-    case "create_target": {
-      const res = await handlePostTarget(
-        jsonReq({
-          kind: action.targetKind,
-          ...(action.targetKind === "category_cap" && action.categoryKey ? { categoryKey: action.categoryKey } : {}),
-          ...(action.targetKind !== "bill_review" && action.amount !== null ? { amount: piastersToEgpString(action.amount) } : {}),
-        }),
-        userId,
-        { getDb, today },
-      );
-      await assertOk(res, action.kind);
-      return { kind: action.kind };
-    }
-    case "delete_target": {
-      const res = await handleDeleteTarget(String(action.targetId), userId, { getDb, today });
-      await assertOk(res, action.kind);
-      return { kind: action.kind };
-    }
     case "update_profile": {
-      const patch: Record<string, unknown> = {};
-      if (action.name !== undefined) patch.name = action.name;
-      if (action.salary !== undefined) patch.salary = piastersToEgpString(action.salary);
-      if (action.payDay !== undefined) patch.payDay = action.payDay;
-      if (action.language !== undefined) patch.language = action.language;
-      const res = await handlePatchProfile(jsonReq(patch, "PATCH"), viewer, { getDb });
-      await assertOk(res, action.kind);
-      return {
-        kind: action.kind,
-        ...(action.language !== undefined ? { languageChangedTo: action.language } : {}),
-      };
+      const patch = profilePatchSchema.parse({
+        ...(action.name !== undefined ? { name: action.name } : {}),
+        ...(action.salary !== undefined ? { salary: piastersToEgpString(action.salary) } : {}),
+        ...(action.payDay !== undefined ? { payDay: action.payDay } : {}),
+        ...(action.language !== undefined ? { language: action.language } : {}),
+      });
+      await patchProfile(db, userId, patch);
+      return { kind: action.kind, ...(action.language !== undefined ? { languageChangedTo: action.language } : {}) };
     }
     case "edit_entry": {
       await db.transaction(async (tx) => {
@@ -321,27 +223,6 @@ export async function executeAgentAction(db: Db, userId: number, action: AgentAc
         if (!(await deleteChannelAwareTxn(tx, userId, action.entryId))) throw new EntryNotFound("entry not found");
       });
       return { kind: action.kind, deletedEntryId: action.entryId };
-    }
-    case "finding_action": {
-      const res = await handleFindings(
-        jsonReq({
-          key: action.findingKey,
-          action: action.action,
-          ...(action.action === "accept" && action.targetKind
-            ? {
-                target: {
-                  kind: action.targetKind,
-                  ...(action.categoryId !== undefined ? { categoryId: action.categoryId } : {}),
-                  ...(action.targetKind !== "bill_review" && action.amount != null ? { amount: piastersToEgpString(action.amount) } : {}),
-                },
-              }
-            : {}),
-        }),
-        userId,
-        { getDb, today },
-      );
-      await assertOk(res, action.kind);
-      return { kind: action.kind };
     }
   }
 }

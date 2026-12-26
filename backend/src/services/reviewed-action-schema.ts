@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { planActionSchemas } from "./plan-action-schema";
 import { isRealDate } from "../lib/today";
 import { channelChangeInputSchema, channelChangePreviewSchema } from "./channel-change-schema";
 
@@ -102,6 +103,7 @@ const completionPreview = z.strictObject({ planId: id, planName: z.string().max(
 
 // Add each reviewed action here as its confirmation contract becomes available.
 export const reviewedActionSchema = z.discriminatedUnion("kind", [
+  ...planActionSchemas,
   z.strictObject({ kind: z.literal("edit_entry"), entryId: id, expectedRevision: id, date, amount,
     type: z.enum(["expense", "income"]), categoryKey: z.string().min(1).max(60),
     merchantNorm: z.string().max(60), note: z.string().max(200),

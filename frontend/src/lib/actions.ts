@@ -1,3 +1,4 @@
+import type { PlanAction } from "./plan-action";
 import type { Piasters } from "@masroof/domain/types";
 import type { InstallmentPlanPreview, NewInstallmentPlanInput, UpdateInstallmentPlanInput } from "./installment-action";
 import type { PaymentPreviewDto } from "@/services/installments";
@@ -10,9 +11,10 @@ export type InstallmentExpenseLinkPreview = PaymentPreviewDto & {
   expense: { categoryId: number; spendingChannelId: number | null; merchantNorm: string; note: string };
 };
 
-export type TargetKind = "weekly_allowance" | "category_cap" | "goal_boost" | "bill_review";
+export type { TargetKind } from "./plan-action";
 
 export type AgentAction =
+  | PlanAction
   | ChannelChangeAction
   | GameyaAction
   | InstallmentLifecycleAction
@@ -30,36 +32,6 @@ export type AgentAction =
   | { kind: "memory_update"; memoryId: string; oldText: string; text: string }
   | { kind: "memory_delete"; memoryId: string; text: string }
   | { kind: "memory_clear"; count: number; memoryIds: string[] }
-  | {
-      kind: "create_goal";
-      name: string;
-      target: Piasters;
-      saved: Piasters;
-      deadline: string;
-      monthlyContribution: Piasters;
-    }
-  | {
-      kind: "update_goal";
-      goalId: number;
-      name: string;
-      target: Piasters;
-      saved: Piasters;
-      deadline: string | null;
-      monthlyContribution: Piasters;
-    }
-  | {
-      kind: "upsert_fixed_item";
-      fixedItemId?: number;
-      name: string;
-      categoryKey: string;
-      expected: Piasters;
-    }
-  | {
-      kind: "create_target";
-      targetKind: TargetKind;
-      categoryKey: string | null;
-      amount: Piasters | null;
-    }
   | {
       kind: "update_profile";
       salary?: Piasters;
@@ -89,35 +61,4 @@ export type AgentAction =
       merchantNorm: string;
       note: string;
     }
-  | {
-      kind: "delete_goal";
-      goalId: number;
-      name: string;
-      target: Piasters;
-      saved: Piasters;
-    }
-  | {
-      kind: "delete_fixed_item";
-      fixedItemId: number;
-      name: string;
-      categoryKey: string | null;
-      expected: Piasters;
-    }
-  | {
-      kind: "delete_target";
-      targetId: number;
-      targetKind: TargetKind;
-      categoryKey: string | null;
-      amount: Piasters | null;
-    }
-  | {
-      kind: "finding_action";
-      findingKey: string;
-      action: "accept" | "dismiss" | "snooze" | "not_helpful";
-      findingType: string;
-      subject: string;
-      targetKind?: TargetKind;
-      categoryId?: number;
-      categoryKey?: string | null;
-      amount?: Piasters | null;
-    };
+;

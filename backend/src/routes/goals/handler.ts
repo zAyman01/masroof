@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { goalPatchSchema as patchSchema } from "@/services/business-input";
 import { getDb, type Db } from "@/db/client";
-import { MAX_NAME, egp, isRealDate, parseNewGoal } from "@/services/goal-input";
+import { egp, parseNewGoal } from "@/services/goal-input";
 import { todayCairo } from "@/lib/today";
 import { contributeToGoal, createGoal, deleteGoalById, GoalValidationError, listGoalViews, updateGoal } from "@/services/goals";
 import { isChannelLedgerConflict } from "@/services/channel-ledger";
@@ -58,17 +59,6 @@ export async function handlePostGoals(req: Request, userId: number | null, deps:
     return failure(e, "save");
   }
 }
-
-const patchSchema = z
-  .strictObject({
-    name: z.string().trim().min(1).max(MAX_NAME).optional(),
-    target: egp.refine((p) => p > 0, "target must be positive").optional(),
-    saved: egp.optional(),
-    deadline: z.union([z.string().refine(isRealDate, "deadline must be a real YYYY-MM-DD date"), z.null()]).optional(),
-    monthlyContribution: egp.optional(),
-    savingsChannelId: z.number().int().positive().nullable().optional(),
-  })
-  .refine((b) => Object.values(b).some((v) => v !== undefined), "at least one field required");
 
 /**
  * PATCH /api/goals/:id `{ name?, target?, saved?, deadline?, monthlyContribution? }`

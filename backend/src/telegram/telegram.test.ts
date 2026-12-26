@@ -162,6 +162,7 @@ describe("Telegram formatting and persistence", () => {
       pendingActions: [
         {
           kind: "create_goal" as const,
+          previewToken: "0".repeat(64),
           name: "طوارئ",
           target: 1_000_000,
           saved: 0,

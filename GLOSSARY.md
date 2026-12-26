@@ -4,6 +4,10 @@ Personal expense and pay-cycle budgeting assistant for tracking daily spending, 
 
 ## Language
 
+**Personal Memory**:
+Information a person explicitly asks or agrees to save for one **User Profile** across Masroof and its linked private Telegram chat. The person can review, correct, or forget it in either place.
+_Avoid_: Account file, chat history
+
 **Auth Account**:
 A person's Masroof login (email and password, with the password stored only as a hash), kept in the API's own database and linked one-to-one to a **User Profile**. The email is immutable once confirmed.
 _Avoid_: User, profile, Supabase user

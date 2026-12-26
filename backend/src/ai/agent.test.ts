@@ -520,14 +520,14 @@ describe("runAgent", () => {
     ]);
     const out = await runAgent(ctx(), ask("Add a laptop goal of 20000 by 2027-06-30"), m);
     expect(out.actions).toEqual([
-      {
+      expect.objectContaining({
         kind: "create_goal",
         name: "Laptop",
         target: 2_000_000,
         saved: 0,
         deadline: "2027-06-30",
         monthlyContribution: 0,
-      },
+      }),
     ]);
     expect((await buildSnapshot(db, userId, TODAY)).goals).toHaveLength(1);
   });

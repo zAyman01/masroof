@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { fixedItemSchema, profilePatchSchema } from "@/services/business-input";
+import { BusinessError, patchProfile, removeFixedItem, saveFixedItem } from "@/services/plan-business";
 import { createCategory, getCategories, invalidateCategories } from "@/db/categories";
 import { getDb, type Db } from "@/db/client";
-import { createUserForAuthAccount, deleteFixedItem, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
+import { createUserForAuthAccount, getUser, listFixedItems, updateUser, upsertFixedItem } from "@/db/repo";
 import { toPiasters } from "@masroof/domain/money";
 import { foldText } from "@masroof/domain/text";
 
@@ -78,6 +80,7 @@ export async function handleGetSettings(userId: number | null, deps: SettingsDep
       fixedItems,
     });
   } catch (e) {
+    if (e instanceof Error && e.message === `User not found: ${userId}`) return error(404, "no profile");
     console.error("settings read failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not read settings");
   }
@@ -89,7 +92,7 @@ export async function handleGetSettings(userId: number | null, deps: SettingsDep
  * Idempotent per login: a double submit never creates a second user.
  * A fixed item whose name (case/spacing-insensitive) and category match an existing one updates it;
  * otherwise it is added. Existing items missing from the request are left alone.
- * Fixed items must use a fixed-nature expense category. 400 on invalid input.
+ * Fixed items must use an expense category. 400 on invalid input.
  */
 /**
  * Saves for one login run one at a time, so a double submit cannot insert the same fixed item twice
@@ -134,18 +137,10 @@ export async function handlePatchLanguage(
 
   try {
     const db = await deps.getDb();
-    await oneAtATime(viewer.authAccountId, async () => {
-      const user = await getUser(db, userId);
-      if (!user) throw new Error("missing user");
-      await updateUser(db, userId, {
-        name: user.name,
-        language,
-        salary: user.salary,
-        payDay: user.payDay,
-      });
-    });
+    await oneAtATime(viewer.authAccountId, () => patchProfile(db, userId, { language }));
     return Response.json({ language });
   } catch (e) {
+    if (e instanceof BusinessError) return error(e.status, e.message);
     console.error("language update failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not update language");
   }
@@ -208,13 +203,6 @@ export async function handlePostSettings(
   }
 }
 
-const fixedItemSchema = z.strictObject({
-  id: z.number().int().positive().optional(),
-  name: z.string().trim().min(1).max(60),
-  categoryKey: z.string().min(1).max(60),
-  expected: egp.refine((p) => p > 0, "expected must be positive"),
-});
-
 /**
  * POST /api/settings/fixed-items `{ id?, name, categoryKey, expected (EGP) }` -> `{ id, fixedItem }`.
  * Upserts a single monthly fixed cost item for the current user.
@@ -238,28 +226,10 @@ export async function handlePostFixedItem(
 
   try {
     const db = await deps.getDb();
-    const category = (await getCategories(db, userId)).find((c) => c.key === item.categoryKey);
-    if (!category || category.kind !== "expense") {
-      return error(400, "fixed items need an expense category");
-    }
-    const id = await oneAtATime(viewer.authAccountId, async () => {
-      const existing = await listFixedItems(db, userId);
-      if (item.id !== undefined) {
-        if (!existing.some((x) => x.id === item.id)) return null;
-        return upsertFixedItem(db, userId, { id: item.id, name: item.name, categoryId: category.id, expectedAmount: item.expected });
-      }
-      const match = existing.find((x) => x.categoryId === category.id && foldText(x.name) === foldText(item.name));
-      return upsertFixedItem(
-        db,
-        userId,
-        match
-          ? { id: match.id, name: item.name, categoryId: category.id, expectedAmount: item.expected }
-          : { name: item.name, categoryId: category.id, expectedAmount: item.expected },
-      );
-    });
-    if (id === null) return error(404, "not found");
-    return Response.json({ id, fixedItem: { id, name: item.name, categoryKey: category.key, expected: item.expected } });
+    const result = await oneAtATime(viewer.authAccountId, () => saveFixedItem(db, userId, item));
+    return Response.json(result);
   } catch (e) {
+    if (e instanceof BusinessError) return error(e.status, e.message);
     console.error("fixed item save failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not save fixed item");
   }
@@ -278,23 +248,13 @@ export async function handleDeleteFixedItem(
 
   try {
     const db = await deps.getDb();
-    const ok = await oneAtATime(viewer.authAccountId, () => deleteFixedItem(db, userId, id));
-    if (!ok) return error(404, "not found");
-    return Response.json({ id });
+    return Response.json(await oneAtATime(viewer.authAccountId, () => removeFixedItem(db, userId, id)));
   } catch (e) {
+    if (e instanceof BusinessError) return error(e.status, e.message);
     console.error("fixed item delete failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not delete fixed item");
   }
 }
-
-const profilePatchSchema = z
-  .strictObject({
-    name: z.string().trim().min(1).max(60).optional(),
-    salary: egp.optional(),
-    payDay: z.number().int().min(1).max(31).optional(),
-    language: z.enum(["ar", "en"]).optional(),
-  })
-  .refine((b) => Object.values(b).some((v) => v !== undefined), "at least one field required");
 
 /**
  * PATCH /api/settings/profile `{ name?, salary?, payDay?, language? }` -> `{ name, language, salary, payDay }`.
@@ -318,19 +278,10 @@ export async function handlePatchProfile(
 
   try {
     const db = await deps.getDb();
-    const updated = await oneAtATime(viewer.authAccountId, async () => {
-      const user = await getUser(db, userId);
-      const next = {
-        name: patch.name ?? user.name,
-        language: patch.language ?? user.language,
-        salary: patch.salary ?? user.salary,
-        payDay: patch.payDay ?? user.payDay,
-      };
-      await updateUser(db, userId, next);
-      return next;
-    });
+    const updated = await oneAtATime(viewer.authAccountId, () => patchProfile(db, userId, patch));
     return Response.json(updated);
   } catch (e) {
+    if (e instanceof BusinessError) return error(e.status, e.message);
     console.error("profile update failed", e instanceof Error ? e.name : typeof e);
     return error(500, "could not update profile");
   }
